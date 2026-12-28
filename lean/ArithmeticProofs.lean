@@ -47,19 +47,11 @@ theorem remainingCorrect : Correct remainingModel remaining := by
     rw [ite_eq_right under, checkedSub, ite_eq_right under]
     exact ⟨_, rfl, rfl⟩
 
-theorem creditClaims : Claims creditModel credit creditCases where
-  domain := ⟨byteDomain, _, rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
-  total := total _
-  safe := creditCorrect.safe
-  functional := creditCorrect
-  effectFree := by unfold creditModel creditWithLimit; repeat constructor
+theorem creditClaims : Claims creditModel credit creditCases :=
+  creditCorrect.claims ⟨byteDomain, _, rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
 
-theorem remainingClaims : Claims remainingModel remaining remainingCases where
-  domain := ⟨byteDomain, _, rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
-  total := total _
-  safe := remainingCorrect.safe
-  functional := remainingCorrect
-  effectFree := by unfold remainingModel; repeat constructor
+theorem remainingClaims : Claims remainingModel remaining remainingCases :=
+  remainingCorrect.claims ⟨byteDomain, _, rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
 
 theorem badGuard_overflows : run badGuard 0 0 = .error .overflow := by rfl
 

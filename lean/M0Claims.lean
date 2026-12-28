@@ -52,6 +52,19 @@ inductive Body.Pure : {n : Nat} → Body n → Prop where
   | bind {n} {e : Expr n} {rest : Body (n + 1)} :
       e.Pure → Body.Pure rest → Body.Pure (.bind e rest)
 
+theorem Expr.pure {n : Nat} (e : Expr n) : e.Pure := by
+  induction e with
+  | byte v => exact .byte v
+  | slot i => exact .slot i
+  | add _ _ ha hb => exact .add ha hb
+  | sub _ _ ha hb => exact .sub ha hb
+  | ifGt _ _ _ _ ha hb ht hf => exact .ifGt ha hb ht hf
+
+theorem Body.pure {n : Nat} (b : Body n) : b.Pure := by
+  induction b with
+  | result e => exact .result e.pure
+  | bind e _ rest => exact .bind e.pure rest
+
 /-- Five distinct projections for one fixed program and specification. -/
 structure Claims (p : Program) (spec : Nat → Nat → Nat) (w : BranchCases) : Prop where
   domain : Domain p w
@@ -79,5 +92,10 @@ theorem Correct.safe {p : Program} {spec : Nat → Nat → Nat} (h : Correct p s
   rw [hv]
   intro impossible
   cases impossible
+
+/-- Combine the program-specific results without re-proving the shared M0 rules. -/
+theorem Correct.claims {p : Program} {spec : Nat → Nat → Nat} {w : BranchCases}
+    (h : Correct p spec) (d : Domain p w) : Claims p spec w :=
+  ⟨d, total p, h.safe, h, p.pure⟩
 
 end M0

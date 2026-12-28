@@ -31,7 +31,29 @@ example : Claims Fixtures.remainingModel Fixtures.remaining Fixtures.remainingCa
   Fixtures.remainingClaims
 example : ¬ Safe Fixtures.badGuard := Fixtures.badGuard_unsafe
 
+-- Swapping the cases preserves both credit outputs (255) but loses D.
+example : ¬ Domain Fixtures.creditModel
+    ⟨Fixtures.creditCases.onFalse, Fixtures.creditCases.onTrue⟩ := by
+  rintro ⟨_, probe, hp, ⟨selected, _⟩, _⟩
+  obtain ⟨_, original, ho, _, ⟨other, _⟩⟩ := Fixtures.creditClaims.domain
+  rw [ho] at hp
+  cases hp
+  have eq : (Except.ok 0 : Outcome) = .ok 1 := other.symm.trans selected
+  exact (by decide : (0 : Byte) ≠ 1) (Except.ok.inj eq)
+
+-- A safe, total program can still implement the wrong contract.
+example : ¬ Correct Fixtures.remainingModel Fixtures.credit := by
+  intro correct
+  obtain ⟨v, returned, value⟩ := correct 5 2
+  change (Except.ok 3 : Outcome) = .ok v at returned
+  cases returned
+  exact (by decide : (3 : Byte).val ≠ Fixtures.credit 5 2) value
+
 -- Diagnostic output for review. No admission decision depends on this text.
+#print axioms M0.Correct.claims
+#print axioms M0.Correct.safe
+#print axioms M0.byteDomain
+#print axioms M0.Body.guardProbe
 #print axioms Fixtures.creditCorrect
 #print axioms Fixtures.remainingCorrect
 #print axioms Fixtures.creditClaims
