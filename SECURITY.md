@@ -15,3 +15,16 @@ Reports of particular interest include false acceptance, cross-target evidence r
 Maintainers should isolate the affected input, suspend reliance on the affected results, identify dependent claims and preserve the evidence privately. Reproduce the failure in isolation. Arrange independent review and a regression case before reinstating affected results. Follow the [incident procedure](docs/qualification.md#5-incident-and-upgrade-procedure) for released profiles.
 
 Repository scripts and editor tasks execute code from the checkout. Review them before running work from an unfamiliar source. Pull request checks use disposable hosted runners with read-only repository permissions. Do not supply release credentials, private evidence, privileged runners or production access to these jobs.
+
+## Build threat model
+
+The [S0.3 build](docs/engineering.md#offline-build) executes repository code. Its inputs are the reviewed checkout, pinned compilers, host tools and public fixtures. Protect the developer account, CI credentials, source bytes and build results. Run unreviewed changes only on disposable hosts without secrets. Do not pass user-supplied Rust or Lean programs to this build.
+
+| Risk | Current control | Remaining trust |
+| --- | --- | --- |
+| A changed toolchain or installer | Review changes to release pins and the archive digest together. Bootstrap checks the Lean download and every build verifies the staged bytes before extraction. | Trust rustup, its distribution service, the reviewed Lean digest, the local Rust installation and the host. Version strings cannot authenticate installed files. |
+| Dependency or configuration drift | Require a frozen Cargo lockfile, no external crates, no Lake dependencies, temporary build directories and a limited compiler environment. | The native build rejects Cargo overrides at the repository root and above the temporary workspace. The host, system libraries, checked-in source and linker remain trusted. |
+| An untrusted PR changes build logic | Hosted CI checks out the specified revision without persisting credentials. After setup, the full check runs in a separate network namespace as an unprivileged user. | Setup has network access. A PR can modify the workflow and tests. Review those changes independently. Network isolation alone cannot contain malicious code. |
+| Misleading output or a stale result | Bound captured output as it arrives, enforce command deadlines, compare every byte, fail on nonzero exits and check the working tree. | A shared mistake in the specification or tools can survive the corpus. CPU, memory, output and filesystem containment for hostile payloads are future replay requirements. |
+
+If a pin or compiler is suspect, stop using affected results. Preserve logs, restore tools from independently reviewed sources and repeat the clean build. Follow the [incident procedure](docs/qualification.md#5-incident-and-upgrade-procedure) for any affected claims.

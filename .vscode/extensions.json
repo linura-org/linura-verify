@@ -2,6 +2,8 @@
   "recommendations": [
     "editorconfig.editorconfig",
     "ms-python.python",
+    "rust-lang.rust-analyzer",
+    "leanprover.lean4",
     "github.vscode-github-actions"
   ]
 }

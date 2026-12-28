@@ -3,6 +3,22 @@
   "options": {"cwd": "${workspaceFolder}"},
   "tasks": [
     {
+      "label": "Linura Verify: Run Python checks only",
+      "type": "process",
+      "command": "python3",
+      "args": ["-I", "-B", "tools/repository.py", "design"],
+      "windows": {"command": "py", "args": ["-3", "-I", "-B", "tools/repository.py", "design"]},
+      "problemMatcher": []
+    },
+    {
+      "label": "Linura Verify: Install pinned compilers (requires network)",
+      "type": "process",
+      "command": "python3",
+      "args": ["-I", "-B", "tools/repository.py", "bootstrap"],
+      "windows": {"command": "py", "args": ["-3", "-I", "-B", "tools/repository.py", "bootstrap"]},
+      "problemMatcher": []
+    },
+    {
       "label": "Linura Verify: Check repository",
       "type": "process",
       "command": "python3",

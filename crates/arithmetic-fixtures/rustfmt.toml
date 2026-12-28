@@ -1,0 +1,2 @@
+# Keep both branches on separate lines as in the reviewed R0 listings.
+single_line_if_else_max_width = 0

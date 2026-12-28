@@ -2,13 +2,13 @@
 
 [![Stage: design](docs/badges/stage.svg)](STATUS.md)
 [![License: Apache 2.0](docs/badges/license.svg)](LICENSE)
-[![CI on main](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml)
 [![Formal proofs: planned](docs/badges/proofs.svg)](STATUS.md#planned-claims)
 [![Production: unqualified](docs/badges/production.svg)](docs/qualification.md)
+[![CI on main](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml)
 
 Linura Verify is a proposed offline proof checker for Rust. Its goal is to let you check a component against your own specification, even if someone else wrote the code and supplied the proof.
 
-The [architecture](ARCHITECTURE.md) and [roadmap](ROADMAP.md) are under review. CI checks the design documents, tooling and Python examples. The [status page](STATUS.md) lists the proofs still needed for the Rust checker.
+The [architecture](ARCHITECTURE.md) and [roadmap](ROADMAP.md) are under review. CI builds the two Rust examples and compares their results with Lean and Python. The [status page](STATUS.md) lists the proofs still needed for the Rust checker.
 
 ## Verification scope
 
@@ -41,7 +41,7 @@ The [workflow diagram](ARCHITECTURE.md#ai-assisted-development) shows where AI c
 
 ## Contributing
 
-Run `make check` before opening a pull request. The [contributor guide](CONTRIBUTING.md) covers Python, Windows and VS Code. Report suspected soundness or security issues [privately](SECURITY.md).
+Run `make bootstrap` once on Linux x86-64, then `make check` before opening a pull request. The [contributor guide](CONTRIBUTING.md) covers Python, Windows and VS Code. Report suspected soundness or security issues [privately](SECURITY.md).
 
 ## License
 

@@ -1,0 +1,143 @@
+"""Build contract checks that run even on a Python-only host."""
+
+from hashlib import sha256
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools import native  # noqa: E402
+
+
+class BuildTests(unittest.TestCase):
+    def test_release_pins(self):
+        native.pins()
+
+    def test_documented_digest(self):
+        # Derive the byte stream independently of both driver code and Python fixtures.
+        data = bytes(value for a in range(256) for b in range(256)
+                     for value in (min(255, a + b), max(0, a - b)))
+        guide = (ROOT / "docs/engineering.md").read_text(encoding="utf-8")
+        self.assertIn(sha256(data).hexdigest(), guide)
+        native.check_corpus("Python formulas", data)
+
+    def test_output_length(self):
+        for length in (0, 131071, 131073):
+            with self.assertRaisesRegex(ValueError, "expected 131072"):
+                native.check_corpus("fixture", bytes(length))
+
+    def test_first_difference(self):
+        data = bytearray(131072)
+        data[0] = 1
+        with self.assertRaisesRegex(ValueError, r"credit\(0, 0\) returned 1, expected 0"):
+            native.check_corpus("fixture", data)
+
+    def test_second_operation(self):
+        data = bytearray(131072)
+        data[1] = 1
+        with self.assertRaisesRegex(ValueError, r"remaining\(0, 0\) returned 1, expected 0"):
+            native.check_corpus("fixture", data)
+
+    def test_workspace_boundary(self):
+        crate = ROOT / "crates/arithmetic-fixtures"
+        target = {"kind": ["bin"], "edition": "2024", "name": "arithmetic-fixtures",
+                  "test": True, "src_path": str(crate / "src/main.rs")}
+        package = {"name": "arithmetic-fixtures", "edition": "2024", "publish": [],
+                   "manifest_path": str(crate / "Cargo.toml"),
+                   "source": None, "dependencies": [], "targets": [target]}
+        native.check_workspace({"packages": [package]}, ROOT)
+        for patch in ({"dependencies": ["other"]}, {"edition": "2021"}, {"publish": None},
+                      {"targets": [target, {"kind": ["custom-build"]}]}, {"manifest_path": "other"}):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                native.check_workspace({"packages": [dict(package, **patch)]}, ROOT)
+        for change in ({"name": "other"}, {"test": False}, {"src_path": "other.rs"},
+                       {"required-features": ["optional"]}, {"edition": "2021"}):
+            changed = dict(package, targets=[dict(target, **change)])
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "entry point"):
+                native.check_workspace({"packages": [changed]}, ROOT)
+
+
+class InstallationTests(unittest.TestCase):
+    def test_verified_copy(self):
+        with TemporaryDirectory() as tmp:
+            data = b"fixture" * 160000
+            cached = Path(tmp) / "archive"
+            cached.write_bytes(data)
+            staged = Path(tmp) / "copy"
+            with staged.open("xb") as stream:
+                native.verify_archive(cached, sha256(data).hexdigest(), stream)
+            cached.write_bytes(b"other")
+            self.assertEqual(staged.read_bytes(), data)
+
+    def test_cached_archive_rechecked_before_extraction(self):
+        with TemporaryDirectory() as tmp, patch.object(native.subprocess, "run") as run:
+            cached = Path(tmp) / "cache"
+            cached.write_bytes(b"changed bytes")
+            with patch.object(native, "archive_path", return_value=cached):
+                with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                    native.extract_lean(Path(tmp), "4.0.0", "0" * 64, "fixture.tar.zst")
+                run.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                    native.bootstrap()
+                self.assertEqual([call.args[0][0] for call in run.call_args_list], ["rustup"])
+
+    def test_empty_cache_directory_is_not_an_installation(self):
+        with TemporaryDirectory() as tmp, patch.object(native.subprocess, "run"):
+            with patch.object(native, "archive_path", return_value=Path(tmp)):
+                with self.assertRaisesRegex(ValueError, "regular archive"):
+                    native.bootstrap()
+
+    def test_failed_download_is_never_published(self):
+        def provision(args, **kwargs):
+            if args[0] == "curl":
+                (Path(kwargs["cwd"]) / native.pins()[3]).write_bytes(b"incomplete")
+
+        with TemporaryDirectory() as tmp, patch.object(native.subprocess, "run", side_effect=provision):
+            cached = Path(tmp) / "cache"
+            with patch.object(native, "archive_path", return_value=cached):
+                with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                    native.bootstrap()
+                self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_missing_rust_does_not_trigger_install(self):
+        with patch.object(native.shutil, "which", return_value="/bin/rustup"):
+            with patch.object(native.subprocess, "check_output", return_value="stable") as lookup:
+                with self.assertRaisesRegex(ValueError, "Missing"):
+                    native.rust_tools("1.0.0")
+                self.assertEqual(lookup.call_count, 1)
+                self.assertEqual(lookup.call_args.kwargs["env"]["RUSTUP_AUTO_INSTALL"], "0")
+
+    def test_reject_temporary_ancestor_config(self):
+        with TemporaryDirectory() as tmp:
+            config = Path(tmp) / ".cargo/config.toml"
+            config.parent.mkdir()
+            config.write_text("", encoding="ascii")
+            with self.assertRaisesRegex(ValueError, "Cargo configuration"):
+                native.stage_sources(Path(tmp) / "work")
+
+
+@unittest.skipUnless(os.name == "posix", "native subprocess checks need POSIX pipes")
+class CommandTests(unittest.TestCase):
+    def command(self, code, timeout=10):
+        return native.run_tool([sys.executable, "-I", "-B", "-c", code],
+                               env={}, cwd=ROOT, limit=4, timeout=timeout)
+
+    def test_exact_limit(self):
+        self.assertEqual(self.command("import os; os.write(1, b'1234')"), b"1234")
+
+    def test_excess_output_is_stopped_before_exit(self):
+        with self.assertRaisesRegex(ValueError, "exceeded"):
+            self.command("import os, time; os.write(1, b'12345'); time.sleep(60)")
+
+    def test_failed_writer_cannot_pass(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.command("import os; os.write(1, b'1234'); raise SystemExit(1)")
+
+    def test_timeout(self):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.command("import time; time.sleep(60)", timeout=0.1)

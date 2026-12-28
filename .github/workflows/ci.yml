@@ -17,7 +17,7 @@ jobs:
   check:
     name: Repository checks (${{ matrix.source }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -29,9 +29,15 @@ jobs:
         with:
           ref: ${{ env.EXPECTED_SHA }}
           persist-credentials: false
-      - name: Check revision, architecture, status, tests and examples
+      - name: Check revision and provision the pinned compilers
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          make check
+          make bootstrap
+      - name: Run the full check without network access as the runner
+        run: |
+          sudo /usr/bin/unshare --net -- /usr/bin/setpriv \
+            --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
+            /usr/bin/env -i HOME="$HOME" PATH="$(dirname "$(command -v rustup)"):/usr/bin:/bin" \
+            RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" /usr/bin/make check
           git diff --exit-code
           test -z "$(git status --porcelain)"

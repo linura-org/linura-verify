@@ -1,0 +1,6 @@
+[workspace]
+members = ["crates/arithmetic-fixtures"]
+resolver = "3"
+
+[profile.release]
+overflow-checks = true
