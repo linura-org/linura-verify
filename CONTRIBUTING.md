@@ -31,6 +31,8 @@ Without Make, use `python3 -I -B tools/repository.py bootstrap` and `python3 -I 
 
 VS Code offers the same commands under **Tasks → Run Task**. The default build task runs `check`. Use a trusted checkout before running any task. In WSL, open the folder inside WSL. Extension recommendations are optional.
 
+For direct access to source verification, see the [offline CLI and library](docs/decisions/0008-offline-interface.md). The full check compares their output in a temporary checkout without the producer and requires the release qualification command to withhold approval.
+
 ## Review
 
 Keep one concern per change. Include the affected requirements and a failing case where possible. For a change to semantics, trust, a public interface or a required dependency, explain the alternatives and consequences in a short [decision record](docs/decisions/0001-replay.md). Routine edits do not need one.

@@ -7,6 +7,8 @@ from tools.evidence import canonical, reference
 from tools.repository import require
 
 # Projections of the checked conjunctions. B runs from source to model.
+ORIGIN = "local M0 packet with consumer R0 composition"
+REPLAY = "python3 -I -B tools/verify.py replay --packet <packet>"
 FIELDS = {"D": "domain", "T": "total", "S": "safe", "F": "functional", "E": "effectFree"}
 
 
@@ -24,16 +26,19 @@ def cases(path, entries):
     require(type(value) is dict and set(value) == {"revision", *entries}
             and type(value["revision"]) is int and value["revision"] == 1, "unexpected case revision or keys")
     for entry in entries:
-        rows = value[entry]
-        require(type(rows) is list and 1 <= len(rows) <= 16, "expected 1 to 16 cases per entry")
-        previous = ()
-        for row in rows:
-            require(type(row) is list and len(row) == 3
-                    and all(type(n) is int and 0 <= n <= 255 for n in row), "expected three bytes")
-            pair = tuple(row[:2])
-            require(previous < pair, "duplicate or unordered case inputs")
-            previous = pair
+        check_cases(value[entry])
     return {entry: value[entry] for entry in entries}
+
+
+def check_cases(rows):
+    require(type(rows) is list and 1 <= len(rows) <= 16, "expected 1 to 16 cases per entry")
+    previous = ()
+    for row in rows:
+        require(type(row) is list and len(row) == 3
+                and all(type(n) is int and 0 <= n <= 255 for n in row), "expected three bytes")
+        pair = tuple(row[:2])
+        require(previous < pair, "duplicate or unordered case inputs")
+        previous = pair
 
 
 def ref(kind, obj):
@@ -111,7 +116,7 @@ def complete(root_dir, plans, packet, report, checker, target, entries):
     actual = plan(root_dir, report["build"], report["subject"], checker, target, entries)
     require(canonical(actual) == canonical(plans), "stale R0 plan")
     candidate = dict(payload=reference("proof", packet), checker=ref("checker", checker),
-                     origin=ref("origin", "local M0 packet with consumer R0 composition"))
+                     origin=ref("origin", ORIGIN))
     results = {}
     for entry, root in zip(entries, report["roots"], strict=True):
         current = actual[entry]
@@ -132,7 +137,7 @@ def complete(root_dir, plans, packet, report, checker, target, entries):
             findings.append(dict(key, outcomes=outcomes, reasons=evidence.reasons(label, outcomes)))
         bundle = dict(kind="bundle", revision=1, submissions=submissions, **links)
         audit = dict(subject=report["subject"], packet=report["packet"], root=root, checker=checker,
-                     assumptions=evidence.REGISTRY["assumptions"], replay="make verify-source",
+                     assumptions=evidence.REGISTRY["assumptions"], replay=REPLAY,
                      target=request["targets"][0]["target"], mode=request["mode"], open=[])
         decision = evidence.derive_decision(request, graph, bundle, audit=ref("audit", audit),
                                             findings=findings, issues=[])

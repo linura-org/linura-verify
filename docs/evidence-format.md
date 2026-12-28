@@ -86,7 +86,7 @@ Apply the [admission precedence](admission.md#3-decision-procedure) from top to 
 
 When malformed intake prevents construction of a complete decision, report an input error with status 2 and no decision. For an unavailable prerequisite or unsupported scope detected before planning, report 5 or 4 respectively without fabricating a graph. An interrupted run, output failure or internal error uses status 1 when possible. Require both a successful process and a matching, complete decision from a trusted replay. Unknown statuses, inconsistent reasons, a missing audit or a copied decision never grant authority. Status zero in this draft would cover only the requested experiment.
 
-The [design decision](decisions/0003-evidence.md) explains the encoding restrictions. These process statuses are reserved for the future replay interface. The repository test command reports only whether its tests passed.
+The [design decision](decisions/0003-evidence.md) explains the encoding restrictions. The [offline interface](decisions/0008-offline-interface.md#process-and-data-boundaries) uses this mapping for experimental replay. Planning and inspection have separate meanings for a zero exit. The repository test command reports only whether its tests passed.
 
 ## Byte vectors
 

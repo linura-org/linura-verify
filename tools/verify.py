@@ -1,6 +1,7 @@
 """Inspect and replay the two reviewed R0 examples offline."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -49,6 +50,8 @@ def human(report):
         for entry, item in report["entries"].items():
             lines.append(f"{entry} · required cases {item['cases']}")
             if "root" in item:
+                for key, value in sorted(item["assumptions"].items()):
+                    lines.append(f"  {key} · {json.dumps(value)}")
                 lines.append(f"  {item['root']['root']} · axioms {item['root']['axioms']} · packet {item['packet']}")
             for row in item["claims"]:
                 lines.append(f"  {row['claim']} {row['field']} · {', '.join(row['reasons'])} · "
@@ -59,6 +62,8 @@ def human(report):
         for entry, row in report["entries"].items():
             lines.append(f"{entry} · changed {row['changed']} · invalidated {row['invalidated']} · "
                          f"evidence changed {row['evidence_changed']}")
+            changes = row["changed_assumptions"]
+            lines.append(f"  Changed assumptions {changes if changes is not None else 'require two replays'}")
             lines.append(f"  Cases added {row['added']} · removed {row['removed']}")
     elif operation == "qualify":
         lines.append(f"{report['disposition']} · {report['reason']}")
@@ -79,8 +84,13 @@ def execute(operation, **options):
         if report["operation"] != operation:
             raise ValueError("wrong operation")
         if operation == "replay":
-            verification._validated(report)
+            decisions = report["evaluations"]
+            if (set(decisions) != set(native.ENTRIES)
+                    or any(row["decision"]["disposition"] != "ACCEPTED" for row in decisions.values())):
+                raise ValueError("incomplete or unknown replay status")
         if operation == "qualify":
+            if report["disposition"] != "INCONCLUSIVE":
+                raise ValueError("no qualified release")
             return report, verification.STATUS[report["disposition"]]
         return report, 0
     except r0.SourceError as exc:
@@ -92,7 +102,7 @@ def execute(operation, **options):
         reason, code = "TIMEOUT", 5
     except NotImplementedError:
         reason, code = "UNSUPPORTED_SCOPE", 4
-    except (ValueError, UnicodeError):
+    except ValueError:
         reason, code = "INVALID_INPUT_OR_EVIDENCE", 2
     except (KeyError, TypeError, IndexError, OSError, subprocess.SubprocessError, KeyboardInterrupt):
         reason, code = "CHECK_FAILED_OR_INTERRUPTED", 1

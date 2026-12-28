@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 from tools import evidence, native, source_decision as decision  # noqa: E402
 
 
-class SourceDecisionTests(unittest.TestCase):
+class SourceFixture:
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -35,6 +35,8 @@ class SourceDecisionTests(unittest.TestCase):
     def complete(self, plans, packet, report, checker):
         return decision.complete(self.root, plans, packet, report, checker, native.HOST, native.ENTRIES)
 
+
+class SourceDecisionTests(SourceFixture, unittest.TestCase):
     def test_complete_graph(self):
         results = self.complete(self.plans, b"packet", self.report, "checker")
         for entry in native.ENTRIES:

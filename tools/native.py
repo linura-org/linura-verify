@@ -470,7 +470,7 @@ def proof_commands(compiler, source, out, command, *, build=None, packet_path=No
 
 def check_source_output(output, *, planning):
     """Regression check for the local CLI transcript only. Never import it into replay."""
-    from tools import evidence
+    from tools import verification
 
     def records(prefix, expected):
         lines = [line[len(prefix):] for line in output.splitlines() if line.startswith(prefix)]
@@ -483,20 +483,10 @@ def check_source_output(output, *, planning):
 
     plans = records(b"R0 plan ", True)
     results = records(b"R0 evaluations ", not planning)
-    for entry, plan in plans.items():
-        request, graph = plan["request"], plan["graph"]
-        repository.require(request["entry"] == entry and request["profile"] == "R0", "wrong output scope")
-        if planning:
-            repository.require(evidence.record_ref("request", request) == graph["request"], "stale plan link")
-            evidence.record_ref("graph", graph)
-            evidence.check_plan(request, graph)
-        else:
-            row = results[entry]
-            decision = row["decision"]
-            evidence.check_chain(request, graph, row["bundle"], decision)
-            repository.require(decision["disposition"] == "ACCEPTED"
-                               and decision["audit"] == evidence.reference("audit", evidence.canonical(row["audit"])),
-                               "inconsistent source evaluation")
+    snapshot = dict(format=verification.FORMAT, operation="plan" if planning else "replay", plans=plans)
+    if not planning:
+        snapshot["evaluations"] = results
+    verification.validate_snapshot(snapshot)
     return plans
 
 
@@ -526,6 +516,16 @@ def check_interface(root, env, packet, plans):
         expected = getattr(verification, args[0])(*(root / name for name in args[1:]))
         repository.require(call(*args) == evidence.canonical(expected), "CLI and library reports differ")
     print("Offline CLI matched the library and replayed an explicit packet without installation.", flush=True)
+    copy_inputs(root, ("ARCHITECTURE.md", "ROADMAP.md", "docs/qualification.md"))
+    try:
+        call("qualify")
+    except subprocess.CalledProcessError as exc:
+        repository.require(exc.returncode == verification.STATUS["INCONCLUSIVE"]
+                           and exc.output == evidence.canonical(verification.qualification_gaps(snapshot)),
+                           "incorrect qualification report")
+        print("Qualification withheld after fresh replay.", flush=True)
+    else:
+        raise ValueError("experimental replay incorrectly qualified")
 
 
 def cold_replay(data):

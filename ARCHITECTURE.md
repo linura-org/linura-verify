@@ -177,7 +177,7 @@ For an end-to-end claim cover the application, dependencies, runtime, compilatio
 
 A backend advertises a versioned manifest of language features, theorem shapes, evidence kinds, dependencies, limits and required checker. An adapter emits a subject map, candidate evidence and diagnostics. Only a separately qualified checker may extend replay. Profile changes requiring a new checker receive the same review as changes to the trusted base.
 
-The CLI and library will expose the same operations. These names are provisional.
+The [experimental CLI and library](docs/decisions/0008-offline-interface.md) share the R0 evaluator. The table describes the wider target interface. Proof production still uses `make proofs`, and qualification currently reports outstanding release evidence.
 
 | Interface | Inputs | Output |
 | --- | --- | --- |
