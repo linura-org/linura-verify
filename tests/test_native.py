@@ -41,6 +41,39 @@ class BuildTests(unittest.TestCase):
                         (source / fixture).write_text(text, encoding="ascii")
                         native.stage_sources(Path(tmp) / "work")
 
+    def test_source_consumer_needs_metadata_and_stable_bytes(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            native.copy_inputs(root, native.SOURCE_INPUTS)
+            with self.assertRaisesRegex(ValueError, "missing R0 metadata"):
+                native.check_units(root, lambda *args: None, "fixture")
+
+            def compiler(*args):
+                self.assertIn("overflow-checks=yes", args)
+                self.assertIn("--edition=2024", args)
+                self.assertIn(native.HOST, args)
+                args[-1].write_bytes(b"metadata")
+                args[-3].write_bytes(b"changed")
+
+            with self.assertRaisesRegex(ValueError, "source changed"):
+                native.check_units(root, compiler, "fixture")
+
+    def test_consumers_are_separate_from_production(self):
+        calls = []
+
+        def command(args, *, cwd, **kwargs):
+            calls.append(args[-1])
+            self.assertFalse((cwd / "Cargo.toml").exists())
+            self.assertFalse((cwd / "lean/ProofExport.lean").exists())
+            self.assertFalse((cwd / "lean/ArithmeticProofs.lean").exists())
+            self.assertEqual((cwd / "target" / native.PACKET.name).read_bytes(), b"fixture")
+            for relative in native.SOURCE_INPUTS:
+                self.assertEqual((cwd / relative).exists(), args[-1] == "verify-source")
+
+        with patch.object(native, "run_tool", side_effect=command):
+            native.cold_replay(b"fixture")
+        self.assertEqual(calls, ["verify", "verify-source"])
+
     def test_documented_digest(self):
         # Derive the byte stream independently of both driver code and Python fixtures.
         data = bytes(value for a in range(256) for b in range(256)
@@ -219,7 +252,7 @@ class ReplayTests(unittest.TestCase):
             packet.write_bytes(b"prior")
             producer = None
 
-            def phase(compiler, source, work, *, packet=None, tests=False):
+            def phase(compiler, source, work, *, packet=None, tests=False, bridges=False):
                 nonlocal producer
                 if packet is None:
                     producer = work

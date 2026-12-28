@@ -12,7 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CI = "https://github.com/linura-org/linura-verify/actions/workflows/ci.yml"
-COMMANDS = ("doctor", "docs", "test", "design", "bootstrap", "check", "status", "proofs", "verify")
+COMMANDS = ("doctor", "docs", "test", "design", "bootstrap", "check", "status", "proofs", "verify", "verify-source")
 
 
 def require(condition, message):
@@ -202,7 +202,7 @@ def outputs(data, layers, mapping):
         "**Design review.** Lean checks [model proofs](docs/first-profile.md#lean-model-proofs) for "
         "both arithmetic functions. The build compares Rust, Lean and Python over every byte pair. "
         "[Offline replay](docs/engineering.md#offline-model-replay) is experimental. "
-        "Rust source correspondence and production qualification remain open.", "",
+        "[Source correspondence](docs/decisions/0006-source-correspondence.md) covers the two exact R0 examples. Production qualification remains open.", "",
         f"[CI on main]({CI}?query=branch%3Amain) · [Local checks](CONTRIBUTING.md#local-checks) · "
         "[Roadmap](ROADMAP.md) · [Registry](contracts/claims.json)", "",
         "## Planned claims", "",
@@ -309,12 +309,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=COMMANDS)
     command = parser.parse_args().command
-    doctor(replay_only=command == "verify")
+    doctor(replay_only=command in ("verify", "verify-source"))
     if command in ("design", "check", "docs", "status"):
         check_docs(write=command == "status")
     if command in ("design", "check", "test"):
         run_tests()
-    if command in ("check", "bootstrap", "proofs", "verify"):
+    if command in ("check", "bootstrap", "proofs", "verify", "verify-source"):
         subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tools/native.py"), command],
                        check=True, cwd=ROOT)
 

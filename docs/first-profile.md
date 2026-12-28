@@ -4,7 +4,7 @@
 
 Both examples use the same Rust subset. Addition tests how the implementation handles overflow. Subtraction reveals whether the translation reversed the arguments.
 
-The Rust functions below are examples for the proposed verifier. The [Python script](../examples/check_design.py) checks their arithmetic models and illustrates the [admission rules](admission.md). Lean checks the [model proofs](#lean-model-proofs). Source correspondence remains open.
+The Rust functions below are examples for the proposed verifier. The [Python script](../examples/check_design.py) checks their arithmetic models and illustrates the [admission rules](admission.md). Lean checks the [model proofs](#lean-model-proofs). The [source experiment](decisions/0006-source-correspondence.md) checks the two exact source units under the R0 interpretation.
 
 ## Saturating addition
 
@@ -182,7 +182,7 @@ The [proofs](../lean/ArithmeticProofs.lean) use the [closed M0 programs](../lean
 
 Each theorem names its program, specification and two branch witnesses. Before running the corpus, the [fixture loader](../lean/ModelFixtures.lean) compares the decoded tree and both witness triples with the values used in the theorem. Python independently checks the branch and result of each witness. A deliberate change of examples must update the fixture and the Lean witnesses together.
 
-Output equality alone can miss structural errors. Swapping the operands of the final sum in `credit` preserves every result but changes the tree. The inputs (254, 2) and (254, 1) both return 255 but take opposite arms. Lean proves that swapping their branch labels violates D. It also proves that applying the credit formula to `remaining` fails at (5, 2). These checks cover the models. The source mapping remains open.
+Output equality alone can miss structural errors. Swapping the operands of the final sum in `credit` preserves every result but changes the tree. The inputs (254, 2) and (254, 1) both return 255 but take opposite arms. Lean proves that swapping their branch labels violates D. It also proves that applying the credit formula to `remaining` fails at (5, 2). The source check adds a separate bridge for each unit.
 
 The counterexample `Fixtures.badGuard_overflows` changes only the credit guard to compare against `room + 1`. At (0, 0) the guard tries to compute 256. The resulting overflow directly refutes `Safe` for that program. The original model and contract are unchanged.
 
@@ -206,4 +206,4 @@ A second coverage exercise uses two hypothetical targets, each requiring the six
 
 The [fixture tests](../tests/test_arithmetic.py) interpret both model trees and compare them against the two Python functions for every input pair. They also reconstruct the two reference listings from the fixtures and compare the resulting text with the code blocks above. This comparison uses normalized line endings. A future R0 check must bind the original file bytes, including line endings. This guards against drift in the examples. It cannot establish B for arbitrary Rust source.
 
-The [offline build](engineering.md#offline-build) also checks the exact bytes of [credit.rs](../crates/arithmetic-fixtures/src/credit.rs) and [remaining.rs](../crates/arithmetic-fixtures/src/remaining.rs) against those reconstructed listings. It compiles the two functions and compares their output with the Python examples and the [Lean formulas](../lean/Arithmetic.lean). The proof replay covers only M0. A general R0 parser and checked source correspondence remain open.
+The [offline build](engineering.md#offline-build) also checks the exact bytes of [credit.rs](../crates/arithmetic-fixtures/src/credit.rs) and [remaining.rs](../crates/arithmetic-fixtures/src/remaining.rs) against those reconstructed listings. It compiles the two functions and compares their output with the Python examples and the [Lean formulas](../lean/Arithmetic.lean). The [R0 consumer](../lean/SourceReplay.lean) checks the source bridge and M0 obligations together for each of the two files. Use `make verify-source` for both files and `make verify` for M0 only.

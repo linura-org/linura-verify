@@ -3,6 +3,7 @@
 from copy import deepcopy
 from itertools import product
 from pathlib import Path
+import random
 import re
 import sys
 import unittest
@@ -168,6 +169,24 @@ class ArithmeticContractTests(unittest.TestCase):
             unit = ROOT / "crates/arithmetic-fixtures/src" / f"{name}.rs"
             self.assertEqual(unit.read_bytes(), expected.encode("ascii"))
             check_source(unit.read_bytes(), name, model)
+
+    def test_generated_source_round_trips(self):
+        rng = random.Random(1743)
+
+        def expr(size, depth):
+            if not depth or rng.randrange(4) == 0:
+                return rng.choice([["slot", rng.randrange(size)], ["byte", rng.randrange(256)]])
+            op = rng.choice(["add", "sub", "if_gt"])
+            return [op, *(expr(size, depth - 1) for _ in range(ARITY[op]))]
+
+        for _ in range(200):
+            size = rng.randrange(2, 7)
+            model = dict(parameters=["x", "y"],
+                         bindings=[[f"z{i}", expr(i, 2)] for i in range(2, size)],
+                         result=["if_gt", *(expr(size, 3) for _ in range(4))],
+                         witnesses={"then": [0, 0, 0], "else": [1, 1, 1]})
+            raw = reference_source("test", model).encode("ascii")
+            check_source(raw, "test", model)
 
     def test_both_guards_have_witnesses(self):
         for name, model in self.models.items():

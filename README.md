@@ -8,7 +8,7 @@
 
 Linura Verify is a proposed offline proof checker for Rust. Its goal is to let you check a component against your own specification, even if someone else wrote the code and supplied the proof.
 
-The [architecture](ARCHITECTURE.md) and [roadmap](ROADMAP.md) are under review. Lean checks [proofs for two byte arithmetic models](docs/first-profile.md#lean-model-proofs). CI compares both models with Rust and Python on every byte pair. You can [replay the saved proof terms offline](docs/engineering.md#offline-model-replay). The [status page](STATUS.md) tracks the remaining work on Rust correspondence and qualification.
+The [architecture](ARCHITECTURE.md) and [roadmap](ROADMAP.md) are under review. Lean checks [proofs for two byte arithmetic models](docs/first-profile.md#lean-model-proofs). CI compares both models with Rust and Python on every byte pair. You can [replay the saved proof terms offline](docs/engineering.md#offline-model-replay). The full build also checks [source correspondence](docs/decisions/0006-source-correspondence.md) for the two exact examples. [Release qualification](STATUS.md) is pending.
 
 ## Verification scope
 

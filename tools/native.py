@@ -28,6 +28,10 @@ MODEL_MODULES = ("M0", "M0Claims", "Arithmetic", "ArithmeticModels", "ProofData"
 DRIVER_INPUTS = ("tools/native.py", "tools/repository.py", "tools/isolate.py", "tools/replay.py",
                  "lean-toolchain", "tools/lean-linux.sha256")
 CONSUMER = (*MODEL_MODULES, "ProofReplay", "CheckPacket")
+SOURCE_MODULES = ("ModelFixtures", "R0", "SourceUnits", "SourceClaims", "SourceReplay")
+SOURCE_INPUTS = ("tools/r0.py", "rust-toolchain.toml", "contracts/arithmetic-v1.json",
+                 *(f"lean/{m}.lean" for m in SOURCE_MODULES),
+                 *(f"crates/{PACKAGE}/src/{entry}.rs" for entry in ("credit", "remaining")))
 PACKET = ROOT / "target" / "m0-proof-terms.json"
 
 
@@ -122,6 +126,16 @@ def rust_tools(rust):
     return rust_bin
 
 
+def copy_inputs(root, paths):
+    for relative in paths:
+        source = ROOT / relative
+        if source.resolve() != source or not source.is_file():
+            raise ValueError(f"Expected a regular source file: {relative}")
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+
+
 def stage_sources(out):
     """Keep Cargo away from the checkout's ancestor config and local build products."""
     root = out / "source"
@@ -135,13 +149,7 @@ def stage_sources(out):
     for folder in ("crates", "lean"):
         paths.extend(path.relative_to(ROOT) for path in (ROOT / folder).rglob("*")
                      if path.suffix in {".rs", ".toml", ".lean"})
-    for relative in sorted(paths):
-        src = ROOT / relative
-        if not src.is_file() or src.resolve() != src:
-            raise ValueError(f"Expected a regular source file: {relative}")
-        target = root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, target)
+    copy_inputs(root, sorted(paths))
     # Check the actual staged bytes before JSON decoding can normalize keys or numbers.
     repository.read_json(root / fixture, integer_only=True)
     return root
@@ -158,7 +166,9 @@ def check_units(root, run, rust):
         mapping = check_source(data, entry, models[entry])
         flags = ["--edition=2024", "--crate-type=lib", "--emit=metadata", "--target", HOST,
                  "-C", "overflow-checks=yes", "--forbid", "unsafe_code"]
-        run("rustc", *flags, unit, "-o", root / f"{entry}.rmeta")
+        metadata = root / f"{entry}.rmeta"
+        run("rustc", *flags, unit, "-o", metadata)
+        repository.require(metadata.is_file() and metadata.stat().st_size > 0, "missing R0 metadata")
         repository.require(unit.read_bytes() == data, "R0 source changed during type checking")
         (root / "lean" / unit.name).write_bytes(data)
         print("R0 input " + json.dumps(dict(rust=rust, flags=flags, mapping=mapping),
@@ -268,7 +278,7 @@ def publish_packet(path, data):
     print(f"Wrote {len(data)} proof bytes to {path}", flush=True)
 
 
-def lean_phase(compiler, source, work, *, packet=None, tests=False):
+def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=False):
     """Only the approved modules and the term packet enter the consumer."""
     env = {"PATH": "/usr/bin:/bin", "LEAN_PATH": str(work), "TMPDIR": str(work),
            "HOME": str(work), "LANG": "C.UTF-8"}
@@ -321,17 +331,15 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False):
         replay.audit(work, packet, replay.identity(inputs), ROOT / "target/quarantine", tests=tests)
         if tests:
             build("ReplayTests")
-            for entry in ("credit", "remaining"):
-                shutil.copyfile(source / f"{entry}.rs", work / f"{entry}.rs")
-            for module in ("R0", "SourceUnits", "SourceClaims"):
+        if bridges:
+            for unit in ("credit.rs", "remaining.rs"):
+                shutil.copyfile(source / unit, work / unit)
+            shutil.copyfile(source.parent / "contracts/arithmetic-v1.json", work / "arithmetic-v1.json")
+            for module in SOURCE_MODULES[:-1]:
                 build(module)
             for name in ("checked.json", "inventory.json"):
                 (work / name).write_bytes(b"")
-            try:
-                isolated(stage("SourceReplay"))
-            except subprocess.CalledProcessError as exc:
-                # This test-only invocation always uses public repository fixtures.
-                raise ValueError(f"source replay failed: {(exc.output or b'')[-2048:]!r}") from exc
+            isolated(stage("SourceReplay"))
             if read_packet(work / "checked.json", completed=True) != packet:
                 raise ValueError("wrong packet in source replay")
             inventory = repository.read_json(work / "inventory.json")
@@ -354,35 +362,33 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False):
 
 
 def proof_commands(compiler, source, out, command):
-    if command == "verify":
+    if command in ("verify", "verify-source"):
         data = read_packet(PACKET)
     else:
         with TemporaryDirectory(dir=out) as work:
             data = lean_phase(compiler, source, Path(work), tests=command == "check")
     # The producer directory and every one of its compiled modules are gone.
     with TemporaryDirectory(dir=out) as work:
-        lean_phase(compiler, source, Path(work), packet=data, tests=command == "check")
+        lean_phase(compiler, source, Path(work), packet=data, tests=command == "check",
+                   bridges=command == "verify-source")
     if command == "proofs":
         publish_packet(PACKET, data)
     return data
 
 
 def cold_replay(data):
-    """Exercise the public verify entry point with only its reviewed inputs."""
+    """Run both public consumers after discarding all producer and compiler output."""
     with TemporaryDirectory(prefix="linura-consumer-") as work:
         root = Path(work).resolve()
         inputs = [*DRIVER_INPUTS, *(f"lean/{module}.lean" for module in CONSUMER)]
-        for relative in inputs:
-            source = ROOT / relative
-            if source.resolve() != source or not source.is_file():
-                raise ValueError(f"Expected a regular consumer input: {relative}")
-            target = root / relative
-            target.parent.mkdir(exist_ok=True)
-            shutil.copyfile(source, target)
+        copy_inputs(root, inputs)
         publish_packet(root / "target" / PACKET.name, data)
-        run_tool([sys.executable, "-I", "-B", "tools/repository.py", "verify"],
-                 env={"HOME": str(Path.home()), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
-                 cwd=root, timeout=600)
+        cli = [sys.executable, "-I", "-B", "tools/repository.py"]
+        env = {"HOME": str(Path.home()), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+        run_tool([*cli, "verify"], env=env, cwd=root, timeout=600)
+        copy_inputs(root, SOURCE_INPUTS)
+        env.update({key: os.environ[key] for key in ("PATH", "RUSTUP_HOME") if key in os.environ})
+        run_tool([*cli, "verify-source"], env=env, cwd=root, timeout=600)
 
 
 def check_version(tool, expected, env, cwd):
@@ -403,7 +409,12 @@ def check(command="check"):
             return
         rust = rust_pin()
         rust_bin = rust_tools(rust)
-        root = stage_sources(out)
+        if command == "verify-source":
+            root = out / "source"
+            copy_inputs(root, SOURCE_INPUTS)
+            copy_inputs(root, [f"lean/{m}.lean" for m in CONSUMER])
+        else:
+            root = stage_sources(out)
         env = {"PATH": f"{rust_bin}:/usr/bin:/bin", "HOME": work, "TMPDIR": work,
                "CARGO_HOME": str(out / "cargo"), "CARGO_TARGET_DIR": str(out / "target"),
                "CARGO_NET_OFFLINE": "true", "LANG": "C.UTF-8"}
@@ -411,10 +422,13 @@ def check(command="check"):
         def run(*args, limit=None, cwd=root):
             return run_tool(args, env=env, cwd=cwd, limit=limit)
 
-        for tool in ("rustc", "cargo"):
-            check_version(tool, f"{tool} {rust} ", env, root)
+        check_version("rustc", f"rustc {rust} ", env, root)
         run("rustc", "-vV")
-        check_units(root, run, rust)
+        if command == "verify-source":
+            check_units(root, run, rust)
+            proof_commands(compiler, root / "lean", out, command)
+            return
+        check_version("cargo", f"cargo {rust} ", env, root)
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
                                        "--frozen", limit=1024 * 1024)), root)
         run("cargo", "fmt", "--all", "--", "--check")
@@ -437,9 +451,9 @@ if __name__ == "__main__":
             raise ValueError("The initial toolchain target is Linux x86-64. Use WSL2 on Windows.")
         if sys.argv[1:] == ["bootstrap"]:
             bootstrap()
-        elif sys.argv[1:] in (["check"], ["proofs"], ["verify"]):
+        elif sys.argv[1:] in (["check"], ["proofs"], ["verify"], ["verify-source"]):
             check(sys.argv[1])
         else:
-            raise ValueError("Expected bootstrap, check, proofs or verify")
+            raise ValueError("Expected bootstrap, check, proofs, verify or verify-source")
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         sys.exit(f"Native build failed: {exc}")

@@ -1,3 +1,4 @@
+import ModelFixtures
 import SourceUnits
 import SourceClaims
 import ProofReplay
@@ -20,6 +21,7 @@ def replay (name : Name) (source : String) (unit model spec witnesses : Name)
   ProofReplay.checkOne name goal term
 
 run_cmd do
+  let _ ← IO.ofExcept (ModelFixtures.load (← IO.FS.readFile "arithmetic-v1.json"))
   let data ← IO.FS.readFile "proofs.json"
   let packet : ProofData.Packet ← IO.ofExcept (Json.parse data >>= fromJson?)
   unless packet.format == ProofData.version && packet.terms.size == ProofReplay.goals.size &&
