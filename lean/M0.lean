@@ -69,6 +69,7 @@ theorem Expr.eval_ifGt_ok {n : Nat} {env : Env n} {a b : Expr n} {x y : Byte}
     (Expr.ifGt a b yes no).eval env =
       (if x.val > y.val then yes.eval env else no.eval env) := by
   rw [Expr.eval, ha, hb]
+  rfl
 
 /-- Append one slot without renumbering existing bindings. -/
 def extend {n : Nat} (env : Env n) (v : Byte) : Env (n + 1) :=
@@ -96,11 +97,13 @@ theorem Body.eval_bind_ok {n : Nat} {env : Env n} {initial : Expr n} {v : Byte}
     (h : initial.eval env = .ok v) (rest : Body (n + 1)) :
     (Body.bind initial rest).eval env = rest.eval (extend env v) := by
   rw [Body.eval, h]
+  rfl
 
 theorem Body.eval_bind_error {n : Nat} {env : Env n} {initial : Expr n} {fault : Fault}
     (h : initial.eval env = .error fault) (rest : Body (n + 1)) :
     (Body.bind initial rest).eval env = .error fault := by
   rw [Body.eval, h]
+  rfl
 
 /-- All pairs of bytes are inputs. No predicate can remove an input. -/
 abbrev Program := Body 2

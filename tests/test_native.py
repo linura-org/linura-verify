@@ -18,6 +18,28 @@ class BuildTests(unittest.TestCase):
     def test_release_pins(self):
         native.pins()
 
+    def test_staged_fixture_is_exact_and_unambiguous(self):
+        fixture = Path("contracts/arithmetic-v1.json")
+        original = (ROOT / fixture).read_bytes()
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "checkout"
+            (source / fixture).parent.mkdir(parents=True)
+            for name in ("Cargo.toml", "Cargo.lock"):
+                (source / name).touch()
+            with patch.object(native, "ROOT", source):
+                (source / fixture).write_bytes(original)
+                staged = native.stage_sources(Path(tmp) / "work")
+                self.assertEqual((staged / fixture).read_bytes(), original)
+                for text, reason in (
+                    ('{"m":{"result":0,"result":1}}', "Duplicate JSON key"),
+                    ('["byte",1.0]', "integer"),
+                    ('["slot",1e0]', "integer"),
+                    ('{"registry_revision":NaN}', "integer"),
+                ):
+                    with self.subTest(text=text), self.assertRaisesRegex(ValueError, reason):
+                        (source / fixture).write_text(text, encoding="ascii")
+                        native.stage_sources(Path(tmp) / "work")
+
     def test_documented_digest(self):
         # Derive the byte stream independently of both driver code and Python fixtures.
         data = bytes(value for a in range(256) for b in range(256)

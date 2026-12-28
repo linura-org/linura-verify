@@ -17,6 +17,7 @@ from time import monotonic
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from examples import check_design  # noqa: E402
+from tools import repository  # noqa: E402
 
 HOST = "x86_64-unknown-linux-gnu"
 CORPUS_BYTES = 2 * 256 * 256
@@ -116,7 +117,8 @@ def stage_sources(out):
             config = parent / ".cargo" / name
             if config.exists() or config.is_symlink():
                 raise ValueError(f"Unreviewed Cargo configuration: {config}")
-    paths = [Path("Cargo.toml"), Path("Cargo.lock"), Path("contracts/arithmetic-v1.json")]
+    fixture = Path("contracts/arithmetic-v1.json")
+    paths = [Path("Cargo.toml"), Path("Cargo.lock"), fixture]
     for folder in ("crates", "lean"):
         paths.extend(path.relative_to(ROOT) for path in (ROOT / folder).rglob("*")
                      if path.suffix in {".rs", ".toml", ".lean"})
@@ -127,6 +129,8 @@ def stage_sources(out):
         target = root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, target)
+    # Check the actual staged bytes before JSON decoding can normalize keys or numbers.
+    repository.read_json(root / fixture, integer_only=True)
     return root
 
 

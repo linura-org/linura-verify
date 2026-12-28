@@ -25,7 +25,8 @@ private def fixture (result : String) (bindings := "[]") (params := r#"["x","y"]
 -- Check these distinctions after decoding, including order inside addition.
 private def checkExecution : IO Unit := do
   let model ← fixture
-    r#"["if_gt",["slot",0],["slot",1],["slot",3],["add",["sub",["byte",0],["byte",1]],["add",["byte",255],["byte",1]]]]"#
+    r#"["if_gt", ["slot",0], ["slot",1], ["slot",3],
+         ["add", ["sub",["byte",0],["byte",1]], ["add",["byte",255],["byte",1]]]]"#
     r#"[["d",["sub",["slot",0],["slot",1]]],["s",["add",["slot",2],["byte",1]]]]"#
   let program ← IO.ofExcept (ModelFixtures.program "test" model)
   let .ok v := M0.run program 5 2 | throw (IO.userError "unexpected failure in selected branch")

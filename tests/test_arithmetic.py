@@ -148,7 +148,7 @@ def reference_source(name, model):
 class ArithmeticContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.contract = repo.read_json(ROOT / "contracts/arithmetic-v1.json")
+        cls.contract = repo.read_json(ROOT / "contracts/arithmetic-v1.json", integer_only=True)
         cls.models = cls.contract["models"]
         cls.doc = (ROOT / "docs/first-profile.md").read_text(encoding="utf-8")
 

@@ -28,8 +28,12 @@ def unique_object(pairs):
     return result
 
 
-def read_json(path):
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+def read_json(path, *, integer_only=False):
+    def reject_number(token):
+        raise ValueError(f"{path}: expected a JSON integer, got {token}")
+
+    options = dict(parse_float=reject_number, parse_constant=reject_number) if integer_only else {}
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object, **options)
 
 
 def doctor():
