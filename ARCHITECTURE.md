@@ -174,7 +174,7 @@ A new function in an existing language fragment should need only a reviewed entr
 
 ### Reusing evidence across changes
 
-The [local store](docs/decisions/0009-local-evidence.md#invalidation) shares proof bytes. Today each statement binds the complete request, so either R0 file can invalidate both graphs. Selective replay needs a separate identity for a fact and a checked connection from that fact to the new request. Preserve the current record format and full replay path until a versioned profile supplies that connection.
+The [local store](docs/decisions/0009-local-evidence.md#invalidation) shares proof bytes. Each statement binds the complete request, so either R0 file can invalidate both graphs. Public replay always checks both roots. The [Q14 experiment](ROADMAP.md#selective-replay) separates the identity of a checked fact from its use in a request inside one consumer process. It cannot publish a decision or import a stored result. Persistent reuse requires a versioned profile with a checked connection to the new request.
 
 1. Reconstruct the requested graph from current inputs. For each fact bind the typed proposition, source, definitions, semantics, target configuration, assumptions, proof rules, checker and typed premise identities. The consumer derives this dependency set. Keep proof identity separate so an alternative proof must itself be checked.
 2. Compare the old and new graphs. Start with changed, added or removed facts and edges. Follow reverse dependencies in both graphs so a removed edge cannot hide an affected caller. Treat the index as a hint. If its completeness cannot be established, rebuild from the current inputs and run full replay.

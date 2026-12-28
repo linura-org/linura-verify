@@ -1,0 +1,135 @@
+"""Q14 differential experiment on disposable R0 inputs, run only by make check."""
+
+from hashlib import sha256
+import json
+
+from tools import native, replay, source_decision
+from tools.evidence import canonical
+from tools.incremental import Fact, Refusal, Trial
+from tools.repository import require
+
+ROOTS = frozenset(("M0", *native.ENTRIES))
+
+
+def premises(inputs, packet, plans):
+    """R0 case revision 1 has an ordered list of byte triples per function.
+
+    Split only that list. Retain the complete remaining context, including
+    both sources and the alternate model used in substitution checks.
+    """
+    context = dict(inputs)
+    del context["source-cases.json"]
+    facts = {
+        "M0": Fact(context["M0"], (("evidence", "packet"),)),
+        "packet": Fact(sha256(packet).digest()),
+        "R0": Fact(canonical(["Q14/v1", native.HOST, replay.identity(context)]), (("model", "M0"),)),
+    }
+    for entry, plan in plans.items():
+        edges = [("context", "R0")]
+        for position, (x, y, z) in enumerate(plan["statements"]["F"]["cases"]):
+            pair = f"pair/{x}/{y}"
+            facts[pair] = Fact(bytes([x, y]))
+            clause = f"{entry}/{x}/{y}"
+            facts[clause] = Fact(bytes([z]), (("arguments", pair),))
+            edges.append((f"clause/{position}", clause))
+        request = dict(plan["request"])
+        # The joint subject and case contract are reconstructed above. The
+        # consumer binds them again in the full request after kernel replay.
+        del request["semantics"], request["contract"]
+        facts[entry] = Fact(canonical(request), tuple(edges))
+    return facts
+
+
+def exercise(root, work, packet, policy, build, checked):
+    checker = native.source_checker(root, policy)
+    trial = Trial()
+    entries = native.ENTRIES
+
+    def step(label, cases, expected, *, revoke=(), reason=None, interrupt=False):
+        raw = canonical(dict(revision=1, **cases))
+        for directory in (work, root / "contracts"):
+            (directory / "source-cases.json").write_bytes(raw)
+        inputs = native.source_inputs(root, work, work, work, policy, build)
+        plans = source_decision.plan(root, build, replay.identity(inputs), checker, native.HOST, entries)
+        graph = premises(inputs, packet, plans)
+
+        calls = []
+
+        def evaluate(pending, rows):
+            calls.append([])
+
+            if "M0" in pending:
+                calls[-1].append("M0")
+                checked("CheckPacket")
+                rows["M0"] = canonical(replay.read_inventory(work))
+            model = json.loads(rows["M0"])
+            safety = replay.reconcile(model, packet, policy, native.ROOT / "target/quarantine")
+            if interrupt:
+                raise TimeoutError("Q14 interrupted before source replay")
+            selected = tuple(entry for entry in entries if entry in pending)
+            if selected:
+                calls[-1].extend(selected)
+                try:
+                    checked("SourceReplay", selected)
+                except ValueError as exc:
+                    if "unproved remaining clause at (6, 2)" in str(exc):
+                        raise Refusal("UNPROVED_CLAUSE") from exc
+                    raise
+                inventory = replay.read_inventory(work)
+                require(type(inventory) is list and len(inventory) == len(selected), "partial Q14 inventory")
+                for entry, row in zip(selected, inventory, strict=True):
+                    rows[entry] = canonical(row)
+            report = native.bind_source_rows(work, packet, policy, build, [json.loads(rows[e]) for e in entries])
+            results = source_decision.complete(root, plans, packet, report, checker, native.HOST, entries)
+            return rows, canonical(dict(model=model, safety=safety, plans=plans, report=report, results=results))
+
+        try:
+            observed = trial.compare(graph, ROOTS, evaluate, revoked=revoke)
+        except TimeoutError as exc:
+            require(interrupt and str(exc) == "Q14 interrupted before source replay"
+                    and calls == [["M0"]] and trial.index is None, "unexpected interruption")
+            print("Q14 interruption after M0 withheld both source decisions.", flush=True)
+            return
+        require(not interrupt and (calls == [] if revoke else
+                len(calls) == 2 and sorted(calls[0]) == sorted(expected) and calls[1] == ["M0", *entries]),
+                f"unexpected Q14 kernel calls for {label}")
+        wanted = dict(rechecked=sorted(expected), reused=sorted(ROOTS - set(expected)), refused=[])
+        if revoke:
+            wanted.update(reused=[], refused=sorted(entries), reason="REVOKED")
+        elif reason:
+            wanted.update(refused=sorted(ROOTS), reason=reason)
+        print("Q14 " + json.dumps(dict(change=label, expected=wanted, observed=observed), sort_keys=True), flush=True)
+        require(all(observed[k] == v for k, v in wanted.items()), f"unexpected Q14 work for {label}")
+
+    # The last row imports the same argument pair into two different specifications.
+    cases = dict(credit=[[0, 0, 0], [255, 255, 255]], remaining=[[5, 2, 3], [255, 255, 0]])
+    step("interrupted", cases, ROOTS, interrupt=True)
+    step("baseline", cases, ROOTS)
+    cases["remaining"][0] = [6, 2, 4]
+    step("private", cases, {"remaining"})
+    for rows in cases.values():
+        rows[-1][0] = 254
+    step("shared", cases, entries)
+    cases["credit"][-1][0] = 253
+    step("redirect", cases, {"credit"})
+    cases["remaining"].pop()
+    step("remove", cases, {"remaining"})
+    trial.index = None
+    step("missing index", cases, ROOTS)
+    trial.index["R0"].clear()
+    step("incomplete index", cases, ROOTS)
+    step("unchanged", cases, set())
+    # Change only a shared dependency. Both caller records and all edges
+    # stay identical. Restoring the prior bytes cannot undo a local denial.
+    contracts = [directory / "arithmetic-v1.json" for directory in (work, root / "contracts")]
+    original = contracts[0].read_bytes()
+    for path in contracts:
+        path.write_bytes(original + b"\n")
+    step("shared context", cases, entries)
+    step("revoked", cases, set(), revoke={"R0"})
+    for path in contracts:
+        path.write_bytes(original)
+    step("restore bytes", cases, set(), revoke={"R0"})
+    step("denial lifted", cases, ROOTS)
+    cases["remaining"][0][2] = 5
+    step("false result", cases, {"remaining"}, reason="UNPROVED_CLAUSE")

@@ -35,7 +35,7 @@ Run these cases on every relevant profile and store the input, expected outcome,
 | Q11 | Replay an authentic counterexample, then pair it with a conflicting checked theorem. | Refuted alone. Invalid and quarantined together. |
 | Q12 | Revoke a tool, expire trust data or change environmental assumptions after a successful decision. | New admission withheld, historical result preserved with its original scope. |
 | Q13 | Retry with empty caches, disabled network, reordered workers and a clean user account. | No hidden dependencies. Completed semantic decisions agree. |
-| Q14 | Change one premise in a shared dependency graph. Compare incremental replay with full replay. | All affected dependents rechecked, no divergence. |
+| Q14 | Change one premise in a shared dependency graph. Compare [incremental replay](../ROADMAP.md#selective-replay) with full replay. | All affected dependents rechecked, no divergence. |
 | Q15 | Exercise representative independent consumers with all optional adapters removed. | Local replay interoperates without vendor or sibling services. |
 | Q16 | Migrate an older bundle, roll back a checker and restore from backup. | Original bytes remain readable, current policy and revocations remain authoritative. |
 | Q17 | Combine partial proofs for two targets that cover every claim label only when pooled. | No combined acceptance. A complete single target can be reported only within its own scope. |

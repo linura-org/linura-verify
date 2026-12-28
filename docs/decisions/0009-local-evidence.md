@@ -41,6 +41,12 @@ The two current source units share one subject and one packet. The consumer comp
 
 To check a revised subject, derive and review a new plan, then submit the proof bytes directly with `--packet` and the new `--expect-plan`. Store the new result alongside the old one. Identical proof bytes occupy one object. This profile rechecks the complete graph on every run. No cached verdict, intermediate theorem or producer output skips a kernel check.
 
+### Q14 comparison
+
+Only the [Q14 experiment](../../ROADMAP.md#selective-replay) selects a subset of the Lean source roots. The driver writes the requested names in the private worker directory. The public driver requests and validates both entries. A partial inventory cannot satisfy a public request.
+
+Within a trial, the consumer derives the dependency graph anew. It splits the revision 1 case file into ordered references to byte pairs and results. All other source inputs, including the alternate model used by the negative controls, remain in the shared context. Reuse requires the same packet, context, entry and transitive premises. The consumer checks the complete ordered inventory against the revised clauses and derives fresh request-bound statements for all twelve obligations. Only the comparison trace leaves the trial. No experimental index or result enters the store.
+
 ## Producer isolation and attempts
 
 The [restricted worker](../../tools/isolate.py) runs proof construction, its dependent tests and export separately under the [same resource limits](0005-model-replay.md#isolation-and-disagreements) as the checker. The compiler writes a single precreated temporary file and renames it in a private directory. The parent checks that directory for exactly one regular, bounded module before making it available to the other producer steps. The test has no writable file and export can write only its precreated packet. The consumer starts in a separate empty workspace after the producer workspace is gone. Only the packet crosses that boundary.

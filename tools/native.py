@@ -237,7 +237,7 @@ def model_policy(root, modules):
     return replay.identity(inputs)
 
 
-def source_identity(root, modules, fixtures, units, policy, build):
+def source_inputs(root, modules, fixtures, units, policy, build):
     inputs = {name: (modules / f"{name}.lean").read_bytes() for name in SOURCE_MODULES}
     inputs.update({name: (root / name).read_bytes() for name in (*SOURCE_CHECKER, "contracts/claims.json")})
     for name in SOURCE_CONTRACTS:
@@ -249,14 +249,27 @@ def source_identity(root, modules, fixtures, units, policy, build):
         repository.require(sha256(data).hexdigest() == build["mappings"][entry]["source"],
                            "R0 source differs from rustc input")
         inputs[f"{entry}.rs"] = data
-    return replay.identity(inputs)
+    return inputs
+
+
+def source_identity(root, modules, fixtures, units, policy, build):
+    return replay.identity(source_inputs(root, modules, fixtures, units, policy, build))
+
+
+def source_checker(root, policy):
+    return replay.identity({name: (root / name).read_bytes() for name in
+                            (*SOURCE_CHECKER, *(f"lean/{m}.lean" for m in SOURCE_MODULES))}
+                           | {"M0": policy.encode("ascii")})
 
 
 def source_report(work, packet, policy, build):
     """Bind complete, ordered kernel findings to the exact source and compiler inputs."""
+    return bind_source_rows(work, packet, policy, build, replay.read_inventory(work))
+
+
+def bind_source_rows(work, packet, policy, build, rows):
     from tools import source_decision
 
-    rows = replay.read_inventory(work)
     repository.require(type(rows) is list and len(rows) == len(ENTRIES), "incomplete R0 inventory")
     clauses = source_decision.cases(work / "source-cases.json", ENTRIES)
     for entry, row in zip(ENTRIES, rows):
@@ -359,7 +372,7 @@ def publish_packet(path, data):
     print(f"Wrote {len(data)} proof bytes to {path}", flush=True)
 
 
-def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None):
+def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None, experiment=False):
     """Only the approved modules and the term packet enter the consumer."""
     env = {"PATH": "/usr/bin:/bin", "LEAN_PATH": str(work), "TMPDIR": str(work),
            "HOME": str(work), "LANG": "C.UTF-8"}
@@ -378,6 +391,24 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
     def isolated(module):
         run_tool([sys.executable, "-I", "-B", ROOT / "tools/isolate.py", compiler, module],
                  env=env, cwd=work, limit=65536, capture_errors=True)
+
+    def checked(module, entries=()):
+        for name in ("checked.json", "inventory.json"):
+            (work / name).write_bytes(b"")
+        if module == "SourceReplay":
+            (work / "selection.json").write_text(json.dumps([f"{e}.rs" for e in entries]), encoding="ascii")
+        try:
+            isolated(module + ".lean")
+        except subprocess.CalledProcessError as exc:
+            if module != "SourceReplay":
+                raise
+            # Surface compiler diagnostics for the reviewed entry point only.
+            failures = (exc.output or b"").decode("utf-8", "replace").splitlines()
+            reason = next((line for line in failures if line.startswith("SourceReplay.lean:")
+                           and "error:" in line), "worker did not complete")
+            raise ValueError(f"R0 replay failed: {reason[:240]!r}") from exc
+        if read_packet(work / "checked.json", completed=True) != packet:
+            raise ValueError("Replay output differs from submitted packet")
 
     for module in MODEL_MODULES:
         build(module)
@@ -404,9 +435,7 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
             else:
                 raise ValueError("noncanonical packet passed isolated replay")
             (work / "proofs.json").write_bytes(packet)
-        isolated(entry)
-        if read_packet(work / "checked.json", completed=True) != packet:
-            raise ValueError("Replay output differs from submitted packet")
+        checked("CheckPacket")
         policy = model_policy(ROOT, work)
         replay.audit(work, packet, policy, ROOT / "target/quarantine", tests=tests)
         if tests:
@@ -419,18 +448,13 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
                 shutil.copyfile(source.parent / "contracts" / name, work / name)
             for module in SOURCE_MODULES[:-1]:
                 build(module)
-            for name in ("checked.json", "inventory.json"):
-                (work / name).write_bytes(b"")
-            try:
-                isolated(stage("SourceReplay"))
-            except subprocess.CalledProcessError as exc:
-                # Surface compiler diagnostics for the reviewed entry point only.
-                failures = (exc.output or b"").decode("utf-8", "replace").splitlines()
-                reason = next((line for line in failures if line.startswith("SourceReplay.lean:")
-                               and "error:" in line), "worker did not complete")
-                raise ValueError(f"R0 replay failed: {reason[:240]!r}") from exc
-            if read_packet(work / "checked.json", completed=True) != packet:
-                raise ValueError("wrong packet in source replay")
+            stage("SourceReplay")
+            if experiment:
+                from tools import q14
+
+                q14.exercise(source.parent, work, packet, policy, bridges, checked)
+                return
+            checked("SourceReplay", ENTRIES)
             return source_report(work, packet, policy, bridges)
         return
 
@@ -681,9 +705,7 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
             repository.require(f"host: {HOST}" in version.splitlines(), "wrong rustc host")
             build = check_units(root, run, version)
             policy = model_policy(root, root / "lean")
-            checker = replay.identity({name: (root / name).read_bytes() for name in
-                                       (*SOURCE_CHECKER, *(f"lean/{m}.lean" for m in SOURCE_MODULES))}
-                                      | {"M0": policy.encode("ascii")})
+            checker = source_checker(root, policy)
             subject = source_identity(root, root / "lean", root / "contracts", root / "crates" / PACKAGE / "src",
                                       policy, build)
             plans = source_decision.plan(root, build, subject, checker, HOST, ENTRIES)
@@ -722,6 +744,12 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
             check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
 
         data = proof_commands(compiler, root / "lean", out, command)
+        # Q14 uses disposable contracts and never returns a replay report.
+        trial = out / "trial"
+        copy_inputs(trial, [*DRIVER_INPUTS, *SOURCE_INPUTS, *(f"lean/{m}.lean" for m in CONSUMER)])
+        build = check_units(trial, run, run("rustc", "-vV", limit=4096).decode("utf-8").strip())
+        with TemporaryDirectory(dir=out) as workdir:
+            lean_phase(compiler, trial / "lean", Path(workdir), packet=data, bridges=build, experiment=True)
     # Release the entire build, including the extracted compiler, before a cold replay.
     cold_replay(data)
 
