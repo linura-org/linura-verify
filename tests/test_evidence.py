@@ -3,8 +3,9 @@
 from copy import deepcopy
 import unittest
 
-from evidence import (MAX_OBJECT, MAX_RECORD, ROOT, VECTORS, canonical, check_chain,
-                      check_plan, decode, reference, scan)
+from evidence import (MAX_COUNT, MAX_OBJECT, MAX_RECORD, MAX_TOTAL, ROOT, SCHEMA, VECTORS,
+                      canonical, check_chain, check_inventory, check_plan, decode,
+                      reference, references, scan)
 
 
 def encode_by_hand(value):
@@ -56,7 +57,7 @@ def records():
                                    assumptions=premises, requires=list(deps)))
         bundle["submissions"].append(dict(row, candidates=[]))
         reason = "MISSING_BRIDGE" if claim == "B" else "OPEN_GOAL"
-        decision["findings"].append(dict(row, reasons=[reason]))
+        decision["findings"].append(dict(row, outcomes=[], reasons=[reason]))
     bundle["graph"] = decision["graph"] = reference("graph", canonical(graph))
     decision["bundle"] = reference("bundle", canonical(bundle))
     return request, graph, bundle, decision
@@ -74,6 +75,21 @@ class EncodingTests(unittest.TestCase):
             digest = reference(kind, data)["sha256"]
             self.assertIn(f"/{kind}.json) | {len(data)} | `{digest}` |", doc)
         check_chain(*records())
+
+    def test_process_status_and_reason_inventory(self):
+        doc = (ROOT / "docs/evidence-format.md").read_text(encoding="utf-8")
+        statuses = {"INVALID": 2, "REFUTED": 3, "UNSUPPORTED": 4, "INCONCLUSIVE": 5, "ACCEPTED": 0}
+        decision = SCHEMA["$defs"]["decision"]["properties"]
+        finding = SCHEMA["$defs"]["finding"]["properties"]
+        self.assertEqual(set(decision["disposition"]["enum"]), set(statuses))
+        codes = set(finding["reasons"]["items"]["enum"]) | set(decision["issues"]["items"]["enum"])
+        documented = set()
+        for name, number in statuses.items():
+            prefix = f"| `{name}` | {number} |"
+            rows = [line for line in doc.splitlines() if line.startswith(prefix)]
+            self.assertEqual(len(rows), 1)
+            documented.update(rows[0][len(prefix):].split("`")[1::2])
+        self.assertEqual(codes, documented)
 
     def test_escaping_and_order(self):
         value = {"z": [0, MAX_OBJECT], "a": 'x"y\\z'}
@@ -137,6 +153,42 @@ class EncodingTests(unittest.TestCase):
         check_plan(request, dict(graph, nodes=graph["nodes"][1:]))
 
 
+class InventoryTests(unittest.TestCase):
+    def test_limits_include_shared_objects_only_once(self):
+        refs = [dict(sample("proof", str(i)), bytes=MAX_OBJECT) for i in range(4)]
+        self.assertEqual(check_inventory(refs + refs), MAX_TOTAL)
+        extra = dict(sample("proof", "extra"), bytes=1)
+        with self.assertRaisesRegex(ValueError, "inventory limit"):
+            check_inventory([*refs, extra])
+        with self.assertRaisesRegex(ValueError, "conflicting lengths"):
+            check_inventory([extra, dict(extra, bytes=2)])
+
+    def test_object_count_boundary(self):
+        refs = [sample("statement", str(i)) for i in range(MAX_COUNT)]
+        self.assertEqual(check_inventory(refs), sum(obj["bytes"] for obj in refs))
+        with self.assertRaisesRegex(ValueError, "inventory limit"):
+            check_inventory([*refs, sample("audit")])
+
+    def test_record_links_have_the_smaller_metadata_limit(self):
+        graph = records()[1]
+        graph["request"]["bytes"] = MAX_RECORD
+        decode(canonical(graph))
+        graph["request"]["bytes"] += 1
+        with self.assertRaises(ValueError):
+            decode(canonical(graph))
+
+    def test_reference_field_roles(self):
+        values = list(records())
+        values[2]["submissions"][0]["candidates"].append(candidate("witness"))
+        for record in values:
+            for obj in references(record):
+                original = obj["kind"]
+                obj["kind"] = "policy" if original != "policy" else "trust"
+                with self.subTest(role=original), self.assertRaises(ValueError):
+                    decode(canonical(record))
+                obj["kind"] = original
+
+
 class RelationshipTests(unittest.TestCase):
     def setUp(self):
         self.request, self.graph, self.bundle, self.decision = records()
@@ -145,9 +197,81 @@ class RelationshipTests(unittest.TestCase):
         self.decision["bundle"] = reference("bundle", canonical(self.bundle))
         check_chain(self.request, self.graph, self.bundle, self.decision)
 
-    def report(self, index, kinds, codes):
+    def report(self, index, kinds, codes, *, outcomes=None):
         self.bundle["submissions"][index]["candidates"] = [candidate(kind) for kind in kinds]
-        self.decision["findings"][index]["reasons"] = codes
+        if outcomes is None:
+            outcomes = codes[:len(kinds)]
+        self.decision["findings"][index].update(reasons=codes, outcomes=outcomes)
+
+    def all_checked(self):
+        for index in range(6):
+            self.report(index, ["proof"], ["CHECKED"])
+        self.decision["disposition"] = "ACCEPTED"
+        self.compare()
+
+    def test_record_bytes_count_toward_inventory(self):
+        self.all_checked()
+        # All four lengths have eight digits, keeping the metadata size constant.
+        for i in range(4):
+            payload = dict(sample("proof", str(i)), bytes=MAX_OBJECT)
+            self.bundle["submissions"][i]["candidates"][0]["payload"] = payload
+        self.decision["bundle"] = reference("bundle", canonical(self.bundle))
+        chain = [self.request, self.graph, self.bundle, self.decision]
+        metadata = sum(len(canonical(record)) for record in chain)
+        external = {(ref["kind"], ref["sha256"]): ref["bytes"] for ref in references(chain)
+                    if ref["kind"] not in {"request", "graph", "bundle"} and ref["bytes"] != MAX_OBJECT}
+        payload["bytes"] -= metadata + sum(external.values())
+        self.compare()
+        payload["bytes"] += 1
+        with self.assertRaisesRegex(ValueError, "inventory limit"):
+            self.compare()
+
+    def test_unreported_second_candidate_cannot_pass(self):
+        self.all_checked()
+        for kind in ("witness", "proof"):
+            second = dict(candidate(kind), payload=sample(kind, "second"))
+            row = self.bundle["submissions"][1]
+            row["candidates"] = sorted([candidate("proof"), second],
+                                       key=lambda c: (c["payload"]["kind"], c["payload"]["sha256"]))
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "candidate count"):
+                self.compare()
+        # Two separate successes have one summary reason but still need two results.
+        self.decision["findings"][1]["outcomes"] = ["CHECKED", "CHECKED"]
+        self.compare()
+
+    def test_unresolved_witness_cannot_be_hidden(self):
+        self.all_checked()
+        self.report(1, ["proof", "witness"], ["CHECKED"], outcomes=["CHECKED", "TIMEOUT"])
+        with self.assertRaisesRegex(ValueError, "incorrect finding summary"):
+            self.compare()
+        self.decision["findings"][1]["reasons"].append("TIMEOUT")
+        with self.assertRaisesRegex(ValueError, "incorrect disposition"):
+            self.compare()
+        self.decision["disposition"] = "INCONCLUSIVE"
+        self.compare()
+
+    def test_outcomes_must_match_position_and_kind(self):
+        self.report(1, ["proof", "witness"], ["CHECKED", "COUNTEREXAMPLE", "PROOF_AND_REFUTATION"],
+                    outcomes=["COUNTEREXAMPLE", "CHECKED"])
+        with self.assertRaisesRegex(ValueError, "no witness candidate"):
+            self.compare()
+        self.report(1, ["witness"], ["CHECKED"])
+        with self.assertRaisesRegex(ValueError, "no proof candidate"):
+            self.compare()
+        self.report(1, ["proof"], ["CHECKED"], outcomes=["CHECKED", "CHECKED"])
+        with self.assertRaisesRegex(ValueError, "candidate count"):
+            self.compare()
+
+    def test_mixed_candidate_and_global_failures(self):
+        self.all_checked()
+        self.report(0, ["proof"], ["UNSUPPORTED_FEATURE"])
+        self.decision.update(issues=["STALE_TRUST"], disposition="UNSUPPORTED")
+        self.compare()
+        self.decision.update(issues=["REVOKED_CHECKER", "STALE_TRUST"], disposition="INVALID")
+        self.compare()
+        self.decision.update(issues=[])
+        self.report(0, ["proof"], ["INVALID_EVIDENCE"])
+        self.compare()
 
     def test_subject_policy_and_configuration_drift(self):
         for field in ("source", "mapping", "contract", "semantics", "trust", "policy", "model"):
@@ -210,7 +334,7 @@ class RelationshipTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incorrect disposition"):
             self.compare()
         self.report(0, [], ["CHECKED"])
-        with self.assertRaisesRegex(ValueError, "incorrect gap"):
+        with self.assertRaisesRegex(ValueError, "incorrect finding summary"):
             self.compare()
 
     def test_missing_bridge_and_open_prerequisite(self):
@@ -236,7 +360,7 @@ class RelationshipTests(unittest.TestCase):
         self.compare()
         codes = ["CHECKED", "COUNTEREXAMPLE"]
         self.report(1, ["proof", "witness"], codes)
-        with self.assertRaisesRegex(ValueError, "incorrect conflict marker"):
+        with self.assertRaisesRegex(ValueError, "incorrect finding summary"):
             self.compare()
         codes.append("PROOF_AND_REFUTATION")
         self.decision["disposition"] = "INVALID"

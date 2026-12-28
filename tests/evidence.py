@@ -16,6 +16,8 @@ REGISTRY = read_json(ROOT / "contracts/claims.json")
 VECTORS = ROOT / "contracts/vectors/v1"
 MAX_RECORD = 1 << 20
 MAX_OBJECT = 1 << 24
+MAX_COUNT = 4096
+MAX_TOTAL = 1 << 26
 
 
 def canonical(value):
@@ -69,7 +71,8 @@ def shape(value, rule):
     if rule is False:
         raise ValueError("forbidden property")
     if "$ref" in rule:
-        return shape(value, SCHEMA["$defs"][rule["$ref"].removeprefix("#/$defs/")])
+        # Draft 2020-12 applies sibling constraints as well as the referenced rule.
+        shape(value, SCHEMA["$defs"][rule["$ref"].removeprefix("#/$defs/")])
     if "oneOf" in rule:
         matches = 0
         for option in rule["oneOf"]:
@@ -93,24 +96,40 @@ def shape(value, rule):
                 "invalid array")
         for item in value:
             shape(item, rule["items"])
-    elif rule.get("type") == "integer":
-        require(type(value) is int and rule["minimum"] <= value <= rule["maximum"], "invalid int")
+    elif "maximum" in rule:
+        require(type(value) is int and rule.get("minimum", 0) <= value <= rule["maximum"],
+                "invalid int")
     elif rule.get("type") == "string":
         require(isinstance(value, str) and len(value) <= rule["maxLength"]
                 and re.fullmatch(rule["pattern"], value), "invalid string")
 
 
-def check_refs(value):
+def references(value):
     if isinstance(value, list):
         for item in value:
-            check_refs(item)
+            yield from references(item)
     elif isinstance(value, dict):
-        for key, item in value.items():
-            if isinstance(item, dict) and "sha256" in item:
-                allowed = ("proof", "witness") if key == "payload" else (key,)
-                require(item["kind"] in allowed, "incorrect reference kind")
-            else:
-                check_refs(item)
+        if "sha256" in value:
+            yield value
+        else:
+            for item in value.values():
+                yield from references(item)
+
+
+def check_inventory(refs):
+    """Bound the declared inventory before fetching any external objects."""
+    lengths = {}
+    total = 0
+    for ref in refs:
+        identity = ref["kind"], ref["revision"], ref["sha256"]
+        size = ref["bytes"]
+        if identity in lengths:
+            require(lengths[identity] == size, "conflicting lengths")
+            continue
+        total += size
+        require(len(lengths) < MAX_COUNT and total <= MAX_TOTAL, "inventory limit")
+        lengths[identity] = size
+    return total
 
 
 def decode(data):
@@ -119,7 +138,6 @@ def decode(data):
                        parse_float=reject_number, parse_constant=reject_number)
     require(canonical(value) == data, "noncanonical record")
     shape(value, SCHEMA)
-    check_refs(value)
     return value
 
 
@@ -148,14 +166,40 @@ def check_plan(request, graph):
     return expected
 
 
+def check_finding(row, result):
+    payloads = [candidate["payload"] for candidate in row["candidates"]]
+    ordered([(obj["kind"], obj["sha256"]) for obj in payloads])
+    outcomes = result["outcomes"]
+    require(len(payloads) == len(outcomes), "candidate count mismatch")
+    for payload, outcome in zip(payloads, outcomes, strict=True):
+        if outcome == "CHECKED":
+            require(payload["kind"] == "proof", "no proof candidate")
+        if outcome == "COUNTEREXAMPLE":
+            require(payload["kind"] == "witness", "no witness candidate")
+
+    expected = set(outcomes)
+    if not outcomes:
+        expected.add("MISSING_BRIDGE" if row["claim"] == "B" else "OPEN_GOAL")
+    if {"CHECKED", "COUNTEREXAMPLE"} <= expected:
+        expected.add("PROOF_AND_REFUTATION")
+    require(result["reasons"] == sorted(expected), "incorrect finding summary")
+    return expected
+
+
 def check_chain(request, graph, bundle, decision):
     """Compare a submitted bundle and report to fixture inputs supplied separately."""
-    for record, kind in zip((request, graph, bundle, decision),
-                            ("request", "graph", "bundle", "decision"), strict=True):
-        require(decode(canonical(record))["kind"] == kind, "wrong record")
+    records = request, graph, bundle, decision
+    kinds = "request", "graph", "bundle", "decision"
+    identities = {}
+    for record, kind in zip(records, kinds, strict=True):
+        data = canonical(record)
+        require(decode(data)["kind"] == kind, "wrong record")
+        identities[kind] = reference(kind, data)
+    # The other three records are already referenced by the decision.
+    check_inventory(references([identities["decision"], *records]))
     for parent, children in ((request, (graph, bundle, decision)),
                              (graph, (bundle, decision)), (bundle, (decision,))):
-        expected = reference(parent["kind"], canonical(parent))
+        expected = identities[parent["kind"]]
         for child in children:
             require(child[parent["kind"]] == expected, "stale link")
     keys = check_plan(request, graph)
@@ -166,23 +210,11 @@ def check_chain(request, graph, bundle, decision):
     proved, refuted = set(), set()
     reasons = set(issues)
     for row, result in zip(bundle["submissions"], decision["findings"], strict=True):
-        payloads = [candidate["payload"] for candidate in row["candidates"]]
-        ordered([(obj["kind"], obj["sha256"]) for obj in payloads])
-        kinds = {obj["kind"] for obj in payloads}
-        codes = result["reasons"]
-        ordered(codes)
-        claim = key(row)
-        gap = "MISSING_BRIDGE" if row["claim"] == "B" else "OPEN_GOAL"
-        gaps = {"MISSING_BRIDGE", "OPEN_GOAL"}.intersection(codes)
-        require(gaps == (set() if kinds else {gap}), "incorrect gap")
+        codes = check_finding(row, result)
         if "CHECKED" in codes:
-            require("proof" in kinds, "no proof candidate")
-            proved.add(claim)
+            proved.add(key(row))
         if "COUNTEREXAMPLE" in codes:
-            require("witness" in kinds, "no witness candidate")
-            refuted.add(claim)
-        require(("PROOF_AND_REFUTATION" in codes) == (claim in proved and claim in refuted),
-                "incorrect conflict marker")
+            refuted.add(key(row))
         reasons.update(codes)
     for node in graph["nodes"]:
         if key(node) in proved:
