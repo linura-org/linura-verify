@@ -135,6 +135,45 @@ class StorageTests(SourceFixture, unittest.TestCase):
             storage.commit(self.store, self.data, self.manifest)
         self.assertFalse(self.saved.exists())
 
+    def test_parent_symlink_loop_is_a_structured_failure(self):
+        loop = self.root / "loop"
+        loop.symlink_to(loop)
+        report, code = verify.execute("replay", from_store=loop / "store" / "record")
+        self.assertEqual((code, report["reason"]), (2, "INVALID_INPUT_OR_EVIDENCE"))
+
+    def test_sync_failure_never_reports_success(self):
+        for failed_sync in range(1, 6):
+            store = self.root / f"sync-{failed_sync}"
+            failures = [None] * (failed_sync - 1) + [OSError("sync failed")]
+            with (patch.object(os, "fsync", side_effect=failures),
+                  patch.object(native, "check", return_value=(self.plans, self.results))):
+                error, code = verify.execute("replay", packet=self.path_in, store=store)
+                self.assertEqual(code, 1)
+                self.assertNotIn("evaluations", error)
+            manifest = store / self.saved.name
+            if manifest.exists():
+                self.assertEqual(manifest.read_bytes(), self.manifest)
+                self.assertEqual((store / self.proof.name).read_bytes(), self.data)
+            storage.commit(store, self.data, self.manifest)
+            self.assertEqual(manifest.read_bytes(), self.manifest)
+
+    def test_restart_cannot_reset_an_attempt(self):
+        script = """
+from pathlib import Path
+import sys
+sys.path.insert(0,sys.argv[1])
+from tools import storage
+try:
+    storage.reserve(Path(sys.argv[2]), 'fixed-job')
+except ValueError as exc:
+    if str(exc) != 'proof job already attempted':
+        raise
+    sys.exit(2)
+"""
+        args = [sys.executable, "-I", "-B", "-c", script, native.ROOT, self.store]
+        self.assertEqual(subprocess.run(args, timeout=10).returncode, 0)
+        self.assertEqual(subprocess.run(args, timeout=10).returncode, 2)
+
     def test_killed_writer_leaves_previous_record_and_no_new_manifest(self):
         storage.commit(self.store, self.data, self.manifest)
         script = """

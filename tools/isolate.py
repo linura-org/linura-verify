@@ -138,13 +138,14 @@ def main():
         except PermissionError:
             continue
         raise RuntimeError("proof isolation probe unexpectedly succeeded")
-    if entry in ("CheckPacket.lean", "SourceReplay.lean"):
+    if not compiling:
+        protected = "proofs.json" if entry in ("CheckPacket.lean", "SourceReplay.lean") else "ArithmeticProofs.olean"
         try:
-            os.open("proofs.json", os.O_WRONLY)
+            os.open(protected, os.O_WRONLY)
         except PermissionError:
             pass
         else:
-            raise RuntimeError("replay input is writable")
+            raise RuntimeError("proof input is writable")
     args = ["-o", MODULE] if compiling else []
     os.execv(compiler, [str(compiler), "-j1", "-DwarningAsError=true", *args, entry])
 

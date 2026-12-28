@@ -21,7 +21,8 @@ def sync_directory(path):
 def directory(path, *, create=False):
     """Use an existing trusted parent. Never follow an alias to create a store."""
     path = Path(path).absolute()
-    require(path.name != ".." and path.parent.resolve() == path.parent and not path.is_symlink(), "redirected store")
+    require(path.name != ".." and path.parent.is_dir() and path.parent.resolve() == path.parent
+            and not path.is_symlink(), "missing or redirected store parent")
     if create:
         path.mkdir(mode=0o700, exist_ok=True)
     info = path.lstat()
