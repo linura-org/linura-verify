@@ -57,7 +57,7 @@ Order nodes, submissions and findings by `(target, claim)`. Each list must conta
 
 ## Reporting
 
-Only a completed replay produces a decision. Keep every observed reason. `CHECKED` requires a validated proof with all prerequisites discharged. `COUNTEREXAMPLE` requires an independently validated witness. When both hold on the same node, also record `PROOF_AND_REFUTATION` and quarantine the conflict. Empty candidates require `MISSING_BRIDGE` on B or `OPEN_GOAL` elsewhere. A failed proof attempt cannot produce `COUNTEREXAMPLE`.
+Only a completed replay produces a decision. Keep every observed reason. `CHECKED` requires a validated proof with all prerequisites discharged. `COUNTEREXAMPLE` requires an independently validated witness. When both hold on the same node, also record `PROOF_AND_REFUTATION` and quarantine the conflict. Use `MISSING_BRIDGE` on B or `OPEN_GOAL` elsewhere exactly when the candidate list is empty. For a submitted candidate that cannot be replayed, record the specific cause, such as `TIMEOUT` or `UNRESOLVED_PREMISE`. A failed proof attempt cannot produce `COUNTEREXAMPLE`.
 
 Apply the [admission precedence](admission.md#3-decision-procedure) from top to bottom across all targets and global issues. The first applicable row determines the disposition and proposed process status.
 
@@ -69,6 +69,21 @@ Apply the [admission precedence](admission.md#3-decision-procedure) from top to 
 | `INCONCLUSIVE` | 5 | `OPEN_GOAL`, `MISSING_BRIDGE`, `TIMEOUT`, `UNRESOLVED_PREMISE` or `STALE_TRUST` |
 | `ACCEPTED` | 0 | Every mandatory finding is exactly `CHECKED` and no global issue remains. |
 
-Malformed intake can fail before a graph exists. Report an input error with status 2 and no decision in that case. An interrupted run, output failure or internal error uses status 1 when possible. Require both a successful process and a matching, complete decision from a trusted replay. Unknown statuses, inconsistent reasons, a missing audit or a copied decision never grant authority. Status zero in this draft would cover only the requested experiment.
+When malformed intake prevents construction of a complete decision, report an input error with status 2 and no decision. For an unavailable prerequisite or unsupported scope detected before planning, report 5 or 4 respectively without fabricating a graph. An interrupted run, output failure or internal error uses status 1 when possible. Require both a successful process and a matching, complete decision from a trusted replay. Unknown statuses, inconsistent reasons, a missing audit or a copied decision never grant authority. Status zero in this draft would cover only the requested experiment.
 
 The [design decision](decisions/0003-evidence.md) explains the encoding restrictions. These process statuses are reserved for the future replay interface. The repository test command reports only whether its tests passed.
+
+## Byte vectors
+
+The four files below form one R0 experiment for `remaining`. All six goals are open. The digests include the reference header. Hashing the files alone gives different values.
+
+| Record | Bytes | Framed SHA-256 |
+| --- | ---: | --- |
+| [Request](../contracts/vectors/v1/request.json) | 1176 | `2d82027aecc0ffa597b4eb9a41f9da6e9d0a391b81f20802d505f53e5d527ec4` |
+| [Graph](../contracts/vectors/v1/graph.json) | 1644 | `bd76322721f6d89481d5d15aac7559b693f206e0d60783dd39f6149d74a234a2` |
+| [Bundle](../contracts/vectors/v1/bundle.json) | 575 | `23d216078550f389a20050cc5f6477de10733550faadf56e58da2cc7757d8c09` |
+| [Decision](../contracts/vectors/v1/decision.json) | 921 | `99d98f85650e5f938c0a271f25132095edb1cbcc1c787007a67cb41ee4fd258a` |
+
+To reproduce a referenced object outside these four files, use the ASCII bytes `sample/<kind>/<label>` followed by LF. The label is the claim letter for a statement and empty otherwise. Keep the last slash even when the label is empty. These small objects test identity only. They contain no working tools, approved policy or theorem.
+
+Run [the conformance tests](../tests/test_evidence.py) with `make test`. They compare two encoders, recompute the links and exercise malformed inputs and simulated findings. The test reader handles the schema keywords used here. It does not resolve external objects or implement isolation, aggregate storage limits, proof replay or admission.
