@@ -2,7 +2,7 @@
 
 Draft revision 0
 
-The checker must reach a decision using the submitted evidence and the consumer’s own inputs. Replay must work without the original worker, its cache or its logs. The [roadmap](../ROADMAP.md#first-release) covers the wire format and proof encoding.
+The checker must reach a decision using the submitted evidence and the consumer’s own inputs. Replay must work without the original worker, its cache or its logs. The [metadata draft](evidence-format.md) defines the four exchange records. The [roadmap](../ROADMAP.md#first-release) covers proof encoding and replay.
 
 The [arithmetic example](first-profile.md#decision-walkthrough) applies these rules to a source verification request.
 
@@ -23,7 +23,7 @@ The consumer provides the expected subject, requested claim set, scope, protecte
 
 Bind each decision to the complete request, trust snapshot, derived plan and validated evidence identities. Index obligations by proposition, subject, assumptions, semantics and configuration. A short label such as `F` or `B` is for display only. Check each requested target independently, then require all selected targets to pass. Never pool complementary partial results from different configurations.
 
-Use a versioned, canonical encoding with unambiguous types and domain-separated content identities. Proposed v1 metadata uses UTF-8 JSON with a single canonical serialization, unique keys, bounded integers and no floating-point fields. Specify exact canonicalization and publish cross-implementation byte vectors before freezing v1. Store large evidence as length-delimited content addressed objects. Include kind, format revision, length and digest algorithm in each reference. Validate payload bytes before use. Prohibit duplicate identities with different content, ambiguous paths, links escaping the bundle, undeclared inputs, unknown critical fields and implicit network lookups.
+Use the [canonical bytes and content references](evidence-format.md#content-references) for metadata. Validate payload bytes before use. Prohibit duplicate identities with different content, ambiguous paths, links escaping the bundle, undeclared inputs, unknown critical fields and implicit network lookups.
 
 Identity includes semantic context. The same theorem text under different definitions may express a different proposition. Bind declarations, imports, universe parameters, axioms, checker configuration and target arithmetic. Signatures can authenticate origins. A checked proof is still required.
 
