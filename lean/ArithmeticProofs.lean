@@ -13,6 +13,7 @@ theorem creditCorrect : Correct creditModel credit := by
       change ¬ used.val > 255
       omega
     rw [checkedSub, ite_eq_right h]
+    rfl
   let env : Env 2 := fun i => if i.val = 0 then used else amount
   have init : Expr.eval env (.sub (.byte 255) (.slot 0)) = .ok room := fits
   unfold run creditModel creditWithLimit
