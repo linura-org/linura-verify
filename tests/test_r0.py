@@ -51,6 +51,15 @@ class SourceTests(unittest.TestCase):
             self.assertEqual(exc.exception.kind, "UNSUPPORTED")
             self.assertLessEqual(exc.exception.offset, len(data))
 
+    def test_calls_are_unsupported_but_unbound_variables_are_invalid(self):
+        for expr, expected in ((b"helper(x)", "UNSUPPORTED"), (b"x(y)", "UNSUPPORTED"),
+                               (b"helper", "INVALID")):
+            src = unit(expr)
+            with self.subTest(expr=expr), self.assertRaises(r0.SourceError) as exc:
+                parse(src)
+            self.assertEqual(exc.exception.kind, expected)
+            self.assertEqual(exc.exception.offset, src.index(b"{") + 1)
+
     def test_bad_words_or_unreachable_uses(self):
         for expr in (b"256u8", b"01u8", b"1u8x", b"1_u8", b"0xffu8", b"1 u8", b"0u8 1u8",
                      b"x y", b"if 0u8>255u8{missing}else{y}", b"x+", b"test", b"x(y)"):

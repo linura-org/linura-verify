@@ -20,29 +20,47 @@ def replay (name : Name) (source : String) (unit model spec witnesses : Name)
   let term := mkApp2 (mkAppN (mkConst ``R0.compose) args) mapping proof
   ProofReplay.checkOne name goal term
 
+/-- Resolve the binding through the same consumer-owned goal table as M0.
+    A refutation or missing goal cannot be substituted for a Claims record. -/
+private def resolve (packet : ProofData.Packet) (root : Name) :
+    Except String (Name × Name × Name × Expr) := do
+  for (key, type) in ProofReplay.goals, term in packet.terms do
+    if key == root then
+      unless type.isAppOfArity ``M0.Claims 3 do throw "expected a model claim"
+      let args := type.getAppArgs
+      let some model := args[0]!.constName? | throw "unknown model"
+      let some spec := args[1]!.constName? | throw "unknown specification"
+      let some witnesses := args[2]!.constName? | throw "unknown witnesses"
+      return (model, spec, witnesses, ← ProofReplay.decode term)
+  throw "missing model claim"
+
 run_cmd do
   let _ ← IO.ofExcept (ModelFixtures.load (← IO.FS.readFile "arithmetic-v1.json"))
   let data ← IO.FS.readFile "proofs.json"
-  let packet : ProofData.Packet ← IO.ofExcept (Json.parse data >>= fromJson?)
-  unless packet.format == ProofData.version && packet.terms.size == ProofReplay.goals.size &&
-      (toJson packet).compress == data do throwError "wrong M0 packet"
-  let mut report : Array String := #[]
-  for (name, path, unit, model, spec, witnesses, index) in [
-      (`Replay.creditBridge, "credit.rs", ``Sources.credit, ``Fixtures.creditModel,
-        ``Fixtures.credit, ``Fixtures.creditCases, 0),
-      (`Replay.remainingBridge, "remaining.rs", ``Sources.remaining, ``Fixtures.remainingModel,
-        ``Fixtures.remaining, ``Fixtures.remainingCases, 1)] do
+  let packet ← IO.ofExcept (ProofReplay.parsePacket data)
+  let mut report : Array Json := #[]
+  for (name, path, unit, root, alternate) in [
+      (`Replay.creditBridge, "credit.rs", ``Sources.credit, `Replay.credit, `Replay.remaining),
+      (`Replay.remainingBridge, "remaining.rs", ``Sources.remaining, `Replay.remaining, `Replay.credit)] do
     let raw ← IO.FS.readBinFile path
     let some source := String.fromUTF8? raw | throwError "invalid source encoding"
     unless source.toUTF8 == raw do throwError "source changed on decoding"
-    let proof ← IO.ofExcept (ProofReplay.decode packet.terms[index]!)
+    let (model, spec, witnesses, proof) ← IO.ofExcept (resolve packet root)
     match ← replay name source unit model spec witnesses proof with
     | .error reason => throwError "{name}: {reason}"
-    | .ok axs => report := report.push s!"{name} {axs}"
-    let other ← IO.ofExcept (ProofReplay.decode packet.terms[1 - index]!)
-    for (candidate, target, evidence) in [(source ++ " ", model, proof),
-        (source, ``Fixtures.badGuard, proof), (source, model, other)] do
-      let .error "kernel rejected proof" ← replay `Replay.wrong candidate unit target spec witnesses evidence
+    | .ok axs =>
+      report := report.push (Json.mkObj [
+        ("root", toJson name.toString), ("model", toJson model.toString),
+        ("spec", toJson spec.toString), ("witnesses", toJson witnesses.toString),
+        ("axioms", toJson (axs.map Name.toString))])
+    let (_, otherSpec, otherCases, otherProof) ← IO.ofExcept (resolve packet alternate)
+    for (candidate, target, formula, cases, evidence) in [
+        (source ++ " ", model, spec, witnesses, proof),
+        (source, ``Fixtures.badGuard, spec, witnesses, proof),
+        (source, model, otherSpec, witnesses, proof),
+        (source, model, spec, otherCases, proof),
+        (source, model, spec, witnesses, otherProof)] do
+      let .error "kernel rejected proof" ← replay `Replay.wrong candidate unit target formula cases evidence
         | throwError "source substitution did not fail in the kernel"
   IO.FS.writeFile "inventory.json" (toJson report).compress
   IO.FS.writeFile "checked.json" data

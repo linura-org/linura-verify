@@ -1,4 +1,4 @@
-"""Development checks for arithmetic/v1 fixtures. No Rust parsing or proof replay."""
+"""Development checks for arithmetic/v1 fixtures and the R0 parser."""
 
 from copy import deepcopy
 from itertools import product
@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from examples import check_design  # noqa: E402
 from tools import repository as repo  # noqa: E402
-from tools.r0 import EXCLUDED_NAMES, check_source  # noqa: E402
+from tools.r0 import EXCLUDED_NAMES, LAYERS, check_source  # noqa: E402
 
 ARITY = {"byte": 1, "slot": 1, "add": 2, "sub": 2, "if_gt": 4}
 
@@ -155,10 +155,7 @@ class ArithmeticContractTests(unittest.TestCase):
         rows = re.findall(r"^\| (L\d+) \| (\w+) \|", self.doc, re.M)
         self.assertEqual(len(rows), 10)
         self.assertEqual(dict(rows), self.contract["layers"])
-        self.assertEqual([dict(rows)[f"L{i}"] for i in range(1, 11)], [
-            "required", "excluded", "excluded", "required", "excluded",
-            "assumed", "excluded", "outside", "outside", "outside",
-        ])
+        self.assertEqual(dict(rows), LAYERS)
 
     def test_reference_source_bindings(self):
         blocks = re.findall(r"^```rust\n(.*?)^```", self.doc, re.M | re.S)

@@ -4,6 +4,8 @@ from hashlib import sha256
 import json
 import re
 
+from tools.repository import require
+
 # Rust 2024 strict and reserved words that otherwise match R0's ASCII rule,
 # plus the type name excluded by this profile. Weak keywords stay contextual.
 EXCLUDED_NAMES = frozenset("""
@@ -18,6 +20,25 @@ TOKEN = re.compile(rb"[ \t\n]+|\r\n|[a-zA-Z0-9_]+|->|>=|[(),:;{}=+>\-]")
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 BYTE = re.compile(r"(0|[1-9][0-9]{0,2})u8")
 MAX_SOURCE = 65536
+LAYERS = {
+    "L1": "required", "L2": "excluded", "L3": "excluded", "L4": "required",
+    "L5": "excluded", "L6": "assumed", "L7": "excluded", "L8": "outside",
+    "L9": "outside", "L10": "outside",
+}
+
+
+def checked_models(contract, entries):
+    """The standalone consumer must enforce the same scope as the full build."""
+    require(type(contract) is dict and set(contract) == {"profile", "registry_revision", "layers", "models"}
+            and contract["profile"] == "arithmetic/v1" and type(contract["registry_revision"]) is int
+            and contract["registry_revision"] == 2, "unsupported R0 contract")
+    require(contract["layers"] == LAYERS, "R0 layer coverage changed")
+    models = contract["models"]
+    require(type(models) is dict and set(models) == set(entries), "unexpected R0 inventory")
+    for model in models.values():
+        require(type(model) is dict and set(model) == {"parameters", "bindings", "result", "witnesses"},
+                "unexpected R0 model fields")
+    return models
 
 
 class SourceError(ValueError):
@@ -90,6 +111,8 @@ class Parser:
             return ["byte", int(match[1])]
         if self.word[:1].isdigit():
             self.fail("expected a canonical byte literal")
+        if NAME.fullmatch(self.word) and self.tokens[self.index + 1][0] == "(":
+            self.fail("function calls are outside R0", "UNSUPPORTED")
         if self.word not in self.declarations or self.word == self.entry[0]:
             self.fail("unresolved variable", "UNSUPPORTED" if self.word in EXCLUDED_NAMES else "INVALID")
         name, start, end = self.take()

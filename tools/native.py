@@ -29,9 +29,10 @@ DRIVER_INPUTS = ("tools/native.py", "tools/repository.py", "tools/isolate.py", "
                  "lean-toolchain", "tools/lean-linux.sha256")
 CONSUMER = (*MODEL_MODULES, "ProofReplay", "CheckPacket")
 SOURCE_MODULES = ("ModelFixtures", "R0", "SourceUnits", "SourceClaims", "SourceReplay")
+ENTRIES = ("credit", "remaining")
 SOURCE_INPUTS = ("tools/r0.py", "rust-toolchain.toml", "contracts/arithmetic-v1.json",
                  *(f"lean/{m}.lean" for m in SOURCE_MODULES),
-                 *(f"crates/{PACKAGE}/src/{entry}.rs" for entry in ("credit", "remaining")))
+                 *(f"crates/{PACKAGE}/src/{entry}.rs" for entry in ENTRIES))
 PACKET = ROOT / "target" / "m0-proof-terms.json"
 
 
@@ -108,7 +109,7 @@ def extract_lean(out, lean, digest, archive):
     return out / f"lean-{lean}-linux" / "bin" / "lean"
 
 
-def rust_tools(rust):
+def rust_tools(rust, *, compiler_only=False):
     toolchain = f"{rust}-{HOST}"
     if not shutil.which("rustup"):
         raise ValueError("Missing rustup. Install rustup and run make bootstrap first.")
@@ -120,10 +121,21 @@ def rust_tools(rust):
     rustc = subprocess.check_output(["rustup", "which", "--toolchain", toolchain, "rustc"],
                                     text=True, cwd="/", env=env, timeout=30).strip()
     rust_bin = Path(rustc).parent
-    for tool in ("cargo", "rustc", "rustfmt", "cargo-fmt", "cargo-clippy", "clippy-driver"):
+    tools = ("rustc",) if compiler_only else ("cargo", "rustc", "rustfmt", "cargo-fmt", "cargo-clippy", "clippy-driver")
+    for tool in tools:
         if not (rust_bin / tool).is_file() or not os.access(rust_bin / tool, os.X_OK):
             raise ValueError(f"Missing {tool} in {toolchain}. Run make bootstrap first.")
     return rust_bin
+
+
+def read_unit(path):
+    from tools.r0 import MAX_SOURCE, SourceError
+
+    with path.open("rb") as stream:
+        data = stream.read(MAX_SOURCE + 1)
+    if len(data) > MAX_SOURCE:
+        raise SourceError("source size limit", MAX_SOURCE, kind="INCONCLUSIVE")
+    return data
 
 
 def copy_inputs(root, paths):
@@ -133,7 +145,20 @@ def copy_inputs(root, paths):
             raise ValueError(f"Expected a regular source file: {relative}")
         target = root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
+        if source.suffix == ".rs" and Path(relative).as_posix() in SOURCE_INPUTS:
+            target.write_bytes(read_unit(source))
+        else:
+            shutil.copyfile(source, target)
+
+
+def check_snapshot(root, paths):
+    """Withhold the source report if checkout inputs drift during the run."""
+    for name in paths:
+        current, staged = ROOT / name, root / name
+        if not current.is_file() or current.resolve() != current:
+            raise ValueError(f"R0 input moved: {name}")
+        data = read_unit(current) if current.suffix == ".rs" else current.read_bytes()
+        repository.require(data == staged.read_bytes(), f"R0 input changed: {name}")
 
 
 def stage_sources(out):
@@ -156,23 +181,46 @@ def stage_sources(out):
 
 
 def check_units(root, run, rust):
-    from tools.r0 import check_source
+    from tools.r0 import check_source, checked_models
 
-    models = repository.read_json(root / "contracts/arithmetic-v1.json", integer_only=True)["models"]
-    repository.require(set(models) == {"credit", "remaining"}, "unexpected R0 inventory")
-    for entry in sorted(models):
+    contract = repository.read_json(root / "contracts/arithmetic-v1.json", integer_only=True)
+    models = checked_models(contract, ENTRIES)
+    flags = ["--edition=2024", "--crate-type=lib", "--emit=metadata", "--target", HOST,
+             "-C", "overflow-checks=yes", "--forbid", "unsafe_code"]
+    mappings = {}
+    for entry in ENTRIES:
         unit = root / "crates" / PACKAGE / "src" / f"{entry}.rs"
-        data = unit.read_bytes()
-        mapping = check_source(data, entry, models[entry])
-        flags = ["--edition=2024", "--crate-type=lib", "--emit=metadata", "--target", HOST,
-                 "-C", "overflow-checks=yes", "--forbid", "unsafe_code"]
+        data = read_unit(unit)
+        mappings[entry] = check_source(data, entry, models[entry])
         metadata = root / f"{entry}.rmeta"
+        repository.require(not metadata.exists() and not metadata.is_symlink(), "stale R0 metadata")
         run("rustc", *flags, unit, "-o", metadata)
-        repository.require(metadata.is_file() and metadata.stat().st_size > 0, "missing R0 metadata")
-        repository.require(unit.read_bytes() == data, "R0 source changed during type checking")
-        (root / "lean" / unit.name).write_bytes(data)
-        print("R0 input " + json.dumps(dict(rust=rust, flags=flags, mapping=mapping),
-                                       sort_keys=True), flush=True)
+        repository.require(metadata.is_file() and not metadata.is_symlink() and metadata.stat().st_size > 0,
+                           "missing R0 metadata")
+        repository.require(read_unit(unit) == data, "R0 source changed during type checking")
+    return dict(rust=rust, flags=flags, mappings=mappings)
+
+
+def source_report(work, packet, policy, build):
+    """Bind complete, ordered kernel findings to the exact source and compiler inputs."""
+    rows = replay.read_inventory(work)
+    repository.require(type(rows) is list and len(rows) == len(ENTRIES), "incomplete R0 inventory")
+    inputs = {name: (work / f"{name}.lean").read_bytes() for name in SOURCE_MODULES}
+    inputs["arithmetic-v1.json"] = (work / "arithmetic-v1.json").read_bytes()
+    inputs["tools/r0.py"] = (ROOT / "tools/r0.py").read_bytes()
+    inputs["M0"] = policy.encode("ascii")
+    inputs["build"] = json.dumps(build, sort_keys=True, separators=(",", ":")).encode("ascii")
+    for entry, row in zip(ENTRIES, rows):
+        expected = dict(root=f"Replay.{entry}Bridge", model=f"Fixtures.{entry}Model",
+                        spec=f"Fixtures.{entry}", witnesses=f"Fixtures.{entry}Cases")
+        repository.require(type(row) is dict and replay.allowed_axioms(row.get("axioms"))
+                           and row == dict(expected, axioms=row["axioms"]), "unexpected R0 proof inventory")
+        data = read_unit(work / f"{entry}.rs")
+        repository.require(sha256(data).hexdigest() == build["mappings"][entry]["source"],
+                           "R0 source differs from rustc input")
+        inputs[f"{entry}.rs"] = data
+    return dict(scope="R0", subject=replay.identity(inputs), packet=sha256(packet).hexdigest(),
+                roots=rows, build=build)
 
 
 def check_corpus(name, data):
@@ -278,7 +326,7 @@ def publish_packet(path, data):
     print(f"Wrote {len(data)} proof bytes to {path}", flush=True)
 
 
-def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=False):
+def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None):
     """Only the approved modules and the term packet enter the consumer."""
     env = {"PATH": "/usr/bin:/bin", "LEAN_PATH": str(work), "TMPDIR": str(work),
            "HOME": str(work), "LANG": "C.UTF-8"}
@@ -328,26 +376,30 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=Fals
             raise ValueError("Replay output differs from submitted packet")
         inputs = {name: (ROOT / name).read_bytes() for name in DRIVER_INPUTS}
         inputs.update({m: (work / f"{m}.lean").read_bytes() for m in CONSUMER})
-        replay.audit(work, packet, replay.identity(inputs), ROOT / "target/quarantine", tests=tests)
+        policy = replay.identity(inputs)
+        replay.audit(work, packet, policy, ROOT / "target/quarantine", tests=tests)
         if tests:
             build("ReplayTests")
-        if bridges:
-            for unit in ("credit.rs", "remaining.rs"):
-                shutil.copyfile(source / unit, work / unit)
+        if bridges is not None:
+            for name in ENTRIES:
+                unit = source.parent / "crates" / PACKAGE / "src" / f"{name}.rs"
+                (work / unit.name).write_bytes(read_unit(unit))
             shutil.copyfile(source.parent / "contracts/arithmetic-v1.json", work / "arithmetic-v1.json")
             for module in SOURCE_MODULES[:-1]:
                 build(module)
             for name in ("checked.json", "inventory.json"):
                 (work / name).write_bytes(b"")
-            isolated(stage("SourceReplay"))
+            try:
+                isolated(stage("SourceReplay"))
+            except subprocess.CalledProcessError as exc:
+                # Surface compiler diagnostics for the reviewed entry point only.
+                failures = (exc.output or b"").decode("utf-8", "replace").splitlines()
+                reason = next((line for line in failures if line.startswith("SourceReplay.lean:")
+                               and "error:" in line), "worker did not complete")
+                raise ValueError(f"R0 replay failed: {reason[:240]!r}") from exc
             if read_packet(work / "checked.json", completed=True) != packet:
                 raise ValueError("wrong packet in source replay")
-            inventory = repository.read_json(work / "inventory.json")
-            expected = ("Replay.creditBridge", "Replay.remainingBridge")
-            if not isinstance(inventory, list) or len(inventory) != len(expected) or not all(
-                    row in (f"{name} #[]", f"{name} #[propext]") for name, row in zip(expected, inventory)):
-                raise ValueError("incomplete R0 correspondence")
-            print("R0 correspondence", inventory, flush=True)
+            return source_report(work, packet, policy, bridges)
         return
 
     build("ArithmeticProofs")
@@ -361,7 +413,8 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=Fals
     return read_packet(work / "proofs.json")
 
 
-def proof_commands(compiler, source, out, command):
+def proof_commands(compiler, source, out, command, *, build=None):
+    repository.require((command == "verify-source") == (build is not None), "wrong source replay scope")
     if command in ("verify", "verify-source"):
         data = read_packet(PACKET)
     else:
@@ -369,8 +422,11 @@ def proof_commands(compiler, source, out, command):
             data = lean_phase(compiler, source, Path(work), tests=command == "check")
     # The producer directory and every one of its compiled modules are gone.
     with TemporaryDirectory(dir=out) as work:
-        lean_phase(compiler, source, Path(work), packet=data, tests=command == "check",
-                   bridges=command == "verify-source")
+        report = lean_phase(compiler, source, Path(work), packet=data, tests=command == "check",
+                            bridges=build)
+    if command == "verify-source":
+        repository.require(report is not None, "missing R0 report")
+        return report
     if command == "proofs":
         publish_packet(PACKET, data)
     return data
@@ -408,11 +464,11 @@ def check(command="check"):
             proof_commands(compiler, ROOT / "lean", out, command)
             return
         rust = rust_pin()
-        rust_bin = rust_tools(rust)
+        rust_bin = rust_tools(rust, compiler_only=command == "verify-source")
         if command == "verify-source":
             root = out / "source"
-            copy_inputs(root, SOURCE_INPUTS)
-            copy_inputs(root, [f"lean/{m}.lean" for m in CONSUMER])
+            snapshot = [*DRIVER_INPUTS, *SOURCE_INPUTS, *(f"lean/{m}.lean" for m in CONSUMER)]
+            copy_inputs(root, snapshot)
         else:
             root = stage_sources(out)
         env = {"PATH": f"{rust_bin}:/usr/bin:/bin", "HOME": work, "TMPDIR": work,
@@ -423,11 +479,17 @@ def check(command="check"):
             return run_tool(args, env=env, cwd=cwd, limit=limit)
 
         check_version("rustc", f"rustc {rust} ", env, root)
-        run("rustc", "-vV")
         if command == "verify-source":
-            check_units(root, run, rust)
-            proof_commands(compiler, root / "lean", out, command)
+            version = run("rustc", "-vV", limit=4096).decode("utf-8").strip()
+            repository.require(f"host: {HOST}" in version.splitlines(), "wrong rustc host")
+            build = check_units(root, run, version)
+            report = proof_commands(compiler, root / "lean", out, command, build=build)
+            check_snapshot(root, snapshot)
+            repository.require(report["packet"] == sha256(read_packet(PACKET)).hexdigest(),
+                               "R0 proof packet changed during replay")
+            print("R0 correspondence " + json.dumps(report, sort_keys=True), flush=True)
             return
+        run("rustc", "-vV")
         check_version("cargo", f"cargo {rust} ", env, root)
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
                                        "--frozen", limit=1024 * 1024)), root)

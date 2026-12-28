@@ -84,12 +84,15 @@ def checkOne (name : Name) (type value : Expr) : CommandElabM (Except String (Ar
     finally
       setEnv base
 
-def check (scope : String) (text : String) : CommandElabM (Except String (Array Json)) := do
-  if scope != "M0" then return .error "unsupported scope"
-  if text.utf8ByteSize > 1048576 then return .error "packet too large"
-  let .ok packet := Json.parse text >>= (fromJson? (α := Packet)) | return .error "malformed packet"
-  if packet.format != version || (toJson packet).compress != text then return .error "unexpected encoding"
-  if goals.isEmpty || packet.terms.size != goals.size then return .error "wrong root count"
+/-- Both consumers use exactly the same framing, canonical form and root count. -/
+def parsePacket (text : String) : Except String Packet := do
+  if text.utf8ByteSize > 1048576 then throw "packet too large"
+  let .ok packet := Json.parse text >>= (fromJson? (α := Packet)) | throw "malformed packet"
+  if packet.format != version || (toJson packet).compress != text then throw "unexpected encoding"
+  if goals.isEmpty || packet.terms.size != goals.size then throw "wrong root count"
+  return packet
+
+private def checkRoots (packet : Packet) : CommandElabM (Except String (Array Json)) := do
   let mut report := #[]
   for (name, type) in goals, term in packet.terms do
     match decode term with
@@ -108,5 +111,11 @@ def check (scope : String) (text : String) : CommandElabM (Except String (Array 
           ("root", toJson name.toString), ("model", toJson model.toString),
           ("safe", toJson (!negative)), ("axioms", toJson (axs.map Name.toString))])
   return .ok report
+
+def check (scope : String) (text : String) : CommandElabM (Except String (Array Json)) := do
+  if scope != "M0" then return .error "unsupported scope"
+  match parsePacket text with
+  | .error reason => return .error reason
+  | .ok packet => checkRoots packet
 
 end ProofReplay
