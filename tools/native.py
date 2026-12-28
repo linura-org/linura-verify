@@ -69,7 +69,11 @@ def tool_paths(rust, lean):
         raise ValueError(f"Missing {toolchain}. Run make bootstrap first.")
     rustc = subprocess.check_output(["rustup", "which", "--toolchain", toolchain, "rustc"],
                                     text=True, cwd="/").strip()
-    return Path(rustc).parent, compiler
+    rust_bin = Path(rustc).parent
+    for tool in ("cargo", "rustc", "rustfmt", "cargo-fmt", "cargo-clippy", "clippy-driver"):
+        if not (rust_bin / tool).is_file():
+            raise ValueError(f"Missing {tool} in {toolchain}. Run make bootstrap first.")
+    return rust_bin, compiler
 
 
 def check_corpus(name, data):
@@ -120,9 +124,9 @@ def check():
                                        "--frozen", capture=True)))
         run("cargo", "fmt", "--all", "--", "--check")
         run("cargo", "clippy", "--frozen", "--workspace", "--all-targets", "--", "-D", "warnings")
-        run("cargo", "test", "--workspace", "--frozen")
         for profile in ("debug", "release"):
             flags = ["--release"] if profile == "release" else []
+            run("cargo", "test", "--workspace", "--frozen", *flags)
             run("cargo", "build", "--workspace", "--frozen", *flags)
             binary = out / "target" / profile / "arithmetic-fixtures"
             check_corpus(f"Rust {profile}", run(binary, capture=True))

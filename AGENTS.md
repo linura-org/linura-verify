@@ -1,6 +1,6 @@
 # Working on Linura Verify
 
-Start with [the design](ARCHITECTURE.md) and the relevant [roadmap item](ROADMAP.md). The current code exercises examples and checks repository consistency. A passing run makes no formal claim about Rust.
+Start with [the design](ARCHITECTURE.md) and the relevant [roadmap item](ROADMAP.md). The current build compares Rust, Lean and Python examples and checks repository consistency. A passing run makes no formal claim about Rust.
 
 ## Before editing
 
@@ -18,4 +18,4 @@ Start with [the design](ARCHITECTURE.md) and the relevant [roadmap item](ROADMAP
 
 ## Before handing off
 
-Run `make check` or its [Python equivalent](CONTRIBUTING.md#local-checks). Review the actual diff, including generated files. Use `make status` only to refresh the documented inventory. Record the revision tested, results, unrun checks and remaining assumptions. Distinguish local checks, CI, formal replay and release qualification.
+Run `make check` or its [Python equivalent](CONTRIBUTING.md#local-checks). Use `make design` for Python-only work when compilers are unavailable and record the narrower coverage. Run `make bootstrap` only for explicit networked installation. Review the actual diff, including generated files. Use `make status` only to refresh the documented inventory. Record the revision tested, results, unrun checks and remaining assumptions. Distinguish local checks, CI, formal replay and release qualification.

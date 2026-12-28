@@ -1,5 +1,6 @@
 """Build contract checks that run even on a Python-only host."""
 
+from hashlib import sha256
 from pathlib import Path
 import sys
 import unittest
@@ -12,6 +13,14 @@ from tools import native  # noqa: E402
 class BuildTests(unittest.TestCase):
     def test_release_pins(self):
         native.pins()
+
+    def test_documented_digest(self):
+        # Derive the byte stream independently of both driver code and Python fixtures.
+        data = bytes(value for a in range(256) for b in range(256)
+                     for value in (min(255, a + b), max(0, a - b)))
+        guide = (ROOT / "docs/engineering.md").read_text(encoding="utf-8")
+        self.assertIn(sha256(data).hexdigest(), guide)
+        native.check_corpus("Python formulas", data)
 
     def test_output_length(self):
         for length in (0, 131071, 131073):

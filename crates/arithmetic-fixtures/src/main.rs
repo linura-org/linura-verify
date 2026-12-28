@@ -21,6 +21,13 @@ fn main() -> io::Result<()> {
 mod tests {
     use super::{credit::credit, remaining::remaining};
 
+    // Valid R0 inputs never overflow. Probe the harness separately in both profiles.
+    #[test]
+    #[should_panic(expected = "attempt to add with overflow")]
+    fn overflow_checks_are_enabled() {
+        let _ = std::hint::black_box(u8::MAX) + 1;
+    }
+
     #[test]
     fn checked_boundaries() {
         assert_eq!(credit(254, 1), 255);

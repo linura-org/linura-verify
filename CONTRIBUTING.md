@@ -4,14 +4,25 @@ Pick a [roadmap item](ROADMAP.md) or open a small proposal with an example. For 
 
 ## Local checks
 
-The current checks need Python 3.10 or newer and only its standard library. From the repository root run `make check` or `python3 -I -B tools/repository.py check`. On Windows use `py -3 -I -B tools/repository.py check`. No bootstrap or package installation is necessary.
+Use Python 3.10 or newer. For the full build use Linux x86-64 with a GNU toolchain, including WSL2 on Windows. Start with a trusted checkout, `rustup`, a C linker, `curl`, GNU `tar` and `zstd`. Make is optional.
+
+```sh
+make bootstrap
+make check
+```
+
+Run `bootstrap` once with network access and again when a compiler pin changes. It installs the [recorded build tools](docs/engineering.md#offline-build) under your user account. Disconnect before `check` to reproduce the offline run. A missing tool fails the build.
+
+Without Make, use `python3 -I -B tools/repository.py bootstrap` and `python3 -I -B tools/repository.py check`. For a Python-only review on any platform use `make design` or `py -3 -I -B tools/repository.py design` on Windows. Report that narrower result explicitly.
 
 | Make target | Python subcommand | Purpose |
 | --- | --- | --- |
 | `make doctor` | `doctor` | Show the interpreter and check the minimum version and checkout layout. |
 | `make docs` | `docs` | Check internal links, roadmap references, design obligations and generated status. |
 | `make test` | `test` | Run tooling regressions, [evidence format vectors](docs/evidence-format.md#byte-vectors), arithmetic and decision examples. |
-| `make check` | `check` | Run all read-only checks. |
+| `make design` | `design` | Run both `docs` and `test` without installing compilers. |
+| `make bootstrap` | `bootstrap` | Install the pinned Rust and Lean tools with network access. |
+| `make check` | `check` | Run `design`, format and lint checks, Rust tests, and the offline Rust and Lean corpus. |
 | `make status` | `status` | Refresh the status page and local badges. Inspect and commit the diff. |
 
 VS Code offers the same commands under **Tasks → Run Task**. The default build task runs `check`. Use a trusted checkout before running any task. In WSL, open the folder inside WSL. Extension recommendations are optional.

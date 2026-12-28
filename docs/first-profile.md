@@ -174,4 +174,4 @@ A second coverage exercise uses two hypothetical targets, each requiring the six
 
 The [fixture tests](../tests/test_arithmetic.py) interpret both model trees and compare them against the two Python functions for every input pair. They also reconstruct the two reference listings from the fixtures and compare the resulting text with the code blocks above. This comparison uses normalized line endings. A future R0 check must bind the original file bytes, including line endings. This guards against drift in the examples. It cannot establish B for arbitrary Rust source.
 
-No Rust parser, kernel, compiler, signature validation or replay service is exercised.
+The [offline build](engineering.md#offline-build) also checks the exact bytes of [credit.rs](../crates/arithmetic-fixtures/src/credit.rs) and [remaining.rs](../crates/arithmetic-fixtures/src/remaining.rs) against those reconstructed listings. It compiles the two functions and compares their output with the Python examples and the [Lean formulas](../lean/Arithmetic.lean). This exercise has no general R0 parser, checked correspondence theorem or proof replay.
