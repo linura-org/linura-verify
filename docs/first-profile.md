@@ -70,6 +70,18 @@ Evaluate bindings in order, including unused ones. Evaluate operands from left t
 
 For example, `(255 + 1) - 1` signals overflow even though the mathematical result fits. In `credit(254, 2)` the unselected sum would overflow, but execution returns 255. These cases distinguish eager operand evaluation from branch selection.
 
+### Executable M0 semantics
+
+The [Lean model](../lean/M0.lean) represents bytes as `Fin 256` and visible slots as `Fin n`. An `Expr n` can refer only to one of the `n` slots in scope. A binding in `Body n` computes its initializer with those slots and continues in `Body (n + 1)`. The lemmas `extend_old` and `extend_new` show where earlier values and the new value can be read.
+
+A `Program` starts in `Body 2`. The two arguments of `run` range over all bytes. There is no parameter for a caller to supply a smaller domain. Structural recursion gives every well-typed tree a result. The result type separates a returned byte from overflow and underflow. The lemmas `add_spec` and `sub_spec` relate the primitive results to natural-number arithmetic. In particular, a successful subtraction must give a value that adds back to the original minuend.
+
+The guard and binding lemmas work for arbitrary subexpressions. Once both operands return, `Expr.eval_ifGt_ok` reduces the conditional to its selected arm. `Body.eval_bind_ok` evaluates the rest with the new value in scope. `Body.eval_bind_error` propagates the initializer's fault regardless of what follows.
+
+The [fixture adapter](../lean/ModelFixtures.lean) checks the inventory and both arms of every conditional. Its depth limit is 128 nodes per expression path, including the leaf. This limit applies after JSON parsing. The typed evaluator uses no fuel. [Python](../tests/test_arithmetic.py) checks Rust names, witnesses and layer declarations. The build rejects duplicate keys and non-integer number tokens before Lean reads the staged file. These checks apply to development fixtures only.
+
+The [closed examples](../lean/M0Tests.lean) exercise evaluation order and scope. The [adapter tests](../lean/FixtureTests.lean) include a program whose arms differ at equality. Changing `>` to `>=` would pass both reference examples at every input but fail this test. The [corpus](../lean/Corpus.lean) compares each validated program to its [natural-number formula](../lean/Arithmetic.lean) before emitting bytes for comparison with Rust and Python. All six obligations per function below remain open.
+
 ### R0 grammar
 
 The input is one ASCII Rust 2024 library source unit. The selected function name must match the contract. The grammar consumes the entire file. Quoted strings are literal tokens. Braces outside quotes denote repetition.

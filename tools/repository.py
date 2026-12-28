@@ -28,8 +28,12 @@ def unique_object(pairs):
     return result
 
 
-def read_json(path):
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+def read_json(path, *, integer_only=False):
+    def reject_number(token):
+        raise ValueError(f"{path}: expected a JSON integer, got {token}")
+
+    options = dict(parse_float=reject_number, parse_constant=reject_number) if integer_only else {}
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object, **options)
 
 
 def doctor():
@@ -40,7 +44,8 @@ def doctor():
                  "tests/test_evidence.py", "tests/evidence.py", "contracts/evidence-v1.schema.json",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
                  "rust-toolchain.toml", "lean-toolchain", "tools/lean-linux.sha256",
-                 "lean/Arithmetic.lean", "lean/Corpus.lean", "LICENSE"):
+                 "lean/Arithmetic.lean", "lean/Corpus.lean", "lean/M0.lean",
+                 "lean/M0Tests.lean", "lean/ModelFixtures.lean", "lean/FixtureTests.lean", "LICENSE"):
         require((ROOT / path).is_file(), f"Missing file: {path}")
 
 
