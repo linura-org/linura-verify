@@ -1,0 +1,33 @@
+{
+  "schema": "linura-verify.design/v1",
+  "revision": 1,
+  "stage": "design",
+  "functions": ["credit", "remaining"],
+  "assumptions": {
+    "model": "Reviewed byte semantics, arithmetic contracts and input domain",
+    "kernel": "Pinned proof kernel, declared axioms and reconstruction of the expected theorem",
+    "host": "Correct execution of replay on the checking machine",
+    "frontend": "Reviewed interpretation of the supported Rust grammar and source bindings",
+    "resources": "Adequate execution resources for the admitted source function"
+  },
+  "profiles": {
+    "M0": {
+      "extends": null,
+      "assumes": ["model", "kernel", "host"],
+      "claims": {
+        "D": [],
+        "T": ["D"],
+        "S": ["D"],
+        "F": ["T", "S"],
+        "E": ["D"]
+      }
+    },
+    "R0": {
+      "extends": "M0",
+      "assumes": ["frontend", "resources"],
+      "claims": {
+        "B": ["D", "T"]
+      }
+    }
+  }
+}

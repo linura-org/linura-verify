@@ -1,0 +1,48 @@
+{
+  "version": "2.0.0",
+  "options": {"cwd": "${workspaceFolder}"},
+  "tasks": [
+    {
+      "label": "Linura Verify: Check repository",
+      "type": "process",
+      "command": "python3",
+      "args": ["-I", "-B", "tools/repository.py", "check"],
+      "windows": {"command": "py", "args": ["-3", "-I", "-B", "tools/repository.py", "check"]},
+      "problemMatcher": [],
+      "group": {"kind": "build", "isDefault": true}
+    },
+    {
+      "label": "Linura Verify: Check environment",
+      "type": "process",
+      "command": "python3",
+      "args": ["-I", "-B", "tools/repository.py", "doctor"],
+      "windows": {"command": "py", "args": ["-3", "-I", "-B", "tools/repository.py", "doctor"]},
+      "problemMatcher": []
+    },
+    {
+      "label": "Linura Verify: Check documentation and status",
+      "type": "process",
+      "command": "python3",
+      "args": ["-I", "-B", "tools/repository.py", "docs"],
+      "windows": {"command": "py", "args": ["-3", "-I", "-B", "tools/repository.py", "docs"]},
+      "problemMatcher": []
+    },
+    {
+      "label": "Linura Verify: Run tests and examples",
+      "type": "process",
+      "command": "python3",
+      "args": ["-I", "-B", "tools/repository.py", "test"],
+      "windows": {"command": "py", "args": ["-3", "-I", "-B", "tools/repository.py", "test"]},
+      "problemMatcher": [],
+      "group": "test"
+    },
+    {
+      "label": "Linura Verify: Regenerate status",
+      "type": "process",
+      "command": "python3",
+      "args": ["-I", "-B", "tools/repository.py", "status"],
+      "windows": {"command": "py", "args": ["-3", "-I", "-B", "tools/repository.py", "status"]},
+      "problemMatcher": []
+    }
+  ]
+}
