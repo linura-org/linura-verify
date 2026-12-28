@@ -37,6 +37,7 @@ def doctor():
     require(sys.version_info >= (3, 10), "Python 3.10 or newer is required")
     for path in ("README.md", "contracts/claims.json", "examples/check_design.py",
                  "tests/test_repository.py", "tests/test_arithmetic.py", "contracts/arithmetic-v1.json",
+                 "tests/test_evidence.py", "tests/evidence.py", "contracts/evidence-v1.schema.json",
                  "LICENSE"):
         require((ROOT / path).is_file(), f"Missing file: {path}")
 

@@ -10,7 +10,7 @@ The current checks need Python 3.10 or newer and only its standard library. From
 | --- | --- | --- |
 | `make doctor` | `doctor` | Show the interpreter and check the minimum version and checkout layout. |
 | `make docs` | `docs` | Check internal links, roadmap references, design obligations and generated status. |
-| `make test` | `test` | Run tooling regressions and the existing arithmetic and decision examples. |
+| `make test` | `test` | Run tooling regressions, [evidence format vectors](docs/evidence-format.md#byte-vectors), arithmetic and decision examples. |
 | `make check` | `check` | Run all read-only checks. |
 | `make status` | `status` | Refresh the status page and local badges. Inspect and commit the diff. |
 
