@@ -1,4 +1,4 @@
-"""Linux x86-64 replay worker. Set restrictions before exec, never retry unrestricted."""
+"""Linux x86-64 proof workers. Set restrictions before exec, never retry unrestricted."""
 
 import ctypes as c
 import errno
@@ -16,9 +16,19 @@ def checked(value):
     return value
 
 
-def restrict_files(distribution, work):
+MODULE = "compiled/ArithmeticProofs.olean"
+OUTPUTS = {
+    "ArithmeticProofs.lean": (),
+    "ProofExport.lean": ("proofs.json",),
+    "M0Tests.lean": (),
+    "CheckPacket.lean": ("checked.json", "inventory.json"),
+    "SourceReplay.lean": ("checked.json", "inventory.json"),
+}
+
+
+def restrict_files(distribution, work, outputs, *, compiling=False):
     # Linux x86-64 Landlock ABI 3 handles the first 15 filesystem rights,
-    # including REFER and TRUNCATE. No directory receives create rights.
+    # including REFER and TRUNCATE.
     libc = c.CDLL(None, use_errno=True)
     create, add, restrict = 444, 445, 446
     if checked(libc.syscall(create, 0, 0, 1)) < 3:
@@ -47,14 +57,21 @@ def restrict_files(distribution, work):
         allow("/etc/ld.so.cache", read)
         allow("/dev/urandom", read)
         allow("/dev/null", read | write)
-        for name in ("checked.json", "inventory.json"):
+        if compiling:
+            # Lean writes <output>.tmp.<pid>, then renames it in place. Grant
+            # data writes only on that inode, never on the whole directory.
+            temporary = work / f"{MODULE}.tmp.{os.getpid()}"
+            temporary.touch(exist_ok=False)
+            allow(temporary, read | write | truncate)
+            allow(temporary.parent, (1 << 5) | (1 << 8))  # REMOVE_FILE | MAKE_REG
+        for name in outputs:
             allow(work / name, read | write | truncate)
         checked(libc.syscall(restrict, rules, 0))
     finally:
         os.close(rules)
 
 
-def restrict_syscalls():
+def restrict_syscalls(*, compiling=False):
     """Allow ordinary computation and threads. Deny sockets, process creation and tracing."""
     lib = c.CDLL("libseccomp.so.2", use_errno=True)
     lib.seccomp_init.restype = c.c_void_p
@@ -86,6 +103,8 @@ def restrict_syscalls():
             sigaltstack stat statfs statx sysinfo time uname write writev
         """.split():
             rule(name)
+        if compiling:
+            rule("rename")
         # glibc falls back to clone when clone3 is unavailable. Require CLONE_THREAD.
         rule("clone3", deny | errno.ENOSYS)
         rule("clone", test=Compare(0, 7, 0x10000, 0x10000))
@@ -97,8 +116,8 @@ def restrict_syscalls():
 def main():
     compiler = Path(sys.argv[1]).resolve(strict=True)
     entry = sys.argv[2]
-    if entry not in ("CheckPacket.lean", "SourceReplay.lean"):
-        raise ValueError("unknown replay entry point")
+    if entry not in OUTPUTS:
+        raise ValueError("unknown proof entry point")
     work = Path.cwd()
     for kind, limit in ((resource.RLIMIT_CPU, 90), (resource.RLIMIT_AS, 16 << 30),
                         (resource.RLIMIT_FSIZE, 1 << 20), (resource.RLIMIT_NOFILE, 256),
@@ -107,18 +126,28 @@ def main():
         if hard != resource.RLIM_INFINITY:
             limit = min(limit, hard)
         resource.setrlimit(kind, (limit, limit))
-    restrict_files(compiler.parents[1], work)
-    restrict_syscalls()
+    compiling = entry == "ArithmeticProofs.lean"
+    restrict_files(compiler.parents[1], work, OUTPUTS[entry], compiling=compiling)
+    restrict_syscalls(compiling=compiling)
     for probe in (lambda: os.open(work.parent, os.O_RDONLY),
-                  lambda: os.open("proofs.json", os.O_WRONLY),
+                  lambda: os.open(entry, os.O_WRONLY),
                   lambda: os.open("new-file", os.O_WRONLY | os.O_CREAT),
                   socket.socket, os.fork):
         try:
             probe()
         except PermissionError:
             continue
-        raise RuntimeError("replay isolation probe unexpectedly succeeded")
-    os.execv(compiler, [str(compiler), "-j1", "-DwarningAsError=true", entry])
+        raise RuntimeError("proof isolation probe unexpectedly succeeded")
+    if not compiling:
+        protected = "proofs.json" if entry in ("CheckPacket.lean", "SourceReplay.lean") else "ArithmeticProofs.olean"
+        try:
+            os.open(protected, os.O_WRONLY)
+        except PermissionError:
+            pass
+        else:
+            raise RuntimeError("proof input is writable")
+    args = ["-o", MODULE] if compiling else []
+    os.execv(compiler, [str(compiler), "-j1", "-DwarningAsError=true", *args, entry])
 
 
 if __name__ == "__main__":

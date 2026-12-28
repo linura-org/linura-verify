@@ -2,7 +2,18 @@
 
 The first release will let a developer check a proof against a Rust function on an offline machine. It will support a small subset of Rust with two worked examples, [saturating addition and clamped subtraction](docs/first-profile.md). The checker will report the properties it established, the assumptions it used and any missing evidence.
 
-The project is in design review. The [repository checks](CONTRIBUTING.md#local-checks) cover design consistency and compare Python, Rust and Lean on the two arithmetic examples. The [engineering milestones](docs/engineering.md#build-milestones) describe the path from a working build to release qualification.
+The project is in design review. The [repository checks](CONTRIBUTING.md#local-checks) exercise an experimental implementation. The [status inventory](STATUS.md) records qualification separately. A stage owns the first test of each assigned case. Passing one regression does not close the entire case.
+
+## Implementation audit
+
+| Area | Evidence in the repository | Limit and next step |
+| --- | --- | --- |
+| S0 · Records and build | [Two encoders](tests/test_evidence.py) check the v1 vectors. [CI](.github/workflows/ci.yml) provisions tools, then runs the build without network access. | The vectors exercise a fixed vocabulary. Test version changes and recovery of older records in S3.3. |
+| S1 · Model | [Lean proofs](lean/ArithmeticProofs.lean) cover both arithmetic models. [Replay tests](lean/ReplayTests.lean) challenge the expected statements and axioms. | Replay runs without the producer but uses the same Lean kernel. Track J evaluates a second kernel separately from the admission rules. |
+| S2 · Source | [Preservation](lean/R0.lean) applies to resolved R0 syntax. The [source consumer](lean/SourceReplay.lean) checks exact text against [two reviewed trees](lean/SourceUnits.lean). | The [driver](tools/native.py), [registry checks](tools/repository.py) and [goal table](lean/ProofReplay.lean) name the examples. [Adding cases](docs/decisions/0007-source-decisions.md#try-a-contract-change) leaves the universal formulas fixed. Track A generalizes entry selection. |
+| S3.1 · Decisions | [Interface tests](tests/test_interface.py) cover pinned plans, partial results and interruptions. [Decision tests](tests/test_evidence.py) cover conflicting findings and attempts to pool targets. | The [Python evaluator](tools/evidence.py) remains trusted. Track J will check its decision invariants. |
+| S3.2 · Recovery | [Storage tests](tests/test_storage.py) cover killed writers, synchronization failures and named attempts. [Cold replay](tools/native.py) removes the original packet and checks both graphs again. | The reservation survives only while its local marker is retained. [Q14](#selective-replay) compares selective and full replay in one process. Stored replay still checks the entire request. |
+| S3.3 and S4 · Release | [Qualification reporting](tools/verification.py) returns `INCONCLUSIVE` after replay and lists the outstanding gates. | Trust recovery, measured budgets and independent qualification of a release artifact remain open. |
 
 ## First release
 
@@ -10,17 +21,28 @@ The project is in design review. The [repository checks](CONTRIBUTING.md#local-c
 flowchart TD
     A["S0 · Contract"] --> B["S1 · Model proof"]
     B --> C["S2 · Rust correspondence"]
-    C --> D["S3 · Offline replay"]
-    D --> E["S4 · First qualified release"]
-    C --> F["Language and systems profiles"]
+    C --> D["S3.1 · Offline interface"]
+    D --> R["S3.2–S3.3 · Evidence and trust"]
+    R --> E["S4 · First qualified release"]
+    C --> F["A · Source profiles"]
     C --> G["Compiler and target proofs"]
     B --> H["Optional proof automation"]
+    B --> K["J · Admission rules"]
+    D --> M["I · Measurement and comparison"]
     F --> J["Embedded system case study"]
     G --> J
     E --> J
 ```
 
-The first implementation tasks are S0.1 through S2.3 in the order below. Work on proof automation can start once a model proof can be replayed. Compiler and hardware proofs can proceed independently of the first release.
+### Delivery order
+
+S3.3 is the next trust and recovery milestone. Keep the S3.2 regressions running as trust policy changes. Start three existing [expansion tracks](#expansion-tracks) before selecting an S4 candidate.
+
+1. **J · Check the admission rules.** Formalize [acceptance and precedence](ARCHITECTURE.md#checking-the-admission-rules) first. Use a missing bridge, a dependency cycle, a relinked bundle, complementary targets and a revoked premise as counterexamples to weakened rules. Record which invariants have proofs, which have differential tests and which still rely on trusted code.
+2. **A · Generalize entry selection.** Extend the [entry inventory](ARCHITECTURE.md#extending-the-rust-subset) in a separate experimental profile. Then add `threshold(value, limit)` without editing the common evaluator, packet reader or CLI. It returns `value` if `value > limit` and zero otherwise. Check all byte pairs and replay the proof offline. Swap the parameters, substitute another proof and omit the entry in separate rejection tests.
+3. **I · Measure the existing path.** Capture the two-function baseline before changing the replay algorithm. Extend that same harness to the new entry, shared dependencies and [comparative experiments](#performance-and-tool-comparisons). Start collecting measurements alongside S3.3 so trust checks have a visible cost.
+
+S4 qualifies only the declared release scope. Keep the experimental profiles, AI services and comparison tools optional so the offline build stays independent.
 
 ### S0 · Rust subset and evidence format
 
@@ -57,15 +79,30 @@ A source result requires proof that the model corresponds to the submitted Rust 
 | Work item | Deliverable | Exit test |
 | --- | --- | --- |
 | S3.1 | [Shared library and CLI](docs/decisions/0008-offline-interface.md) for planning, proof import, replay, explanations, comparison and qualification. | Human and machine reports agree. Unknown statuses, malformed output and interrupted runs block acceptance. |
-| S3.2 | Isolated producers, bounded decoding, atomic evidence store, dependency invalidation and cold replay. | Q07, Q08, Q13, Q14, Q18 and Q19 pass. Replay works after deleting the producer and caches. |
-| S3.3 | Version negotiation, migrations, local trust policy, revocation and recovery tooling. | Q12, Q16 and Q20 pass. An older backup or manifest cannot restore withdrawn trust. |
+| S3.2 | [Isolated proof generation and local evidence storage](docs/decisions/0009-local-evidence.md), bounded decoding, dependency invalidation and cold replay. | Q07, Q08, Q13, Q14, Q18 and Q19 pass. Replay works after deleting the producer and caches. |
+| S3.3 | Version negotiation, migrations, local trust policy, revocation and recovery tooling. | Q12, Q16 and Q20 pass. Revoke a checker after replay, restore an older store and attempt use with expired or missing trust data. Preserve historical bytes and withhold new authority until the current policy permits it. |
 
 Publish candidate bundles with instructions for independent replay. Run the checker alongside existing builds without blocking them. Record disagreements and the cost of running each check.
+
+### Selective replay
+
+Run `make check` and inspect the `Q14` lines for expected and observed work. The [experiment](tools/q14.py) calls the [dependency algorithm](tools/incremental.py) on disposable inputs. Each R0 root imports its own ordered clauses. Both share a checked context and may depend on the same byte pair. The M0 packet check is independent of those clauses.
+
+| Change | Kernel work on the selective path |
+| --- | --- |
+| Change a private requirement of `remaining` | Replay `remaining`. Reuse `credit` and M0. |
+| Change the shared pair or only the shared arithmetic fixture bytes | Replay both R0 roots. Reuse M0. |
+| Redirect one import, then remove another | Replay `credit` on redirection and `remaining` on removal. |
+| Lose the index or delete its reverse edges | Replay all three roots. An unchanged request with a complete index reuses all three. |
+| Deny the shared context, then restore earlier bytes | Refuse both imports before replay. Lifting the test denial requires a fresh run. |
+| Interrupt after M0 or require a false result | Withhold both source decisions. Retry from scratch after interruption. Both paths must reject the false clause. |
+
+The [comparison](ARCHITECTURE.md#reusing-evidence-across-changes) runs fresh Lean processes with the same pinned modules, proof packet and inputs. It compares the full canonical plans, inventories, assumptions, audits, findings, reasons and decisions before retaining one generation in memory. A second traversal checks the local denial. [Graph tests](tests/test_q14.py) cover incomplete graphs, cycles, disagreement and interruption. The experiment measures correctness only. Persistent trust, revocation and recovery belong to S3.3.
 
 ### S4 · Release qualification
 
 1. Freeze the exact R0 support matrix and performance budgets. Publish the language exclusions, remaining trust assumptions and observed failure modes.
-2. Run all applicable [Q01–Q21 cases and release gates](docs/qualification.md) on the release artifacts. Measure minimum, typical and stressed environments. Require clean replay by an independent reviewer.
+2. Run all applicable [Q01–Q21 cases and release gates](docs/qualification.md) on the release artifacts. Link each case to its exact inputs, expected and observed outcomes, revision, reproduction command and independent review. Record any reviewed scope exclusions. Use the [measured baseline](#performance-and-tool-comparisons) and require clean replay by an independent reviewer.
 3. Exercise installation, offline use, update, migration, rollback, incident response and disaster recovery. Publish the versioned evidence, operating guide, limitations and support commitments.
 4. Authorize only the qualified profile and target combinations. Keep other profiles experimental. A regression can suspend a single combination without expanding trust elsewhere.
 
@@ -77,7 +114,7 @@ Each extension needs its own semantics, claims, passing and failing examples, re
 
 | Track | Starts from | First deliverable | Limits to document |
 | --- | --- | --- | --- |
-| A · Safe Rust | S2 | Add structured control flow, loops with invariants and variants, then slices, borrowing, enums, generics and multi-module crates in separate profiles. Compare extraction with Aeneas. | Require exact feature inventory, semantics and correspondence for each extension. |
+| A · Safe Rust | S2 | Generalize entry selection first. Add structured control flow, loops with invariants and variants, then slices, borrowing, enums, generics and multi-module crates in separate profiles. Compare extraction with Aeneas. | Require exact feature inventory, semantics and correspondence for each extension. |
 | B · Unsafe and FFI | A's ownership model | Prove a fixed-capacity buffer's safe interface, initialization and drop invariants. Then validate one explicit foreign ABI contract. | Expose allocator, provenance, aliasing, unwinding and foreign assumptions. |
 | C · Concurrency | A's state semantics | Verify a bounded queue's invariants and linearizability. Introduce weak memory, cancellation and progress separately. | Record scheduler bounds and fairness. Bounded schedules cannot establish unbounded progress. |
 | D · Resources | S2 | Prove work and allocation bounds for a fixed-work routine. Extend to stack and deadline claims with target evidence from F. | Validate units and target assumptions separately from measurements. |
@@ -85,8 +122,29 @@ Each extension needs its own semantics, claims, passing and failing examples, re
 | F · Compiler and binary | S2 | Validate one lowering pass for R0, then one complete path through linking to a fixed ISA and loaded image. Compare verified compilation with per-artifact validation. | Require matching intermediate semantics and a checked observation relation at each step. |
 | G · Devices and environment | F's target model for binary claims | Verify one GPU kernel's index safety, synchronization and launch preconditions. Add separate functional and numerical claims. | Identify trusted driver, compiler and device behavior. Keep CPU replay independent. |
 | H · Proof automation | S1 | Compare human, automated and optional AI-generated proofs under identical goals, budgets and checker rules. | Measure checked goals, proof size, maintenance cost and replay cost. Reject weaker specifications and extra assumptions. |
-| I · Integration and scale | S3 | Cargo and CI adapters, editor diagnostics, optional isolated remote workers, policy distribution and registry mirrors. | Test disconnection, tenant isolation, stale results and local replay without services. |
-| J · Verifier assurance | S1 | Formalize decision invariants, verify critical graph and policy checks, evaluate independent kernel replay and minimize trusted parsers. | Publish the remaining trust boundary and any common dependencies between checkers. |
+| I · Integration and scale | S3.1 | Measure replay first. Then add Cargo and CI adapters, editor diagnostics, optional isolated remote workers, policy distribution and registry mirrors. | Test disconnection, tenant isolation, stale results and local replay without services. |
+| J · Verifier assurance | S1 | Start with the admission model in [delivery order](#delivery-order). Connect it to the implementation, verify critical graph and policy checks, evaluate independent kernel replay and minimize trusted parsers. | Publish the remaining trust boundary and any common dependencies between checkers. |
+
+### Workloads beyond arithmetic
+
+Introduce each workload when its prerequisites are available. Reuse its contract, deliberately faulty version and minimized counterexamples across language support, replay, benchmarks and qualification. Start with the [layer tests](#layer-roadmap) where they already specify a failure.
+
+| Workload | Track | First experiment |
+| --- | --- | --- |
+| Fixed-capacity buffer | A, B, D | Start with safe indexing and a capacity invariant. Reuse the contract for the L3 implementation and measure allocation behavior on failure. |
+| Binary parser | A, D | Check that a length-prefixed read stays inside the slice and consumes exactly the declared bytes. Reject a truncated payload and an overflowing length calculation. |
+| Concurrent queue | C | Reuse the L5 history and duplicate-removal case. Vary the schedule and disclose bounds and fairness separately. |
+| Crash-recoverable log | E | Reuse the L7 log and interrupt recovery a second time. Compare observed prefixes with the model. |
+| Embedded state machine | E1–E4 | Start with reset and repeated-input traces from the [device case study](#embedded-system-case-study). Remove a reset transition and require the trace check to fail. |
+| Third-party Rust crate | A, I | Pin a redistributable crate, features, dependencies and target. Check a public API from a clean checkout. Substitute a faulty dependency and reject the stale proof. Publish excluded or unresolved paths alongside coverage. |
+
+### Performance and tool comparisons
+
+Track I will build the [benchmark harness](docs/engineering.md#build-milestones) during S3. Collect [per-attempt measurements](ARCHITECTURE.md#measuring-verification-work) on the current implementation and repeat after changes to the checker or dependency graph. Use the minimum, typical and stressed environments in [qualification](docs/qualification.md#4-reliability-and-performance). Vary graph size, depth, number of dependents and fraction changed. Report median and p95 latency, peak memory, CPU time, proof and stored bytes, replayed work and repair effort. H5 adds inference usage and cost per checked goal.
+
+Start the [comparison experiments](docs/research.md#experiment-record) on the common arithmetic tasks with Verus, Aeneas and Kani. Extend to RefinedRust for the buffer and NVIDIA cuda-oxide for G when the claims overlap. For the device study, compare the interfaces covered by the end-to-end theorem with the [software and hardware case study](docs/research.md#candidate-tools-and-experiments). Record a mismatch in scope when the same theorem cannot be expressed.
+
+Repeat the comparisons when adding a workload or changing a tool version. Publish a reproducible report per pinned tool and workload. Freeze the contract, coverage, resource ceilings and success criteria before running. Report support as a fraction of the full corpus. Count proofs, refutations, unresolved goals, unsupported cases, timeouts and execution failures. Compare cost on matched guarantees and show bounded results separately. Report trust differences and retain disagreements. Limit any claim of improvement to the measured property, workload, versions and environment.
 
 ### AI-assisted development
 
@@ -97,7 +155,7 @@ Implement the [proposal and repair loop](ARCHITECTURE.md#ai-assisted-development
 | H1 · Frozen goals | S1 | A common worker interface, fixed goals, bounded attempts and structured diagnostics. Start with a scripted producer. | Disable all producers and replay the exported proofs offline. A candidate changing the goal or adding an axiom fails. |
 | H2 · Proof search | H1 | Optional model adapters for lemma discovery, proof construction and repair. Add loop invariant discovery when A supports loops. | Recheck every new lemma and invariant. A timeout cannot close a goal. Bound the cost of the entire retry chain. |
 | H3 · Code repair | H2 and S2 | Use validated counterexamples to propose implementations and refactorings. Expose contract suggestions as separate reviewable changes. | Repair the overflowing guard. The old witness remains attached to its original subject. Reject a proposed precondition that removes the failing input. |
-| H4 · Incremental maintenance | H3 and S3 | Rebuild the affected proof graph on code or dependency changes. Compare reused proofs against full clean replay. | A changed binding invalidates its mapping. A shared premise change reaches every dependent. Cold and incremental decisions agree. |
+| H4 · Incremental maintenance | H3 and S3 | Apply [selective replay](#selective-replay) to proposed repairs. | A changed binding invalidates its mapping. Repaired and independently rebuilt decisions agree under the same approved contract. |
 | H5 · Evaluation | H4 | Compare unaided, conventional automated and AI-assisted search on frozen tasks and held-out changes. | Report checked goals over all attempted goals, failures by reason, effort, inference cost, proof size, replay time and repair cost. Retain runs that time out. |
 
 Use identical specifications, checker versions and declared resource ceilings. Record human effort separately. Repeat stochastic searches and report variability. Require the same decision for the same completed replay across producers. Publish no cost or productivity claim without a measured baseline.

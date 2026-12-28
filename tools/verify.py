@@ -10,7 +10,7 @@ import sys
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools import evidence, native, r0, verification  # noqa: E402
+from tools import evidence, native, r0, storage, verification  # noqa: E402
 
 
 class Once(argparse.Action):
@@ -27,7 +27,11 @@ def parse(argv):
         command = commands.add_parser(name, help=getattr(verification, name).__doc__, allow_abbrev=False)
         command.add_argument("--json", action="store_true", help="emit one JSON report on standard output")
         if name in ("replay", "qualify"):
-            command.add_argument("--packet", type=Path, action=Once, help="local reviewed M0 proof packet")
+            source = command.add_mutually_exclusive_group()
+            source.add_argument("--packet", type=Path, action=Once, help="local reviewed M0 proof packet")
+            source.add_argument("--from-store", type=Path, action=Once, help="recheck a stored replay and packet")
+            if name == "replay":
+                command.add_argument("--store", type=Path, action=Once, help="save evidence in a private directory")
             command.add_argument("--expect-plan", type=Path, action=Once, dest="expected_plan",
                                  help="require an exact match with this consumer's saved plan")
         elif name == "explain":
@@ -131,6 +135,8 @@ def main(argv):
     if len(data) > evidence.MAX_RECORD:
         return 1
     try:
+        if code == 0 and options.get("store") is not None:
+            print("Stored", storage.manifest_name(evidence.canonical(report)), file=sys.stderr, flush=True)
         if sys.stdout.buffer.write(data) != len(data):
             return 1
         sys.stdout.buffer.flush()

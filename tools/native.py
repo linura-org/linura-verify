@@ -9,7 +9,6 @@ import re
 import selectors
 import shutil
 import signal
-import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -17,7 +16,7 @@ from time import monotonic
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import replay, repository  # noqa: E402
+from tools import replay, repository, storage  # noqa: E402
 
 HOST = "x86_64-unknown-linux-gnu"
 CORPUS_BYTES = 2 * 256 * 256
@@ -25,7 +24,7 @@ PACKAGE = "arithmetic-fixtures"
 MAX_ARCHIVE = 1024 * 1024 * 1024
 MAX_PACKET = 1024 * 1024
 MODEL_MODULES = ("M0", "M0Claims", "Arithmetic", "ArithmeticModels", "ProofData")
-DRIVER_INPUTS = ("tools/native.py", "tools/repository.py", "tools/isolate.py", "tools/replay.py",
+DRIVER_INPUTS = ("tools/native.py", "tools/repository.py", "tools/isolate.py", "tools/replay.py", "tools/storage.py",
                  "lean-toolchain", "tools/lean-linux.sha256")
 CONSUMER = (*MODEL_MODULES, "ProofReplay", "CheckPacket")
 SOURCE_MODULES = ("ModelFixtures", "R0", "SourceUnits", "SourceClaims", "SourceReplay")
@@ -238,7 +237,7 @@ def model_policy(root, modules):
     return replay.identity(inputs)
 
 
-def source_identity(root, modules, fixtures, units, policy, build):
+def source_inputs(root, modules, fixtures, units, policy, build):
     inputs = {name: (modules / f"{name}.lean").read_bytes() for name in SOURCE_MODULES}
     inputs.update({name: (root / name).read_bytes() for name in (*SOURCE_CHECKER, "contracts/claims.json")})
     for name in SOURCE_CONTRACTS:
@@ -250,14 +249,27 @@ def source_identity(root, modules, fixtures, units, policy, build):
         repository.require(sha256(data).hexdigest() == build["mappings"][entry]["source"],
                            "R0 source differs from rustc input")
         inputs[f"{entry}.rs"] = data
-    return replay.identity(inputs)
+    return inputs
+
+
+def source_identity(root, modules, fixtures, units, policy, build):
+    return replay.identity(source_inputs(root, modules, fixtures, units, policy, build))
+
+
+def source_checker(root, policy):
+    return replay.identity({name: (root / name).read_bytes() for name in
+                            (*SOURCE_CHECKER, *(f"lean/{m}.lean" for m in SOURCE_MODULES))}
+                           | {"M0": policy.encode("ascii")})
 
 
 def source_report(work, packet, policy, build):
     """Bind complete, ordered kernel findings to the exact source and compiler inputs."""
+    return bind_source_rows(work, packet, policy, build, replay.read_inventory(work))
+
+
+def bind_source_rows(work, packet, policy, build, rows):
     from tools import source_decision
 
-    rows = replay.read_inventory(work)
     repository.require(type(rows) is list and len(rows) == len(ENTRIES), "incomplete R0 inventory")
     clauses = source_decision.cases(work / "source-cases.json", ENTRIES)
     for entry, row in zip(ENTRIES, rows):
@@ -334,27 +346,13 @@ def run_tool(args, *, env, cwd, limit=None, timeout=120, capture_errors=False):
     return bytes(output)
 
 
-def read_regular(path, limit, label):
-    """Read at most one byte over the limit. Reject redirects and special files."""
-    if not path.is_file() or path.resolve() != path:
-        raise ValueError(f"Expected a regular {label}")
-
-    def open_regular(name, flags):
-        return os.open(name, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
-
-    with open(path, "rb", opener=open_regular) as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise ValueError(f"Expected a regular {label}")
-        return stream.read(limit + 1)
-
-
 def read_packet(path, *, completed=False):
     """Limit the bytes actually read, including when a cached file changes."""
     if not path.exists() and not path.is_symlink():
         if completed:
             raise ValueError("Consumer did not produce a complete replay output")
         raise MissingPrerequisite("Expected a regular M0 packet. Run make proofs first.")
-    data = read_regular(path, MAX_PACKET, "M0 packet")
+    data = storage.read_regular(path, MAX_PACKET, "M0 packet")
     if completed and not data:
         raise ValueError("Consumer did not produce a complete replay output")
     if not data or len(data) > MAX_PACKET:
@@ -370,14 +368,11 @@ def publish_packet(path, data):
     if (path.parent.resolve() != path.parent or path.is_symlink()
             or (path.exists() and not path.is_file())):
         raise ValueError("Refusing a redirected M0 packet path")
-    with TemporaryDirectory(dir=path.parent) as work:
-        tmp = Path(work) / "packet"
-        tmp.write_bytes(data)
-        tmp.replace(path)
+    storage.publish(path, data, replace=True)
     print(f"Wrote {len(data)} proof bytes to {path}", flush=True)
 
 
-def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None):
+def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None, experiment=False):
     """Only the approved modules and the term packet enter the consumer."""
     env = {"PATH": "/usr/bin:/bin", "LEAN_PATH": str(work), "TMPDIR": str(work),
            "HOME": str(work), "LANG": "C.UTF-8"}
@@ -393,6 +388,28 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
     def build(module):
         run_tool([*flags, "-o", f"{module}.olean", stage(module)], env=env, cwd=work)
 
+    def isolated(module):
+        run_tool([sys.executable, "-I", "-B", ROOT / "tools/isolate.py", compiler, module],
+                 env=env, cwd=work, limit=65536, capture_errors=True)
+
+    def checked(module, entries=()):
+        for name in ("checked.json", "inventory.json"):
+            (work / name).write_bytes(b"")
+        if module == "SourceReplay":
+            (work / "selection.json").write_text(json.dumps([f"{e}.rs" for e in entries]), encoding="ascii")
+        try:
+            isolated(module + ".lean")
+        except subprocess.CalledProcessError as exc:
+            if module != "SourceReplay":
+                raise
+            # Surface compiler diagnostics for the reviewed entry point only.
+            failures = (exc.output or b"").decode("utf-8", "replace").splitlines()
+            reason = next((line for line in failures if line.startswith("SourceReplay.lean:")
+                           and "error:" in line), "worker did not complete")
+            raise ValueError(f"R0 replay failed: {reason[:240]!r}") from exc
+        if read_packet(work / "checked.json", completed=True) != packet:
+            raise ValueError("Replay output differs from submitted packet")
+
     for module in MODEL_MODULES:
         build(module)
     if packet is not None:
@@ -405,15 +422,11 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
             except FileExistsError as exc:
                 raise ValueError("Stale replay output") from exc
 
-        def isolated(module=entry):
-            run_tool([sys.executable, "-I", "-B", ROOT / "tools/isolate.py", compiler, module],
-                     env=env, cwd=work, limit=65536, capture_errors=True)
-
         if tests:
             # A malformed submission must reach the checker and leave both outputs empty.
             (work / "proofs.json").write_bytes(packet + b" ")
             try:
-                isolated()
+                isolated(entry)
             except subprocess.CalledProcessError as exc:
                 if b"unexpected encoding" not in (exc.output or b""):
                     raise ValueError("isolated negative control failed before decoding") from exc
@@ -422,9 +435,7 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
             else:
                 raise ValueError("noncanonical packet passed isolated replay")
             (work / "proofs.json").write_bytes(packet)
-        isolated()
-        if read_packet(work / "checked.json", completed=True) != packet:
-            raise ValueError("Replay output differs from submitted packet")
+        checked("CheckPacket")
         policy = model_policy(ROOT, work)
         replay.audit(work, packet, policy, ROOT / "target/quarantine", tests=tests)
         if tests:
@@ -437,29 +448,40 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
                 shutil.copyfile(source.parent / "contracts" / name, work / name)
             for module in SOURCE_MODULES[:-1]:
                 build(module)
-            for name in ("checked.json", "inventory.json"):
-                (work / name).write_bytes(b"")
-            try:
-                isolated(stage("SourceReplay"))
-            except subprocess.CalledProcessError as exc:
-                # Surface compiler diagnostics for the reviewed entry point only.
-                failures = (exc.output or b"").decode("utf-8", "replace").splitlines()
-                reason = next((line for line in failures if line.startswith("SourceReplay.lean:")
-                               and "error:" in line), "worker did not complete")
-                raise ValueError(f"R0 replay failed: {reason[:240]!r}") from exc
-            if read_packet(work / "checked.json", completed=True) != packet:
-                raise ValueError("wrong packet in source replay")
+            stage("SourceReplay")
+            if experiment:
+                from tools import q14
+
+                q14.exercise(source.parent, work, packet, policy, bridges, checked)
+                return
+            checked("SourceReplay", ENTRIES)
             return source_report(work, packet, policy, bridges)
         return
 
-    build("ArithmeticProofs")
     if tests:
-        build("M0Tests")
         build("ModelFixtures")
         run_tool([*flags, "--run", "FixtureTests.lean"], env=env, cwd=source)
         check_corpus("Lean", run_tool([*flags, "--run", "Corpus.lean"], env=env,
                                       cwd=source, limit=CORPUS_BYTES))
-    build("ProofExport")
+    # No unrestricted process imports producer declarations, even during tests.
+    compiled = work / "compiled"
+    compiled.mkdir()
+    try:
+        isolated(stage("ArithmeticProofs"))
+    except subprocess.CalledProcessError as exc:
+        diagnostic = (exc.output or b"").decode("utf-8", "replace").splitlines()
+        reason = next((s for s in diagnostic if "error" in s.lower()), "producer did not complete")
+        raise ValueError(f"isolated proof compilation failed: {reason[:240]!r}") from exc
+    module = compiled / "ArithmeticProofs.olean"
+    repository.require(list(compiled.iterdir()) == [module] and module.is_file() and not module.is_symlink()
+                       and 0 < module.stat().st_size <= MAX_PACKET, "unexpected producer output")
+    module.rename(work / module.name)
+    compiled.rmdir()
+    if tests:
+        isolated(stage("M0Tests"))
+    (work / "proofs.json").touch(exist_ok=False)
+    isolated(stage("ProofExport"))
+    print("Isolated proof producer completed.", file=sys.stderr, flush=True)
     return read_packet(work / "proofs.json")
 
 
@@ -469,6 +491,12 @@ def proof_commands(compiler, source, out, command, *, build=None, packet_path=No
     if command in ("verify", "verify-source"):
         data = read_packet(PACKET if packet_path is None else packet_path)
     else:
+        if command == "proofs" and "LINURA_VERIFY_JOB" in os.environ:
+            target = PACKET.parent
+            repository.require(not target.is_symlink() and target.resolve() == target, "redirected target")
+            target.mkdir(exist_ok=True)
+            storage.sync_directory(target.parent)
+            storage.reserve(target / "proof-jobs", os.environ["LINURA_VERIFY_JOB"])
         with TemporaryDirectory(dir=out) as work:
             data = lean_phase(compiler, source, Path(work), tests=command == "check")
     # The producer directory and every one of its compiled modules are gone.
@@ -514,14 +542,24 @@ def check_interface(root, env, packet, plans):
                         env=env, cwd=root, timeout=600, limit=evidence.MAX_RECORD)
 
     supplied = root / "reviewed.json"
+    original = read_packet(packet)
     packet.rename(supplied)
     try:
         planned = call("plan")
         (root / "plan.json").write_bytes(planned)
-        checked = call("replay", "--packet", supplied.name, "--expect-plan", "plan.json")
+        checked = call("replay", "--packet", supplied.name, "--expect-plan", "plan.json", "--store", "evidence")
+        saved = root / "evidence" / storage.manifest_name(checked)
+        repository.require(saved.read_bytes() == checked, "stored manifest differs from replay")
+        supplied.unlink()
+        restored = call("replay", "--from-store", str(saved.relative_to(root)))
+        repository.require(restored == checked, "stored and direct cold replay differ")
+        print("Stored and direct cold replay agree without the producer or original packet.", flush=True)
         repository.require(not packet.exists(), "replay installed or generated a packet")
     finally:
-        supplied.rename(packet)
+        if supplied.exists():
+            supplied.rename(packet)
+        else:
+            publish_packet(packet, original)
     (root / "replay.json").write_bytes(checked)
     for operation in ("plan", "replay"):
         snapshot = verification.inspect_snapshot(root / f"{operation}.json")
@@ -533,7 +571,7 @@ def check_interface(root, env, packet, plans):
     print("Offline CLI matched the library and replayed an explicit packet against the saved plan.", flush=True)
     copy_inputs(root, ("ARCHITECTURE.md", "ROADMAP.md", "docs/qualification.md"))
     try:
-        call("qualify", "--expect-plan", "plan.json")
+        call("qualify", "--expect-plan", "plan.json", "--from-store", str(saved.relative_to(root)))
     except subprocess.CalledProcessError as exc:
         repository.require(exc.returncode == verification.STATUS["INCONCLUSIVE"]
                            and exc.output == evidence.canonical(verification.qualification_gaps(snapshot)),
@@ -541,6 +579,32 @@ def check_interface(root, env, packet, plans):
         print("Qualification withheld after fresh replay.", flush=True)
     else:
         raise ValueError("experimental replay incorrectly qualified")
+
+    # Change a shared input without changing the arithmetic. The old manifest
+    # must fail before replay, but the proof bytes remain useful in a fresh run.
+    cases = root / "contracts/source-cases.json"
+    prior = cases.read_bytes()
+    try:
+        cases.write_bytes(prior + b"\n")
+        try:
+            call("replay", "--from-store", str(saved.relative_to(root)))
+        except subprocess.CalledProcessError as exc:
+            error = dict(format=verification.FORMAT, operation="error", reason="PLAN_MISMATCH")
+            repository.require(exc.returncode == 2 and exc.output == evidence.canonical(error),
+                               "stored replay failed outside the plan check")
+        else:
+            raise ValueError("stale replay passed")
+        revised = root / "revised.json"
+        revised.write_bytes(call("replay", "--store", "evidence"))
+        changes = verification.diff(saved, revised)["entries"]
+        for entry in ENTRIES:
+            repository.require(set(changes[entry]["invalidated"]) == set(plans[entry]["statements"]),
+                               "partial invalidation of shared input")
+        repository.require(len(list(saved.parent.glob("proof-*.json"))) == 1 and saved.read_bytes() == checked,
+                           "identical proof duplicated or history changed")
+        print("Shared input changed. Both graphs rechecked with one stored proof.", flush=True)
+    finally:
+        cases.write_bytes(prior)
 
 
 def cold_replay(data):
@@ -641,9 +705,7 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
             repository.require(f"host: {HOST}" in version.splitlines(), "wrong rustc host")
             build = check_units(root, run, version)
             policy = model_policy(root, root / "lean")
-            checker = replay.identity({name: (root / name).read_bytes() for name in
-                                       (*SOURCE_CHECKER, *(f"lean/{m}.lean" for m in SOURCE_MODULES))}
-                                      | {"M0": policy.encode("ascii")})
+            checker = source_checker(root, policy)
             subject = source_identity(root, root / "lean", root / "contracts", root / "crates" / PACKAGE / "src",
                                       policy, build)
             plans = source_decision.plan(root, build, subject, checker, HOST, ENTRIES)
@@ -682,6 +744,12 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
             check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
 
         data = proof_commands(compiler, root / "lean", out, command)
+        # Q14 uses disposable contracts and never returns a replay report.
+        trial = out / "trial"
+        copy_inputs(trial, [*DRIVER_INPUTS, *SOURCE_INPUTS, *(f"lean/{m}.lean" for m in CONSUMER)])
+        build = check_units(trial, run, run("rustc", "-vV", limit=4096).decode("utf-8").strip())
+        with TemporaryDirectory(dir=out) as workdir:
+            lean_phase(compiler, trial / "lean", Path(workdir), packet=data, bridges=build, experiment=True)
     # Release the entire build, including the extracted compiler, before a cold replay.
     cold_replay(data)
 

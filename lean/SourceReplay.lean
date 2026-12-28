@@ -67,10 +67,14 @@ run_cmd do
   let data ← IO.FS.readFile "proofs.json"
   let packet ← IO.ofExcept (ProofReplay.parsePacket data)
   let requirements ← IO.ofExcept (Json.parse (← IO.FS.readFile "source-cases.json"))
+  -- Only Q14 requests a subset. The public consumer requires both roots.
+  let selection ← IO.ofExcept (Json.parse (← IO.FS.readFile "selection.json") >>=
+    (fromJson? (α := Array String)))
   let mut report : Array Json := #[]
   for (name, path, unit, root, alternate) in [
       (`Replay.creditBridge, "credit.rs", ``Sources.credit, `Replay.credit, `Replay.remaining),
       (`Replay.remainingBridge, "remaining.rs", ``Sources.remaining, `Replay.remaining, `Replay.credit)] do
+    unless selection.contains path do continue
     let raw ← IO.FS.readBinFile path
     let some source := String.fromUTF8? raw | throwError "invalid source encoding"
     unless source.toUTF8 == raw do throwError "source changed on decoding"
@@ -93,6 +97,7 @@ run_cmd do
         (source, model, spec, witnesses, otherProof)] do
       let .error "kernel rejected proof" ← replay `Replay.wrong candidate unit target formula cases evidence
         | throwError "source substitution did not fail in the kernel"
+  if report.isEmpty || report.size != selection.size then throwError "invalid source selection"
   IO.FS.writeFile "inventory.json" (toJson report).compress
   IO.FS.writeFile "checked.json" data
 

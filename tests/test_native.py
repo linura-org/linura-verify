@@ -211,6 +211,48 @@ class BuildTests(unittest.TestCase):
 
 
 class ReplayTests(unittest.TestCase):
+    def test_every_producer_import_stays_inside_the_worker(self):
+        with TemporaryDirectory() as tmp:
+            work = Path(tmp).resolve()
+            modules = []
+
+            def run(args, **kwargs):
+                if args[-1] not in ("ArithmeticProofs.lean", "M0Tests.lean", "ProofExport.lean"):
+                    return
+                self.assertEqual(args[:-1], [sys.executable, "-I", "-B", ROOT / "tools/isolate.py", "lean"])
+                self.assertTrue(kwargs["capture_errors"])
+                self.assertEqual(kwargs["limit"], 65536)
+                modules.append(args[-1])
+                if args[-1] == "ArithmeticProofs.lean":
+                    (work / "compiled/ArithmeticProofs.olean").write_bytes(b"producer module")
+                else:
+                    self.assertEqual((work / "ArithmeticProofs.olean").read_bytes(), b"producer module")
+                if args[-1] == "ProofExport.lean":
+                    (work / "proofs.json").write_bytes(b'"packet"')
+
+            with patch.object(native, "run_tool", side_effect=run), patch.object(native, "check_corpus"):
+                self.assertEqual(native.lean_phase("lean", ROOT / "lean", work, tests=True), b'"packet"')
+            self.assertEqual(modules, ["ArithmeticProofs.lean", "M0Tests.lean", "ProofExport.lean"])
+
+    def test_producer_cannot_publish_unexpected_files_or_retry_unrestricted(self):
+        for extra in (True, False):
+            with self.subTest(extra=extra), TemporaryDirectory() as tmp:
+                work = Path(tmp).resolve()
+                attempts = []
+
+                def run(args, **kwargs):
+                    if args[-1] == "ArithmeticProofs.lean":
+                        attempts.append(args)
+                        if not extra:
+                            raise subprocess.CalledProcessError(1, args)
+                        (work / "compiled/ArithmeticProofs.olean").write_bytes(b"module")
+                        (work / "compiled/other").touch()
+
+                with patch.object(native, "run_tool", side_effect=run), self.assertRaises(ValueError):
+                    native.lean_phase("lean", ROOT / "lean", work)
+                self.assertEqual(len(attempts), 1)
+                self.assertFalse((work / "proofs.json").exists())
+
     def test_packet_bounds_and_publication(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp).resolve() / "target" / "packet"

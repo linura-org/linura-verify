@@ -91,6 +91,7 @@ def doctor(*, replay_only=False):
                  "tests/test_evidence.py", "tools/evidence.py", "tools/source_decision.py", "tests/test_source_decision.py",
                  "contracts/source-cases.json", "contracts/evidence-v1.schema.json",
                  "tools/verification.py", "tools/verify.py", "tests/test_interface.py",
+                 "tools/storage.py", "tests/test_storage.py", "tools/q14.py", "tools/incremental.py", "tests/test_q14.py",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
                  "rust-toolchain.toml", "lean-toolchain", "tools/lean-linux.sha256",
                  "lean/Arithmetic.lean", "lean/Corpus.lean", "lean/M0.lean",
