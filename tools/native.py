@@ -43,6 +43,17 @@ class MissingPrerequisite(ValueError):
     """Offline tools or materials are unavailable."""
 
 
+class PlanMismatch(ValueError):
+    """The current requests differ from the consumer's expectation."""
+
+
+def check_expected_plan(plans, expected):
+    if expected is not None:
+        from tools.evidence import canonical
+        if canonical(plans) != expected:
+            raise PlanMismatch("the reviewed plan has changed")
+
+
 def lean_pin():
     lean = re.fullmatch(r"leanprover/lean4:v(\d+\.\d+\.\d+)\n",
                         (ROOT / "lean-toolchain").read_text(encoding="ascii"))
@@ -142,7 +153,7 @@ def read_unit(path):
     with path.open("rb") as stream:
         data = stream.read(MAX_SOURCE + 1)
     if len(data) > MAX_SOURCE:
-        raise SourceError("source size limit", MAX_SOURCE, kind="INCONCLUSIVE")
+        raise SourceError("source size limit", MAX_SOURCE, kind="INCONCLUSIVE", entry=path.stem)
     return data
 
 
@@ -198,7 +209,7 @@ def stage_sources(out):
 
 
 def check_units(root, run, rust):
-    from tools.r0 import check_source, checked_models, compiler_flags
+    from tools.r0 import SourceError, check_source, checked_models, compiler_flags
 
     contract = repository.read_json(root / "contracts/arithmetic-v1.json", integer_only=True)
     models = checked_models(contract, ENTRIES)
@@ -207,7 +218,11 @@ def check_units(root, run, rust):
     for entry in ENTRIES:
         unit = root / "crates" / PACKAGE / "src" / f"{entry}.rs"
         data = read_unit(unit)
-        mappings[entry] = check_source(data, entry, models[entry])
+        try:
+            mappings[entry] = check_source(data, entry, models[entry])
+        except SourceError as exc:
+            exc.entry = entry
+            raise
         metadata = root / f"{entry}.rmeta"
         repository.require(not metadata.exists() and not metadata.is_symlink(), "stale R0 metadata")
         run("rustc", *flags, unit, "-o", metadata)
@@ -321,7 +336,7 @@ def run_tool(args, *, env, cwd, limit=None, timeout=120, capture_errors=False):
 
 def read_regular(path, limit, label):
     """Read at most one byte over the limit. Reject redirects and special files."""
-    if path.resolve() != path or not path.is_file():
+    if not path.is_file() or path.resolve() != path:
         raise ValueError(f"Expected a regular {label}")
 
     def open_regular(name, flags):
@@ -502,23 +517,23 @@ def check_interface(root, env, packet, plans):
     packet.rename(supplied)
     try:
         planned = call("plan")
-        checked = call("replay", "--packet", supplied.name)
+        (root / "plan.json").write_bytes(planned)
+        checked = call("replay", "--packet", supplied.name, "--expect-plan", "plan.json")
         repository.require(not packet.exists(), "replay installed or generated a packet")
     finally:
         supplied.rename(packet)
-    for operation, output in (("plan", planned), ("replay", checked)):
-        path = root / f"{operation}.json"
-        path.write_bytes(output)
-        snapshot = verification.inspect_snapshot(path)
+    (root / "replay.json").write_bytes(checked)
+    for operation in ("plan", "replay"):
+        snapshot = verification.inspect_snapshot(root / f"{operation}.json")
         repository.require(snapshot["operation"] == operation and snapshot["plans"] == plans,
                            "CLI and build plans differ")
     for args in (("explain", "replay.json"), ("diff", "plan.json", "replay.json")):
         expected = getattr(verification, args[0])(*(root / name for name in args[1:]))
         repository.require(call(*args) == evidence.canonical(expected), "CLI and library reports differ")
-    print("Offline CLI matched the library and replayed an explicit packet without installation.", flush=True)
+    print("Offline CLI matched the library and replayed an explicit packet against the saved plan.", flush=True)
     copy_inputs(root, ("ARCHITECTURE.md", "ROADMAP.md", "docs/qualification.md"))
     try:
-        call("qualify")
+        call("qualify", "--expect-plan", "plan.json")
     except subprocess.CalledProcessError as exc:
         repository.require(exc.returncode == verification.STATUS["INCONCLUSIVE"]
                            and exc.output == evidence.canonical(verification.qualification_gaps(snapshot)),
@@ -590,8 +605,9 @@ def check_version(tool, expected, env, cwd):
         raise ValueError(f"Unexpected compiler version, expected {expected}")
 
 
-def check(command="check", *, packet_path=None, diagnostics=True):
+def check(command="check", *, packet_path=None, expected_plans=None, diagnostics=True):
     repository.require(packet_path is None or command == "verify-source", "unexpected packet path")
+    repository.require(expected_plans is None or command == "verify-source", "unexpected plan constraint")
     with TemporaryDirectory(prefix="linura-verify-") as work:
         out = Path(work).resolve()
         if command != "plan-source":
@@ -632,6 +648,7 @@ def check(command="check", *, packet_path=None, diagnostics=True):
                                       policy, build)
             plans = source_decision.plan(root, build, subject, checker, HOST, ENTRIES)
             check_snapshot(root, snapshot)
+            check_expected_plan(plans, expected_plans)
             if diagnostics:
                 print("R0 plan " + json.dumps(plans, sort_keys=True), flush=True)
                 for entry, item in plans.items():

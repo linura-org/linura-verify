@@ -28,16 +28,22 @@ def plan():
     return validate_snapshot(dict(format=FORMAT, operation="plan", plans=plans))
 
 
-def replay(packet=None):
+def replay(packet=None, *, expected_plan=None):
     """Import a local development packet for this run only. Never install a copy."""
     _platform()
+    expected = None
+    if expected_plan is not None:
+        snapshot = inspect_snapshot(expected_plan)
+        require(snapshot["operation"] == "plan", "expected a planning snapshot")
+        expected = canonical(snapshot["plans"])
     path = native.PACKET if packet is None else Path(packet).absolute()
     data = native.read_packet(path)
     envelope = json.loads(data, object_pairs_hook=repository.unique_object)
     require(type(envelope) is dict and set(envelope) == {"format", "terms"}
             and envelope["format"] == "m0-proof-terms/1" and type(envelope["terms"]) is list,
             "expected a local M0 packet")
-    plans, evaluations = native.check("verify-source", packet_path=path, diagnostics=False)
+    plans, evaluations = native.check("verify-source", packet_path=path, expected_plans=expected, diagnostics=False)
+    native.check_expected_plan(plans, expected)
     report = validate_snapshot(dict(format=FORMAT, operation="replay", plans=plans, evaluations=evaluations))
     digest = sha256(data).hexdigest()
     proof = evidence.reference("proof", data)
@@ -60,6 +66,7 @@ def _check_plan(entry, item):
     require(set(statements) == {label for _, label in keys}, "missing or extra statements")
     formula = {name: statements["F"][name] for name in ("profile", "spec", "witnesses", "cases")}
     source_decision.check_cases(formula["cases"])
+    source_decision.check_witnesses(formula["witnesses"])
     require(graph["coverage"] == ref("coverage", r0.LAYERS), "wrong layer coverage")
     require(formula["spec"] == f"Fixtures.{entry}" and formula["profile"] == "arithmetic/v1"
             and ref("contract", formula) == request["contract"], "wrong contract")
@@ -83,8 +90,9 @@ def _check_result(entry, item, request, graph, formula):
     registry = dict(evidence.REGISTRY, assumptions=audit["assumptions"])
     repository.check_profiles(registry)
     require(request["policy"] == ref("policy", registry), "wrong assumption inventory")
-    require(isinstance(audit["packet"], str) and re.fullmatch(r"[0-9a-f]{64}", audit["packet"]),
-            "wrong packet identity")
+    for field in ("packet", "subject", "checker"):
+        require(isinstance(audit[field], str) and re.fullmatch(r"[0-9a-f]{64}", audit[field]),
+                f"wrong {field} identity")
     require(request["semantics"] == ref("semantics", dict(subject=audit["subject"]))
             and request["trust"] == ref("trust", dict(checker=audit["checker"], axioms=["propext"])),
             "unbound audit")
@@ -99,6 +107,13 @@ def _check_result(entry, item, request, graph, formula):
 
 def validate_snapshot(report):
     """Check the shape and internal links of a diagnostic snapshot. This cannot establish proof validity."""
+    try:
+        return _validate_snapshot(report)
+    except (KeyError, TypeError, IndexError, AttributeError) as exc:
+        raise ValueError("malformed snapshot") from exc
+
+
+def _validate_snapshot(report):
     kind = report["operation"]
     require(report["format"] == FORMAT and kind in ("plan", "replay"), "unknown snapshot format")
     fields = {"format", "operation", "plans"}
@@ -119,17 +134,14 @@ def validate_snapshot(report):
 
 
 def inspect_snapshot(path):
-    """Read a diagnostic plan or replay for explanation and comparison only."""
+    """Read a diagnostic snapshot for inspection or comparison, never as proof."""
     data = native.read_regular(Path(path).absolute(), evidence.MAX_RECORD, "report")
     require(0 < len(data) <= evidence.MAX_RECORD and data.endswith(b"\n"), "missing or oversized report")
     repository.scan_json(data[:-1], max_depth=16, max_string=1024, ascii_only=True)
     value = json.loads(data, object_pairs_hook=repository.unique_object, parse_int=evidence.integer,
                        parse_float=evidence.reject_number, parse_constant=evidence.reject_number)
     require(canonical(value) == data, "noncanonical report")
-    try:
-        return validate_snapshot(value)
-    except (KeyError, TypeError, IndexError, AttributeError) as exc:
-        raise ValueError("malformed snapshot") from exc
+    return validate_snapshot(value)
 
 
 def explain(path):
@@ -175,9 +187,9 @@ def diff(before, after):
     return dict(format=FORMAT, operation="diff", entries=entries)
 
 
-def qualify(packet=None):
+def qualify(packet=None, *, expected_plan=None):
     """Report the local qualification gap. No qualified matrix exists for R0."""
-    return qualification_gaps(replay(packet))
+    return qualification_gaps(replay(packet, expected_plan=expected_plan))
 
 
 def qualification_gaps(snapshot):

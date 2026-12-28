@@ -41,6 +41,12 @@ def check_cases(rows):
         previous = pair
 
 
+def check_witnesses(witnesses):
+    require(type(witnesses) is dict and set(witnesses) == {"then", "else"}, "missing branch witness")
+    for triple in witnesses.values():
+        check_cases([triple])
+
+
 def ref(kind, obj):
     return reference(kind, canonical(obj))
 
@@ -71,6 +77,7 @@ def plan(root, build, subject, checker, target, entries):
     for entry in entries:
         mapping = build["mappings"][entry]
         model = contract["models"][entry]
+        check_witnesses(model["witnesses"])
         source = (root / f"crates/arithmetic-fixtures/src/{entry}.rs").read_bytes()
         require(mapping["entry"] == entry and sha256(source).hexdigest() == mapping["source"],
                 "incorrect source mapping")

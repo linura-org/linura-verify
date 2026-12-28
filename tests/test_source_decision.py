@@ -14,6 +14,9 @@ from tools import evidence, native, source_decision as decision  # noqa: E402
 
 
 class SourceFixture:
+    subject = sha256(b"subject").hexdigest()
+    checker = sha256(b"checker").hexdigest()
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -23,22 +26,23 @@ class SourceFixture:
         self.values = json.loads(self.path.read_bytes())
         self.build = native.check_units(self.root, lambda *args: args[-1].write_bytes(b"metadata"), "test")
         self.plans = self.plan()
-        self.report = dict(scope="R0", packet=sha256(b"packet").hexdigest(), build=self.build, subject="subject",
+        self.report = dict(scope="R0", packet=sha256(b"packet").hexdigest(), build=self.build, subject=self.subject,
                            roots=[dict(root=f"Replay.{key}Bridge", cases=deepcopy(self.values[key]),
                                        model=f"Fixtures.{key}Model", spec=f"Fixtures.{key}",
                                        witnesses=f"Fixtures.{key}Cases", axioms=["propext"])
                                   for key in native.ENTRIES])
 
     def plan(self):
-        return decision.plan(self.root, self.build, "subject", "checker", native.HOST, native.ENTRIES)
+        return decision.plan(self.root, self.build, self.subject, self.checker, native.HOST, native.ENTRIES)
 
-    def complete(self, plans, packet, report, checker):
-        return decision.complete(self.root, plans, packet, report, checker, native.HOST, native.ENTRIES)
+    def complete(self, plans, packet, report, checker=None):
+        return decision.complete(self.root, plans, packet, report, self.checker if checker is None else checker,
+                                 native.HOST, native.ENTRIES)
 
 
 class SourceDecisionTests(SourceFixture, unittest.TestCase):
     def test_complete_graph(self):
-        results = self.complete(self.plans, b"packet", self.report, "checker")
+        results = self.complete(self.plans, b"packet", self.report)
         for entry in native.ENTRIES:
             plan = self.plans[entry]
             row = results[entry]
@@ -50,7 +54,7 @@ class SourceDecisionTests(SourceFixture, unittest.TestCase):
             self.assertEqual(row["decision"]["audit"], decision.ref("audit", row["audit"]))
 
     def test_check_requires_complete_consistent_cli_output(self):
-        results = self.complete(self.plans, b"packet", self.report, "checker")
+        results = self.complete(self.plans, b"packet", self.report)
         plan = b"R0 plan " + evidence.canonical(self.plans)
         output = plan + b"R0 evaluations " + evidence.canonical(results)
         self.assertEqual(native.check_source_output(plan, planning=True), self.plans)
@@ -74,13 +78,13 @@ class SourceDecisionTests(SourceFixture, unittest.TestCase):
         for field in ("request", "graph", "statements"):
             self.assertNotEqual(new["remaining"][field], self.plans["remaining"][field])
         with self.assertRaises(ValueError):
-            self.complete(new, b"packet", self.report, "checker")
+            self.complete(new, b"packet", self.report)
 
     def test_untrusted_scope_or_partial_evidence(self):
         for change in (dict(scope="M0"), dict(roots=[]), dict(roots=self.report["roots"][::-1]),
                        dict(packet="other"), dict(subject="other")):
             with self.subTest(change=change), self.assertRaises(ValueError):
-                self.complete(self.plans, b"packet", dict(self.report, **change), "checker")
+                self.complete(self.plans, b"packet", dict(self.report, **change))
         with self.assertRaises(ValueError):
             self.complete(self.plans, b"packet", self.report, "another checker")
 
@@ -89,7 +93,7 @@ class SourceDecisionTests(SourceFixture, unittest.TestCase):
                        dict(flags=["--target", native.HOST, "-C", "overflow-checks=no"])):
             report = dict(self.report, build=dict(self.build, **change))
             with self.subTest(change=change), self.assertRaises(ValueError):
-                self.complete(self.plans, b"packet", report, "checker")
+                self.complete(self.plans, b"packet", report)
 
     def test_mixed_targets_even_with_updated_links(self):
         altered = deepcopy(self.plans)
@@ -100,7 +104,7 @@ class SourceDecisionTests(SourceFixture, unittest.TestCase):
                 node["target"] = "other"
             evidence.check_plan(p["request"], p["graph"])
         with self.assertRaisesRegex(ValueError, "stale"):
-            self.complete(altered, b"packet", self.report, "checker")
+            self.complete(altered, b"packet", self.report)
 
     def test_bounded_case_bytes_and_revision(self):
         for raw in (b" " * 4097, b"[[[[]]]]", b'{"revision":1,"revision":1}',
@@ -119,7 +123,7 @@ class SourceDecisionTests(SourceFixture, unittest.TestCase):
             report = deepcopy(self.report)
             report["roots"][1].update(patch)
             with self.subTest(patch=patch), self.assertRaises(ValueError):
-                self.complete(self.plans, b"packet", report, "checker")
+                self.complete(self.plans, b"packet", report)
 
     def test_invalid_cases(self):
         for rows in ([], [[1, 2]], [[0, 1, True]], [[1.0, 2, 3]], [[1, -1, 0]], [[1, 0, 256]],
@@ -139,4 +143,4 @@ class SourceDecisionTests(SourceFixture, unittest.TestCase):
             if mutation == "substitute":
                 nodes[0] = plans["credit"]["graph"]["nodes"][0]
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
-                self.complete(plans, b"packet", self.report, "checker")
+                self.complete(plans, b"packet", self.report)

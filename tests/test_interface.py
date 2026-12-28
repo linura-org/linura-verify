@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -10,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from test_source_decision import SourceFixture
-from tools import evidence, native, r0, verification as api, verify
+from tools import evidence, native, r0, source_decision, verification as api, verify
 
 CLI = [sys.executable, "-I", "-B", str(native.ROOT / "tools/verify.py")]
 
@@ -22,7 +23,7 @@ class InterfaceTests(SourceFixture, unittest.TestCase):
         data = b'{"format":"m0-proof-terms/1","terms":[]}'
         self.packet.write_bytes(data)
         self.report["packet"] = sha256(data).hexdigest()
-        self.results = self.complete(self.plans, data, self.report, "checker")
+        self.results = self.complete(self.plans, data, self.report)
         self.plan_path = self.root / "plan.json"
         self.replay_path = self.root / "replay.json"
         with patch.object(api, "_platform"), patch.object(native, "check") as driver:
@@ -31,7 +32,7 @@ class InterfaceTests(SourceFixture, unittest.TestCase):
             driver.assert_called_once_with("plan-source", diagnostics=False)
             driver.return_value = self.plans, self.results
             self.checked = api.replay(self.packet)
-            driver.assert_called_with("verify-source", packet_path=self.packet, diagnostics=False)
+            driver.assert_called_with("verify-source", packet_path=self.packet, expected_plans=None, diagnostics=False)
         self.plan_path.write_bytes(evidence.canonical(self.planned))
         self.replay_path.write_bytes(evidence.canonical(self.checked))
 
@@ -64,6 +65,60 @@ class InterfaceTests(SourceFixture, unittest.TestCase):
         self.assertIn("contract", row["changed"])
         self.assertEqual(row["added"], self.values["remaining"])
         self.assertEqual(row["invalidated"], list("BDEFST"))
+
+    def test_expected_plan_is_a_constraint_only(self):
+        with patch.object(api, "_platform"), patch.object(native, "check") as driver:
+            with self.assertRaisesRegex(ValueError, "planning snapshot"):
+                api.replay(self.packet, expected_plan=self.replay_path)
+            driver.assert_not_called()
+            driver.return_value = self.plans, self.results
+            self.assertEqual(api.replay(self.packet, expected_plan=self.plan_path), self.checked)
+            self.assertEqual(driver.call_args.kwargs["expected_plans"], evidence.canonical(self.plans))
+            self.values["remaining"] = [[1, 1, 0]]
+            self.path.write_bytes(evidence.canonical(self.values))
+            self.plan_path.write_bytes(evidence.canonical(dict(self.planned, plans=self.plan())))
+            for operation in ("replay", "qualify"):
+                error, code = verify.execute(operation, packet=self.packet, expected_plan=self.plan_path)
+                self.assertEqual((code, error["reason"]), (2, "PLAN_MISMATCH"))
+                self.assertNotIn("evaluations", error)
+
+    def test_stale_plan_stops_before_proof_worker(self):
+        def compiler(args, **kwargs):
+            if args[-1] == "-vV":
+                return f"host: {native.HOST}".encode()
+            args[-1].write_bytes(b"metadata")
+
+        with (patch.object(api, "_platform"), patch.object(native, "rust_tools", return_value=self.root),
+              patch.object(native, "check_version"), patch.object(native, "extract_lean"),
+              patch.object(native, "run_tool", side_effect=compiler), patch.object(native, "proof_commands") as worker):
+            current = api.plan()
+            self.assertNotEqual(current["plans"], self.plans)
+            with self.assertRaises(native.PlanMismatch):
+                api.replay(self.packet, expected_plan=self.plan_path)
+            worker.assert_not_called()
+
+    def test_malformed_branch_witnesses_even_with_consistent_links(self):
+        path = self.root / "contracts/arithmetic-v1.json"
+        contract = json.loads(path.read_bytes())
+        for witnesses in ({"then": [0, 0, 0]}, {"then": [0, 0, 0], "else": [1, 2, True]}):
+            contract["models"]["credit"]["witnesses"] = witnesses
+            path.write_bytes(evidence.canonical(contract))
+            with self.assertRaises(ValueError):
+                self.plan()
+            with patch.object(source_decision, "check_witnesses"):
+                forged = dict(self.planned, plans=self.plan())
+            self.plan_path.write_bytes(evidence.canonical(forged))
+            with self.assertRaises(ValueError):
+                api.inspect_snapshot(self.plan_path)
+
+    def test_relinked_invalid_audit_identities(self):
+        for field in ("subject", "checker"):
+            with self.subTest(field=field), patch.object(self, field, "bogus"):
+                plans = self.plan()
+                report = dict(self.report, subject=self.subject)
+                results = self.complete(plans, self.packet.read_bytes(), report)
+                with self.assertRaisesRegex(ValueError, f"wrong {field} identity"):
+                    api.validate_snapshot(dict(self.checked, plans=plans, evaluations=results))
 
     def test_unknown_status_partial_scope_and_wrong_statement(self):
         for mutation in ("status", "partial", "extra", "audit", "statement", "role", "revision"):
@@ -98,16 +153,60 @@ class InterfaceTests(SourceFixture, unittest.TestCase):
                 api.explain(self.replay_path)
 
     def test_live_unknown_or_partial_result_never_returns_success(self):
-        for changed in ("bad", "missing"):
+        for changed in ("bad", "missing", "labels_only", "missing_proof", "unknown_format"):
             report = deepcopy(self.checked)
             if changed == "bad":
                 report["evaluations"]["remaining"]["decision"]["disposition"] = "PASS"
-            else:
+            elif changed == "missing":
                 report["evaluations"].pop("remaining")
+            elif changed == "labels_only":
+                report = dict(operation="replay", evaluations={
+                    k: dict(decision=dict(disposition="ACCEPTED")) for k in native.ENTRIES})
+            elif changed == "missing_proof":
+                report["evaluations"]["remaining"]["bundle"]["submissions"][0]["candidates"].clear()
+            else:
+                report["format"] = "unknown"
             with patch.object(api, "replay", return_value=report):
                 error, status = verify.execute("replay")
                 self.assertEqual(status, 2)
                 self.assertNotIn("evaluations", error)
+        with patch.object(api, "plan", return_value=dict(operation="plan")):
+            self.assertEqual(verify.execute("plan")[1], 2)
+
+    def test_error_kind_cannot_claim_a_decision(self):
+        for kind in ("ACCEPTED", "REFUTED", "UNKNOWN"):
+            with self.subTest(kind=kind), patch.object(api, "replay", side_effect=r0.SourceError("x", 0, kind=kind)):
+                error, code = verify.execute("replay")
+                self.assertEqual(code, 1)
+                self.assertEqual(error["reason"], "CHECK_FAILED_OR_INTERRUPTED")
+                self.assertNotIn(kind, verify.human(error))
+
+    def test_unsupported_source_reports_file_and_rule(self):
+        unit = self.root / "crates" / native.PACKAGE / "src/credit.rs"
+        changed = unit.read_bytes().replace(b"used + amount", b"helper(used)")
+        unit.write_bytes(changed)
+        with patch.object(api, "plan", side_effect=lambda: native.check_units(self.root, None, "test")):
+            error, code = verify.execute("plan")
+        self.assertEqual(code, 4)
+        self.assertEqual(error["entry"], "credit")
+        self.assertEqual(error["offset"], changed.index(b"helper"))
+        self.assertIn("function calls", error["detail"])
+        self.assertIn("credit.rs", verify.human(error))
+
+    def test_ambiguous_paths_fail_before_reading_any_input(self):
+        for op in ("replay", "qualify"):
+            for flag in ("--packet", "--expect-plan"):
+                with self.subTest(op=op, flag=flag):
+                    self.assertEqual(self.run_cli(op, flag, "first", flag + "=last", "--json", code=2), b"")
+
+    @unittest.skipUnless(os.name == "posix", "requires symlinks")
+    def test_symlink_loop_is_an_input_error(self):
+        loop = self.root / "loop"
+        loop.symlink_to(loop)
+        for args in (("explain", loop), ("replay", "--packet", loop), ("qualify", "--expect-plan", loop)):
+            with self.subTest(args=args):
+                self.assertEqual(self.run_cli(*args, "--json", code=2), evidence.canonical(
+                    dict(format=api.FORMAT, operation="error", reason="INVALID_INPUT_OR_EVIDENCE")))
 
     def test_snapshot_framing(self):
         raw = self.replay_path.read_bytes()
@@ -162,7 +261,7 @@ class InterfaceTests(SourceFixture, unittest.TestCase):
     def test_replay_does_not_qualify_release(self):
         with patch.object(api, "replay", return_value=self.checked) as replay:
             report, code = verify.execute("qualify", packet=self.packet)
-            replay.assert_called_once_with(self.packet)
+            replay.assert_called_once_with(self.packet, expected_plan=None)
         self.assertEqual(code, 5)
         self.assertEqual(report["reason"], "NO_QUALIFIED_MATRIX")
         self.assertEqual(sum(map(len, report["pending_cases"].values())), 21)

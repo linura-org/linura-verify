@@ -13,6 +13,13 @@ if __name__ == "__main__":
 from tools import evidence, native, r0, verification  # noqa: E402
 
 
+class Once(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest) is not None:
+            raise argparse.ArgumentError(self, "supply a single path")
+        setattr(namespace, self.dest, values)
+
+
 def parse(argv):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="operation", required=True)
@@ -20,7 +27,9 @@ def parse(argv):
         command = commands.add_parser(name, help=getattr(verification, name).__doc__, allow_abbrev=False)
         command.add_argument("--json", action="store_true", help="emit one JSON report on standard output")
         if name in ("replay", "qualify"):
-            command.add_argument("--packet", type=Path, help="local reviewed M0 proof packet")
+            command.add_argument("--packet", type=Path, action=Once, help="local reviewed M0 proof packet")
+            command.add_argument("--expect-plan", type=Path, action=Once, dest="expected_plan",
+                                 help="require an exact match with this consumer's saved plan")
         elif name == "explain":
             command.add_argument("path", type=Path)
         elif name == "diff":
@@ -32,7 +41,8 @@ def parse(argv):
 def human(report):
     operation = report["operation"]
     if operation == "error":
-        where = f" at byte {report['offset']}" if "offset" in report else ""
+        entry = f" in {report['entry']}.rs" if "entry" in report else ""
+        where = f"{entry} at byte {report['offset']} ({report['detail']})" if "offset" in report else ""
         return f"{report['reason']}{where}. No decision was issued."
     lines = [f"R0 · {operation} · experimental · {native.HOST}"]
     if operation in ("plan", "replay"):
@@ -83,19 +93,23 @@ def execute(operation, **options):
         report = function(**options)
         if report["operation"] != operation:
             raise ValueError("wrong operation")
-        if operation == "replay":
-            decisions = report["evaluations"]
-            if (set(decisions) != set(native.ENTRIES)
-                    or any(row["decision"]["disposition"] != "ACCEPTED" for row in decisions.values())):
-                raise ValueError("incomplete or unknown replay status")
+        if operation in ("plan", "replay"):
+            verification.validate_snapshot(report)
         if operation == "qualify":
             if report["disposition"] != "INCONCLUSIVE":
                 raise ValueError("no qualified release")
             return report, verification.STATUS[report["disposition"]]
         return report, 0
     except r0.SourceError as exc:
-        return dict(format=verification.FORMAT, operation="error", reason=exc.kind,
-                    offset=exc.offset), verification.STATUS[exc.kind]
+        if exc.kind in ("INVALID", "UNSUPPORTED", "INCONCLUSIVE"):
+            error = dict(format=verification.FORMAT, operation="error", reason=exc.kind,
+                         offset=exc.offset, detail=exc.reason)
+            if exc.entry in native.ENTRIES:
+                error["entry"] = exc.entry
+            return error, verification.STATUS[exc.kind]
+        reason, code = "CHECK_FAILED_OR_INTERRUPTED", 1
+    except native.PlanMismatch:
+        reason, code = "PLAN_MISMATCH", 2
     except (native.MissingPrerequisite, FileNotFoundError):
         reason, code = "MISSING_PREREQUISITE", 5
     except subprocess.TimeoutExpired:
