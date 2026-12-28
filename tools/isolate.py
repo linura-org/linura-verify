@@ -99,7 +99,10 @@ def main():
     work = Path.cwd()
     for kind, limit in ((resource.RLIMIT_CPU, 90), (resource.RLIMIT_AS, 16 << 30),
                         (resource.RLIMIT_FSIZE, 1 << 20), (resource.RLIMIT_NOFILE, 256),
-                        (resource.RLIMIT_CORE, 0)):
+                        (resource.RLIMIT_NPROC, 1024), (resource.RLIMIT_CORE, 0)):
+        _, hard = resource.getrlimit(kind)
+        if hard != resource.RLIM_INFINITY:
+            limit = min(limit, hard)
         resource.setrlimit(kind, (limit, limit))
     restrict_files(compiler.parents[1], work)
     restrict_syscalls()

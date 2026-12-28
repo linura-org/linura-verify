@@ -43,11 +43,19 @@ Use reviewed development packets only. The [replay tests](../../lean/ReplayTests
 
 | Case | Current evidence and limits |
 | --- | --- |
-| Q01 | The offline build repeats replay in a minimal checkout after deleting the original build. Both runs use the same host and Lean distribution. Independent host comparison remains open. |
+| Q01 | Compare the initial and cold inventories on two clean hosted workers with the same Git tree. Require distinct worker IDs and equal packet, policy, goals, safety findings and axiom sets. Different trees need separate comparisons. |
 | Q02 | Missing and extra roots fail. Replacing the final refutation also fails after the first two proofs have checked. |
 | Q03 | A swapped proof, a proof hole and a transitive dependency on classical choice fail. The latter two are also tested inside otherwise valid packets. |
 | Q04 | A proof conditional on falsehood cannot discharge the original goal. The consumer fixes the full domain and branch witnesses. |
 | Q09 | A success log fails decoding. A zero exit code without fresh checked bytes fails the driver. |
-| Q11 | The refutation applies to the faulty guard alone. No theorem about the other programs contradicts it. Same-subject conflict quarantine remains open. |
+| Q11 | The checked bad guard is refuted. The native test injects an opposing finding after the kernel step, confirms quarantine and reads back the packet. No false theorem enters Lean. |
 
-The prototype does not isolate hostile inputs, persist evidence identities, establish Rust correspondence or authorize a release.
+## Isolation and disagreements
+
+[CheckPacket](../../lean/CheckPacket.lean) processes the packet in a [restricted worker](../../tools/isolate.py). The parent stages the reviewed modules before supplying proof data. The worker has read access to the temporary build, Lean distribution, library directories, loader cache and random device. Its only writable regular files are two precreated outputs. Linux Landlock ABI 3 restricts filesystem access. A libseccomp allowlist denies network sockets and child processes while permitting threads. The worker probes these restrictions before executing Lean. Missing controls fail the run.
+
+The worker has a 90 second CPU limit, 120 second wall deadline, 16 GiB virtual address limit, 1 MiB per output file, 64 KiB combined diagnostic limit, 256 file descriptors and a 1,024 task limit counted against the real user. Stricter host limits still apply. The native test submits a noncanonical packet and requires rejection with both outputs empty. The parent checks the fresh bytes and [structured inventory](../../tools/replay.py). It hashes the local consumer, statements, model, pins and policy files together. The packet has its own digest.
+
+Opposite safety results about the same model in one checked inventory produce `INVALID PROOF_AND_REFUTATION`. The driver retains the packet and findings under `target/quarantine/<policy>/` and blocks reuse of that policy in this checkout, including after an interrupted incident write. Preserve this directory before cleaning the build. Follow the [incident procedure](../qualification.md#5-incident-and-upgrade-procedure). This local hold has no persistence guarantee across checkout deletion or remote jobs.
+
+The controls reduce exposure to malformed input. The host kernel, system libraries and reviewed driver remain trusted. This experiment does not qualify a multi-tenant service, prove Rust correspondence or authorize a release.

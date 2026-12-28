@@ -4,7 +4,7 @@ Pick a [roadmap item](ROADMAP.md) or open a small proposal with an example. For 
 
 ## Local checks
 
-Use Python 3.10 or newer. For the full build use Linux x86-64 with a GNU toolchain, including WSL2 on Windows. Start with a trusted checkout, `rustup`, a C linker, `curl`, GNU `tar` and `zstd`. Make is optional.
+Use Python 3.10 or newer. For the full build use Linux x86-64 with a GNU toolchain, including WSL2 on Windows. Start with a trusted checkout, `rustup`, a C linker, `curl`, GNU `tar` and `zstd`. Replay requires Linux Landlock ABI 3 or newer and libseccomp.so.2. Check kernel support on WSL2. Make is optional.
 
 ```sh
 make bootstrap

@@ -9,6 +9,7 @@ import re
 import selectors
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -219,7 +220,13 @@ def read_packet(path, *, completed=False):
         if completed:
             raise ValueError("Consumer did not produce a complete replay output")
         raise ValueError(f"Expected a regular M0 packet at {path}. Run make proofs first.")
-    with path.open("rb") as stream:
+
+    def open_regular(name, flags):
+        return os.open(name, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+
+    with open(path, "rb", opener=open_regular) as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("Expected a regular M0 packet")
         data = stream.read(MAX_PACKET + 1)
     if completed and not data:
         raise ValueError("Consumer did not produce a complete replay output")
@@ -270,12 +277,24 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False):
                 (work / name).touch(exist_ok=False)
             except FileExistsError as exc:
                 raise ValueError("Stale replay output") from exc
-        try:
+        def isolated():
             run_tool([sys.executable, "-I", "-B", ROOT / "tools/isolate.py", compiler, entry],
                      env=env, cwd=work, limit=65536, capture_errors=True)
-        except subprocess.CalledProcessError as exc:
-            detail = (exc.output or b"")[-1024:].decode("utf-8", "replace")
-            raise ValueError(f"isolated replay failed ({exc.returncode}): {detail!r}") from exc
+
+        if tests:
+            # A malformed submission must reach the checker and leave both outputs empty.
+            (work / "proofs.json").write_bytes(packet + b" ")
+            try:
+                isolated()
+            except subprocess.CalledProcessError as exc:
+                if b"unexpected encoding" not in (exc.output or b""):
+                    raise ValueError("isolated negative control failed before decoding") from exc
+                if any((work / name).stat().st_size for name in ("checked.json", "inventory.json")):
+                    raise ValueError("rejected packet produced output")
+            else:
+                raise ValueError("noncanonical packet passed isolated replay")
+            (work / "proofs.json").write_bytes(packet)
+        isolated()
         if read_packet(work / "checked.json", completed=True) != packet:
             raise ValueError("Replay output differs from submitted packet")
         inputs = {name: (ROOT / name).read_bytes() for name in DRIVER_INPUTS}
