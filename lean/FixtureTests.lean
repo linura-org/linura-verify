@@ -63,6 +63,14 @@ private def checkInventory : IO Unit := do
   let newCases := models.setObjVal! "credit" revised
   expectError (check (root.setObjVal! "models" newCases)) "credit: unexpected branch witnesses"
 
+  -- Adding a harmless unused binding changes the body even when the final
+  -- expression and all results are unchanged.
+  let remaining ← IO.ofExcept (models.getObjVal? "remaining")
+  let bindings ← IO.ofExcept (Json.parse r#"[["unused",["slot",0]]]"#)
+  let extended := remaining.setObjVal! "bindings" bindings
+  let withBinding := models.setObjVal! "remaining" extended
+  expectError (check (root.setObjVal! "models" withBinding)) "remaining: unexpected model tree"
+
 def main : IO Unit := do
   checkInventory
   checkExecution

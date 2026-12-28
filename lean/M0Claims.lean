@@ -4,10 +4,14 @@ namespace M0
 
 /-- Observe the final guard by replacing its arms with distinct markers.
     Keep every initializer and both operands. A missing guard has no probe. -/
+def Expr.guardProbe {n : Nat} : Expr n → Option (Expr n)
+  | .ifGt a b _ _ => some (.ifGt a b (.byte 1) (.byte 0))
+  | _ => none
+
 def Body.guardProbe : {n : Nat} → Body n → Option (Body n)
+  | _, .result value => value.guardProbe.map Body.result
   | _, .bind initial rest => (guardProbe rest).map (.bind initial ·)
-  | _, .result (.ifGt a b _ _) => some (.result (.ifGt a b (.byte 1) (.byte 0)))
-  | _, .result _ => none
+termination_by structural _ b => b
 
 structure Witness where
   x : Byte
@@ -18,7 +22,7 @@ structure BranchCases where
   onTrue : Witness
   onFalse : Witness
 
-/-- Check both the selected arm and the returned value on the original tree.
+/-- Check the selected arm on the probe and the returned value on the original tree.
     The two arms can produce the same value at the boundary. -/
 def Witness.Valid (w : Witness) (p probe : Program) (marker : Byte) : Prop :=
   run probe w.x w.y = .ok marker ∧ run p w.x w.y = .ok w.expected

@@ -50,12 +50,8 @@ example : ¬ Correct Fixtures.remainingModel Fixtures.credit := by
   exact (by decide : (3 : Byte).val ≠ Fixtures.credit 5 2) value
 
 -- Diagnostic output for review. No admission decision depends on this text.
-#print axioms M0.Correct.claims
-#print axioms M0.Correct.safe
-#print axioms M0.byteDomain
+#print axioms M0.Expr.guardProbe
 #print axioms M0.Body.guardProbe
-#print axioms Fixtures.creditCorrect
-#print axioms Fixtures.remainingCorrect
 #print axioms Fixtures.creditClaims
 #print axioms Fixtures.remainingClaims
 #print axioms Fixtures.badGuard_unsafe
