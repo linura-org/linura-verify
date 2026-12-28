@@ -6,7 +6,7 @@ from pathlib import Path
 import platform
 import re
 
-from tools import evidence, native, r0, repository, source_decision
+from tools import evidence, native, r0, repository, source_decision, storage
 from tools.evidence import canonical
 from tools.repository import require
 from tools.source_decision import ref
@@ -28,16 +28,30 @@ def plan():
     return validate_snapshot(dict(format=FORMAT, operation="plan", plans=plans))
 
 
-def replay(packet=None, *, expected_plan=None):
-    """Import a local development packet for this run only. Never install a copy."""
+def replay(packet=None, *, expected_plan=None, store=None, from_store=None):
+    """Replay a local packet or stored proof under the current consumer policy."""
     _platform()
+    require(packet is None or from_store is None, "multiple packet sources")
     expected = None
     if expected_plan is not None:
         snapshot = inspect_snapshot(expected_plan)
         require(snapshot["operation"] == "plan", "expected a planning snapshot")
         expected = canonical(snapshot["plans"])
-    path = native.PACKET if packet is None else Path(packet).absolute()
+    if from_store is not None:
+        receipt = Path(from_store).absolute()
+        root = storage.directory(receipt.parent)
+        saved = inspect_snapshot(receipt)
+        require(saved["operation"] == "replay" and receipt.name == storage.manifest_name(canonical(saved)),
+                "wrong stored replay identity")
+        native.check_expected_plan(saved["plans"], expected)
+        expected = canonical(saved["plans"])
+        digest = saved["evaluations"][native.ENTRIES[0]]["audit"]["packet"]
+        path = root / f"proof-{digest}.json"
+    else:
+        path = native.PACKET if packet is None else Path(packet).absolute()
     data = native.read_packet(path)
+    if from_store is not None:
+        _check_packet(saved, data)
     envelope = json.loads(data, object_pairs_hook=repository.unique_object)
     require(type(envelope) is dict and set(envelope) == {"format", "terms"}
             and envelope["format"] == "m0-proof-terms/1" and type(envelope["terms"]) is list,
@@ -45,13 +59,23 @@ def replay(packet=None, *, expected_plan=None):
     plans, evaluations = native.check("verify-source", packet_path=path, expected_plans=expected, diagnostics=False)
     native.check_expected_plan(plans, expected)
     report = validate_snapshot(dict(format=FORMAT, operation="replay", plans=plans, evaluations=evaluations))
+    _check_packet(report, data)
+    if from_store is not None:
+        require(canonical(report) == canonical(saved), "stored and fresh replay differ")
+    if store is not None:
+        manifest = canonical(report)
+        require(len(manifest) <= evidence.MAX_RECORD, "oversized replay")
+        storage.commit(store, data, manifest)
+    return report
+
+
+def _check_packet(report, data):
     digest = sha256(data).hexdigest()
     proof = evidence.reference("proof", data)
-    for item in evaluations.values():
+    for item in report["evaluations"].values():
         require(item["audit"]["packet"] == digest
                 and item["bundle"]["submissions"][0]["candidates"][0]["payload"] == proof,
                 "changed proof packet")
-    return report
 
 
 def _check_plan(entry, item):
@@ -135,7 +159,7 @@ def _validate_snapshot(report):
 
 def inspect_snapshot(path):
     """Read a diagnostic snapshot for inspection or comparison, never as proof."""
-    data = native.read_regular(Path(path).absolute(), evidence.MAX_RECORD, "report")
+    data = storage.read_regular(Path(path).absolute(), evidence.MAX_RECORD, "report")
     require(0 < len(data) <= evidence.MAX_RECORD and data.endswith(b"\n"), "missing or oversized report")
     repository.scan_json(data[:-1], max_depth=16, max_string=1024, ascii_only=True)
     value = json.loads(data, object_pairs_hook=repository.unique_object, parse_int=evidence.integer,
@@ -187,9 +211,9 @@ def diff(before, after):
     return dict(format=FORMAT, operation="diff", entries=entries)
 
 
-def qualify(packet=None, *, expected_plan=None):
+def qualify(packet=None, *, expected_plan=None, from_store=None):
     """Report the local qualification gap. No qualified matrix exists for R0."""
-    return qualification_gaps(replay(packet, expected_plan=expected_plan))
+    return qualification_gaps(replay(packet, expected_plan=expected_plan, from_store=from_store))
 
 
 def qualification_gaps(snapshot):

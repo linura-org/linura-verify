@@ -261,7 +261,7 @@ class InterfaceTests(SourceFixture, unittest.TestCase):
     def test_replay_does_not_qualify_release(self):
         with patch.object(api, "replay", return_value=self.checked) as replay:
             report, code = verify.execute("qualify", packet=self.packet)
-            replay.assert_called_once_with(self.packet, expected_plan=None)
+            replay.assert_called_once_with(self.packet, expected_plan=None, from_store=None)
         self.assertEqual(code, 5)
         self.assertEqual(report["reason"], "NO_QUALIFIED_MATRIX")
         self.assertEqual(sum(map(len, report["pending_cases"].values())), 21)

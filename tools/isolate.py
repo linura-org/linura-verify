@@ -1,4 +1,4 @@
-"""Linux x86-64 replay worker. Set restrictions before exec, never retry unrestricted."""
+"""Linux x86-64 proof workers. Set restrictions before exec, never retry unrestricted."""
 
 import ctypes as c
 import errno
@@ -16,7 +16,16 @@ def checked(value):
     return value
 
 
-def restrict_files(distribution, work):
+OUTPUTS = {
+    "ArithmeticProofs.lean": ("ArithmeticProofs.olean",),
+    "ProofExport.lean": ("proofs.json",),
+    "M0Tests.lean": (),
+    "CheckPacket.lean": ("checked.json", "inventory.json"),
+    "SourceReplay.lean": ("checked.json", "inventory.json"),
+}
+
+
+def restrict_files(distribution, work, outputs):
     # Linux x86-64 Landlock ABI 3 handles the first 15 filesystem rights,
     # including REFER and TRUNCATE. No directory receives create rights.
     libc = c.CDLL(None, use_errno=True)
@@ -47,7 +56,7 @@ def restrict_files(distribution, work):
         allow("/etc/ld.so.cache", read)
         allow("/dev/urandom", read)
         allow("/dev/null", read | write)
-        for name in ("checked.json", "inventory.json"):
+        for name in outputs:
             allow(work / name, read | write | truncate)
         checked(libc.syscall(restrict, rules, 0))
     finally:
@@ -97,8 +106,8 @@ def restrict_syscalls():
 def main():
     compiler = Path(sys.argv[1]).resolve(strict=True)
     entry = sys.argv[2]
-    if entry not in ("CheckPacket.lean", "SourceReplay.lean"):
-        raise ValueError("unknown replay entry point")
+    if entry not in OUTPUTS:
+        raise ValueError("unknown proof entry point")
     work = Path.cwd()
     for kind, limit in ((resource.RLIMIT_CPU, 90), (resource.RLIMIT_AS, 16 << 30),
                         (resource.RLIMIT_FSIZE, 1 << 20), (resource.RLIMIT_NOFILE, 256),
@@ -107,18 +116,26 @@ def main():
         if hard != resource.RLIM_INFINITY:
             limit = min(limit, hard)
         resource.setrlimit(kind, (limit, limit))
-    restrict_files(compiler.parents[1], work)
+    restrict_files(compiler.parents[1], work, OUTPUTS[entry])
     restrict_syscalls()
     for probe in (lambda: os.open(work.parent, os.O_RDONLY),
-                  lambda: os.open("proofs.json", os.O_WRONLY),
+                  lambda: os.open(entry, os.O_WRONLY),
                   lambda: os.open("new-file", os.O_WRONLY | os.O_CREAT),
                   socket.socket, os.fork):
         try:
             probe()
         except PermissionError:
             continue
-        raise RuntimeError("replay isolation probe unexpectedly succeeded")
-    os.execv(compiler, [str(compiler), "-j1", "-DwarningAsError=true", entry])
+        raise RuntimeError("proof isolation probe unexpectedly succeeded")
+    if entry in ("CheckPacket.lean", "SourceReplay.lean"):
+        try:
+            os.open("proofs.json", os.O_WRONLY)
+        except PermissionError:
+            pass
+        else:
+            raise RuntimeError("replay input is writable")
+    args = ["-o", "ArithmeticProofs.olean"] if entry == "ArithmeticProofs.lean" else []
+    os.execv(compiler, [str(compiler), "-j1", "-DwarningAsError=true", *args, entry])
 
 
 if __name__ == "__main__":
