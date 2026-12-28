@@ -4,8 +4,6 @@ import ArithmeticModels
 namespace Sources
 open R0
 
-def creditText : String := include_str "credit.rs"
-def remainingText : String := include_str "remaining.rs"
 
 def credit : R0.Function := ⟨"credit", "used", "amount",
   .localVar "room" (.minus (.literal 255) (.use 0))

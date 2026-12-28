@@ -6,8 +6,9 @@ import ProofReplay
 namespace SourceReplay
 open Lean Elab Command
 
-def replay (name source unit model : Name) : CommandElabM (Except String (Array Name)) := do
-  let text := mkConst source
+def replay (name : Name) (source : String) (unit model : Name) :
+    CommandElabM (Except String (Array Name)) := do
+  let text := mkStrLit source
   let program := mkConst model
   let goal := mkApp3 (mkConst ``R0.Corresponds) text (mkConst unit) program
   let refl := mkConst ``Eq.refl [Level.succ Level.zero]
@@ -16,17 +17,20 @@ def replay (name source unit model : Name) : CommandElabM (Except String (Array 
   ProofReplay.checkOne name goal term
 
 run_cmd do
-  for (name, source, unit, model) in [
-      (`Replay.creditBridge, ``Sources.creditText, ``Sources.credit, ``Fixtures.creditModel),
-      (`Replay.remainingBridge, ``Sources.remainingText, ``Sources.remaining, ``Fixtures.remainingModel)] do
+  for (name, path, unit, model) in [
+      (`Replay.creditBridge, "credit.rs", ``Sources.credit, ``Fixtures.creditModel),
+      (`Replay.remainingBridge, "remaining.rs", ``Sources.remaining, ``Fixtures.remainingModel)] do
+    let raw ← IO.FS.readBinFile path
+    let some source := String.fromUTF8? raw | throwError "invalid source encoding"
+    unless source.toUTF8 == raw do throwError "source changed on decoding"
     match ← replay name source unit model with
     | .error reason => throwError "{name}: {reason}"
     | .ok axs => IO.println s!"R0 correspondence: {name} {axs}"
-  -- Changing either side independently must invalidate B.
-  for (source, model) in [(``Sources.creditText, ``Fixtures.remainingModel),
-                          (``Sources.remainingText, ``Fixtures.creditModel)] do
-    let .error "kernel rejected proof" ← replay `Replay.wrong source ``Sources.remaining model
-      | throwError "source substitution did not fail in the kernel"
+    -- Even a whitespace-only edit changes the statement. A different
+    -- model must fail even under the original source bytes.
+    for (candidate, target) in [(source ++ " ", model), (source, ``Fixtures.badGuard)] do
+      let .error "kernel rejected proof" ← replay `Replay.wrong candidate unit target
+        | throwError "source substitution did not fail in the kernel"
   IO.FS.writeFile "bridges.checked" "credit\nremaining\n"
 
 end SourceReplay
