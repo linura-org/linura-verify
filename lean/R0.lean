@@ -56,16 +56,41 @@ def Block.eval : {n : Nat} → Block n → M0.Env n → M0.Outcome
     let value ← v.eval env
     rest.eval (M0.extend env value)
 
+private def binary (a b : M0.Outcome) (op : M0.Byte → M0.Byte → M0.Outcome) : M0.Outcome := do
+  let x ← a
+  let y ← b
+  op x y
+
+private def selectArm (a b t f : M0.Outcome) : M0.Outcome :=
+  binary a b fun x y => if x.val > y.val then t else f
+
 theorem Term.preserve {n} (e : Term n) (env : M0.Env n) :
     e.eval env = e.lower.eval env := by
-  induction e <;> simp only [Term.eval, Term.lower, M0.Expr.eval, *]
+  induction e with
+  | literal _ => rfl
+  | use _ => rfl
+  | plus a b ha hb =>
+    change binary (a.eval env) (b.eval env) M0.checkedAdd =
+      binary (a.lower.eval env) (b.lower.eval env) M0.checkedAdd
+    rw [ha, hb]
+  | minus a b ha hb =>
+    change binary (a.eval env) (b.eval env) M0.checkedSub =
+      binary (a.lower.eval env) (b.lower.eval env) M0.checkedSub
+    rw [ha, hb]
+  | branch a b t f ha hb ht hf =>
+    change selectArm (a.eval env) (b.eval env) (t.eval env) (f.eval env) =
+      selectArm (a.lower.eval env) (b.lower.eval env) (t.lower.eval env) (f.lower.eval env)
+    rw [ha, hb, ht, hf]
 
 theorem Block.preserve {n} (b : Block n) (env : M0.Env n) :
     b.eval env = b.lower.eval env := by
   induction b with
   | tail v => exact v.preserve env
   | localVar name v rest ih =>
-    simp only [Block.eval, Block.lower, M0.Body.eval, Term.preserve, ih]
+    rw [Block.eval, Block.lower, M0.Body.eval, ← v.preserve]
+    cases v.eval env with
+    | error _ => rfl
+    | ok value => exact ih (M0.extend env value)
 
 abbrev Names (n : Nat) := Fin n → String
 
@@ -128,9 +153,6 @@ theorem bridge (source : String) (f : Function) (p : M0.Program)
   rw [← execution.1, ← tree]
   exact f.body.preserve _
 
-#print axioms decimal
-#print axioms String.append
-#print axioms Term.render
 #print axioms Function.render
 #print axioms Term.preserve
 #print axioms Block.preserve

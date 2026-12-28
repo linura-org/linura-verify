@@ -96,6 +96,9 @@ def restrict_syscalls():
 
 def main():
     compiler = Path(sys.argv[1]).resolve(strict=True)
+    entry = sys.argv[2]
+    if entry not in ("CheckPacket.lean", "SourceReplay.lean"):
+        raise ValueError("unknown replay entry point")
     work = Path.cwd()
     for kind, limit in ((resource.RLIMIT_CPU, 90), (resource.RLIMIT_AS, 16 << 30),
                         (resource.RLIMIT_FSIZE, 1 << 20), (resource.RLIMIT_NOFILE, 256),
@@ -115,7 +118,7 @@ def main():
         except PermissionError:
             continue
         raise RuntimeError("replay isolation probe unexpectedly succeeded")
-    os.execv(compiler, [str(compiler), "-j1", "-DwarningAsError=true", "CheckPacket.lean"])
+    os.execv(compiler, [str(compiler), "-j1", "-DwarningAsError=true", entry])
 
 
 if __name__ == "__main__":

@@ -295,8 +295,9 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False):
                 (work / name).touch(exist_ok=False)
             except FileExistsError as exc:
                 raise ValueError("Stale replay output") from exc
-        def isolated():
-            run_tool([sys.executable, "-I", "-B", ROOT / "tools/isolate.py", compiler, entry],
+
+        def isolated(module=entry):
+            run_tool([sys.executable, "-I", "-B", ROOT / "tools/isolate.py", compiler, module],
                      env=env, cwd=work, limit=65536, capture_errors=True)
 
         if tests:
@@ -322,10 +323,23 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False):
             build("ReplayTests")
             for entry in ("credit", "remaining"):
                 shutil.copyfile(source / f"{entry}.rs", work / f"{entry}.rs")
-            for module in ("R0", "SourceUnits", "SourceReplay"):
+            for module in ("R0", "SourceUnits", "SourceClaims"):
                 build(module)
-            if (work / "bridges.checked").read_bytes() != b"credit\nremaining\n":
+            for name in ("checked.json", "inventory.json"):
+                (work / name).write_bytes(b"")
+            try:
+                isolated(stage("SourceReplay"))
+            except subprocess.CalledProcessError as exc:
+                # This test-only invocation always uses public repository fixtures.
+                raise ValueError(f"source replay failed: {(exc.output or b'')[-2048:]!r}") from exc
+            if read_packet(work / "checked.json", completed=True) != packet:
+                raise ValueError("wrong packet in source replay")
+            inventory = repository.read_json(work / "inventory.json")
+            expected = ("Replay.creditBridge", "Replay.remainingBridge")
+            if not isinstance(inventory, list) or len(inventory) != len(expected) or not all(
+                    row in (f"{name} #[]", f"{name} #[propext]") for name, row in zip(expected, inventory)):
                 raise ValueError("incomplete R0 correspondence")
+            print("R0 correspondence", inventory, flush=True)
         return
 
     build("ArithmeticProofs")
