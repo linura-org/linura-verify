@@ -11,7 +11,7 @@ make bootstrap
 make check
 ```
 
-Run `bootstrap` once with network access and again when a compiler pin changes. It installs the [recorded build tools](docs/engineering.md#offline-build) under your user account. Disconnect before `check` to reproduce the offline run. A missing tool fails the build.
+Run `bootstrap` once with network access and again when a compiler pin changes. It installs the [recorded build tools](docs/engineering.md#offline-build) under your user account. If you used the earlier S0.3 draft, run bootstrap again to populate the verified Lean archive cache. Allow temporary disk space for a copy of the archive and an unpacked distribution. Disconnect before `check` to reproduce the offline run. A missing tool fails the build.
 
 Without Make, use `python3 -I -B tools/repository.py bootstrap` and `python3 -I -B tools/repository.py check`. For a Python-only review on any platform use `make design` or `py -3 -I -B tools/repository.py design` on Windows. Report that narrower result explicitly.
 

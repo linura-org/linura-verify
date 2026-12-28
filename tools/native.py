@@ -6,16 +6,22 @@ import os
 from pathlib import Path
 import platform
 import re
+import selectors
 import shutil
+import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import monotonic
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from examples import check_design  # noqa: E402
 
 HOST = "x86_64-unknown-linux-gnu"
+CORPUS_BYTES = 2 * 256 * 256
+PACKAGE = "arithmetic-fixtures"
+MAX_ARCHIVE = 1024 * 1024 * 1024
 
 
 def pins():
@@ -32,53 +38,101 @@ def pins():
     return rust[1], lean[1], digest, archive
 
 
-def lean_dir(version):
-    return Path.home() / ".cache" / "linura-verify" / f"lean-{version}-linux"
+def archive_path(archive):
+    return Path.home() / ".cache" / "linura-verify" / archive
+
+
+def verify_archive(path, digest, copy=None):
+    """Hash the exact stream staged for extraction, including on a warm cache."""
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Missing regular archive {path}. Run make bootstrap.")
+    checksum = sha256()
+    size = 0
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            size += len(block)
+            if size > MAX_ARCHIVE:
+                raise ValueError("Lean archive exceeds the download limit")
+            checksum.update(block)
+            if copy is not None:
+                copy.write(block)
+    if checksum.hexdigest() != digest:
+        raise ValueError(f"Lean archive checksum mismatch at {path}. Move it aside and run make bootstrap.")
 
 
 def bootstrap():
     rust, lean, digest, archive = pins()
     subprocess.run(["rustup", "toolchain", "install", f"{rust}-{HOST}", "--profile", "minimal",
-                    "--component", "clippy,rustfmt", "--no-self-update"], check=True)
-    dest = lean_dir(lean)
-    if dest.exists():
-        print(f"Using existing Lean installation at {dest}")
+                    "--component", "clippy,rustfmt", "--no-self-update"], check=True, timeout=600)
+    dest = archive_path(archive)
+    if dest.exists() or dest.is_symlink():
+        verify_archive(dest, digest)
+        print(f"Verified cached archive {dest}")
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=dest.parent) as tmp:
         url = f"https://github.com/leanprover/lean4/releases/download/v{lean}/{archive}"
-        subprocess.run(["curl", "--proto", "=https", "-fsSL", "--retry", "3",
-                        "--output", archive, url], cwd=tmp, check=True)
-        checksum = sha256()
-        with (Path(tmp) / archive).open("rb") as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                checksum.update(block)
-        if checksum.hexdigest() != digest:
-            raise ValueError("Lean archive checksum mismatch")
-        subprocess.run(["tar", "--zstd", "-xf", archive], cwd=tmp, check=True)
-        (Path(tmp) / dest.name).rename(dest)
+        subprocess.run(["curl", "-q", "--proto", "=https", "-fsSL", "--retry", "3",
+                        "--max-filesize", str(MAX_ARCHIVE), "--connect-timeout", "30",
+                        "--output", archive, url], cwd=tmp, check=True, timeout=600)
+        download = Path(tmp) / archive
+        verify_archive(download, digest)
+        download.replace(dest)
 
 
-def tool_paths(rust, lean):
+def extract_lean(out, lean, digest, archive):
+    staged = out / archive
+    with staged.open("xb") as copy:
+        verify_archive(archive_path(archive), digest, copy)
+    subprocess.run(["tar", "--zstd", "-xf", archive, "--no-same-owner"], cwd=out,
+                   env={"PATH": "/usr/bin:/bin"}, check=True, timeout=180)
+    staged.unlink()
+    return out / f"lean-{lean}-linux" / "bin" / "lean"
+
+
+def rust_tools(rust):
     toolchain = f"{rust}-{HOST}"
-    compiler = lean_dir(lean) / "bin" / "lean"
-    if not compiler.is_file() or not shutil.which("rustup"):
-        raise ValueError("Missing build tools. Run make bootstrap on Linux x86-64 first.")
-    installed = subprocess.check_output(["rustup", "toolchain", "list"], text=True, cwd="/")
+    if not shutil.which("rustup"):
+        raise ValueError("Missing rustup. Install rustup and run make bootstrap first.")
+    env = dict(os.environ, RUSTUP_AUTO_INSTALL="0")
+    installed = subprocess.check_output(["rustup", "toolchain", "list"], text=True, cwd="/",
+                                        env=env, timeout=30)
     if toolchain not in {line.split()[0] for line in installed.splitlines() if line.strip()}:
         raise ValueError(f"Missing {toolchain}. Run make bootstrap first.")
     rustc = subprocess.check_output(["rustup", "which", "--toolchain", toolchain, "rustc"],
-                                    text=True, cwd="/").strip()
+                                    text=True, cwd="/", env=env, timeout=30).strip()
     rust_bin = Path(rustc).parent
     for tool in ("cargo", "rustc", "rustfmt", "cargo-fmt", "cargo-clippy", "clippy-driver"):
-        if not (rust_bin / tool).is_file():
+        if not (rust_bin / tool).is_file() or not os.access(rust_bin / tool, os.X_OK):
             raise ValueError(f"Missing {tool} in {toolchain}. Run make bootstrap first.")
-    return rust_bin, compiler
+    return rust_bin
+
+
+def stage_sources(out):
+    """Keep Cargo away from the checkout's ancestor config and local build products."""
+    root = out / "source"
+    for parent in (ROOT, *root.parents):
+        for name in ("config", "config.toml"):
+            config = parent / ".cargo" / name
+            if config.exists() or config.is_symlink():
+                raise ValueError(f"Unreviewed Cargo configuration: {config}")
+    paths = [Path("Cargo.toml"), Path("Cargo.lock")]
+    for folder in ("crates", "lean"):
+        paths.extend(path.relative_to(ROOT) for path in (ROOT / folder).rglob("*")
+                     if path.suffix in {".rs", ".toml", ".lean"})
+    for relative in sorted(paths):
+        src = ROOT / relative
+        if not src.is_file() or src.resolve() != src:
+            raise ValueError(f"Expected a regular source file: {relative}")
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, target)
+    return root
 
 
 def check_corpus(name, data):
-    if len(data) != 2 * 256 * 256:
-        raise ValueError(f"{name} returned {len(data)} bytes, expected 131072")
+    if len(data) != CORPUS_BYTES:
+        raise ValueError(f"{name} returned {len(data)} bytes, expected {CORPUS_BYTES}")
     for i, value in enumerate(data):
         pair, operation = divmod(i, 2)
         a, b = divmod(pair, 256)
@@ -89,52 +143,93 @@ def check_corpus(name, data):
     print(f"{name} matched 65536 pairs per function. SHA-256 {sha256(data).hexdigest()}", flush=True)
 
 
-def check_workspace(metadata):
+def check_workspace(metadata, root):
     packages = metadata["packages"]
-    if (len(packages) != 1 or packages[0]["name"] != "arithmetic-fixtures"
-            or packages[0]["source"] is not None or packages[0]["dependencies"]
-            or packages[0]["edition"] != "2024" or packages[0]["publish"] != []
-            or [target["kind"] for target in packages[0]["targets"]] != [["bin"]]):
+    if len(packages) != 1:
+        raise ValueError("Unexpected workspace packages")
+    package = packages[0]
+    crate = root / "crates" / PACKAGE
+    if (package["name"] != PACKAGE or package["source"] is not None or package["dependencies"]
+            or package["edition"] != "2024" or package["publish"] != []
+            or Path(package["manifest_path"]) != crate / "Cargo.toml"
+            or len(package["targets"]) != 1):
         raise ValueError("Unexpected workspace inputs. Review dependencies and build targets.")
+    target = package["targets"][0]
+    if (target["kind"] != ["bin"] or target["name"] != PACKAGE or target["test"] is not True
+            or target["edition"] != "2024" or target.get("required-features")
+            or Path(target["src_path"]) != crate / "src/main.rs"):
+        raise ValueError("Unexpected fixture entry point or disabled tests")
+
+
+def run_tool(args, *, env, cwd, limit=None, timeout=120):
+    """Drain binary stdout under a single deadline and stop the process group on failure."""
+    print("+", *args, flush=True)
+    deadline = monotonic() + timeout
+    output = bytearray()
+    with subprocess.Popen(args, cwd=cwd, env=env, start_new_session=True, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE if limit is not None else None) as process:
+        try:
+            if process.stdout is not None:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stdout, selectors.EVENT_READ)
+                    while True:
+                        left = deadline - monotonic()
+                        if left <= 0 or not selector.select(left):
+                            raise subprocess.TimeoutExpired(args, timeout)
+                        block = os.read(process.stdout.fileno(), min(65536, limit + 1 - len(output)))
+                        if not block:
+                            break
+                        if len(output) + len(block) > limit:
+                            raise ValueError(f"{args[0]} exceeded {limit} output bytes")
+                        output.extend(block)
+            status = process.wait(timeout=max(0, deadline - monotonic()))
+            if status:
+                raise subprocess.CalledProcessError(status, args)
+        except BaseException:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            raise
+    return bytes(output)
 
 
 def check():
-    rust, lean, _, _ = pins()
-    rust_bin, compiler = tool_paths(rust, lean)
+    rust, lean, digest, archive = pins()
+    rust_bin = rust_tools(rust)
     with TemporaryDirectory(prefix="linura-verify-") as work:
-        out = Path(work)
+        out = Path(work).resolve()
+        root = stage_sources(out)
+        compiler = extract_lean(out, lean, digest, archive)
         env = {"PATH": f"{rust_bin}:/usr/bin:/bin", "HOME": work, "TMPDIR": work,
                "CARGO_HOME": str(out / "cargo"), "CARGO_TARGET_DIR": str(out / "target"),
                "CARGO_NET_OFFLINE": "true", "LEAN_PATH": work, "LANG": "C.UTF-8"}
 
-        def run(*args, capture=False, cwd=ROOT):
-            print("+", *args, flush=True)
-            result = subprocess.run(args, env=env, check=True, cwd=cwd, timeout=120,
-                                    stdout=subprocess.PIPE if capture else None)
-            return result.stdout
+        def run(*args, limit=None, cwd=root):
+            return run_tool(args, env=env, cwd=cwd, limit=limit)
 
         for tool, expected in (("rustc", f"rustc {rust} "), ("cargo", f"cargo {rust} "),
                                (compiler, f"Lean (version {lean},")):
-            actual = run(tool, "--version", capture=True).decode().strip()
+            actual = run(tool, "--version", limit=4096).decode().strip()
             print(actual, flush=True)
             if not actual.startswith(expected):
                 raise ValueError(f"Unexpected compiler version, expected {expected}")
         run("rustc", "-vV")
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
-                                       "--frozen", capture=True)))
+                                       "--frozen", limit=1024 * 1024)), root)
         run("cargo", "fmt", "--all", "--", "--check")
         run("cargo", "clippy", "--frozen", "--workspace", "--all-targets", "--", "-D", "warnings")
         for profile in ("debug", "release"):
             flags = ["--release"] if profile == "release" else []
             run("cargo", "test", "--workspace", "--frozen", *flags)
             run("cargo", "build", "--workspace", "--frozen", *flags)
-            binary = out / "target" / profile / "arithmetic-fixtures"
-            check_corpus(f"Rust {profile}", run(binary, capture=True))
+            binary = out / "target" / profile / PACKAGE
+            check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
 
         run(compiler, "-DwarningAsError=true", "-o", out / "Arithmetic.olean",
-            "Arithmetic.lean", cwd=ROOT / "lean")
+            "Arithmetic.lean", cwd=root / "lean")
         check_corpus("Lean", run(compiler, "-DwarningAsError=true", "--run", "Corpus.lean",
-                                 cwd=ROOT / "lean", capture=True))
+                                 cwd=root / "lean", limit=CORPUS_BYTES))
 
 
 if __name__ == "__main__":
