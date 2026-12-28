@@ -230,8 +230,8 @@ def check():
             binary = out / "target" / profile / PACKAGE
             check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
 
-        for module in ("Arithmetic", "M0", "M0Tests", "ArithmeticModels", "M0Claims",
-                       "ArithmeticProofs", "ModelFixtures"):
+        for module in ("Arithmetic", "M0", "ArithmeticModels", "M0Claims",
+                       "ArithmeticProofs", "M0Tests", "ModelFixtures"):
             run(compiler, "-DwarningAsError=true", "-o", out / f"{module}.olean",
                 f"{module}.lean", cwd=root / "lean")
         run(compiler, "-DwarningAsError=true", "--run", "FixtureTests.lean", cwd=root / "lean")

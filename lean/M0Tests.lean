@@ -1,4 +1,4 @@
-import M0
+import ArithmeticProofs
 
 namespace M0.Tests
 
@@ -23,5 +23,15 @@ example : run (.bind underflow (.result (.byte 0))) 2 3 = .error .underflow := b
 example : run (.bind (.sub (.slot 0) (.slot 1))
     (.bind (.add (.slot 2) (.slot 1)) (.result (.sub (.slot 3) (.slot 2))))) 5 2 =
     .ok 2 := by rfl
+
+-- Keep these types fixed even if the proof scripts change.
+example : Claims Fixtures.creditModel Fixtures.credit := Fixtures.creditClaims
+example : Claims Fixtures.remainingModel Fixtures.remaining := Fixtures.remainingClaims
+example : ¬ Safe Fixtures.badGuard := Fixtures.badGuard_unsafe
+
+-- Diagnostic output for review. No admission decision depends on this text.
+#print axioms Fixtures.creditClaims
+#print axioms Fixtures.remainingClaims
+#print axioms Fixtures.badGuard_unsafe
 
 end M0.Tests
