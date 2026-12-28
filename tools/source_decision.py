@@ -40,6 +40,17 @@ def ref(kind, obj):
     return reference(kind, canonical(obj))
 
 
+def projection(entry, req, row, formula):
+    label = row["claim"]
+    field = "mapping" if label == "B" else "model." + FIELDS[label]
+    statement = dict(request=req["sha256"], root=f"Replay.{entry}Bridge", field=field, **row)
+    if label == "F":
+        statement.update(formula)
+    if label == "B":
+        statement["direction"] = "source-to-model"
+    return statement
+
+
 def plan(root, build, subject, checker, target, entries):
     """Construct the graph independently of any submitted packet or worker output."""
     registry = repository.read_json(root / "contracts/claims.json")
@@ -73,12 +84,7 @@ def plan(root, build, subject, checker, target, entries):
         statements = {}
         for row in evidence.obligations(request):
             label = row["claim"]
-            field = "mapping" if label == "B" else "model." + FIELDS[label]
-            statement = dict(request=req["sha256"], root=f"Replay.{entry}Bridge", field=field, **row)
-            if label == "F":
-                statement.update(formula)
-            if label == "B":
-                statement["direction"] = "source-to-model"
+            statement = projection(entry, req, row, formula)
             statements[label] = statement
             nodes.append(dict(row, statement=ref("statement", statement)))
         graph = dict(kind="graph", revision=1, request=req, nodes=nodes,

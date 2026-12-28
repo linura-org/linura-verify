@@ -30,13 +30,17 @@ DRIVER_INPUTS = ("tools/native.py", "tools/repository.py", "tools/isolate.py", "
 CONSUMER = (*MODEL_MODULES, "ProofReplay", "CheckPacket")
 SOURCE_MODULES = ("ModelFixtures", "R0", "SourceUnits", "SourceClaims", "SourceReplay")
 ENTRIES = ("credit", "remaining")
-SOURCE_CHECKER = ("tools/source_decision.py", "tools/evidence.py", "tools/r0.py",
+SOURCE_CHECKER = ("tools/verify.py", "tools/verification.py", "tools/source_decision.py", "tools/evidence.py", "tools/r0.py",
                   "contracts/evidence-v1.schema.json", "rust-toolchain.toml")
 SOURCE_CONTRACTS = ("arithmetic-v1.json", "source-cases.json")
 SOURCE_INPUTS = (*SOURCE_CHECKER, "contracts/claims.json", *(f"contracts/{name}" for name in SOURCE_CONTRACTS),
                  *(f"lean/{m}.lean" for m in SOURCE_MODULES),
                  *(f"crates/{PACKAGE}/src/{entry}.rs" for entry in ENTRIES))
 PACKET = ROOT / "target" / "m0-proof-terms.json"
+
+
+class MissingPrerequisite(ValueError):
+    """Offline tools or materials are unavailable."""
 
 
 def lean_pin():
@@ -66,7 +70,7 @@ def archive_path(archive):
 def verify_archive(path, digest, copy=None):
     """Hash the exact stream staged for extraction, including on a warm cache."""
     if path.is_symlink() or not path.is_file():
-        raise ValueError(f"Missing regular archive {path}. Run make bootstrap.")
+        raise MissingPrerequisite(f"Missing regular archive {path}. Run make bootstrap.")
     checksum = sha256()
     size = 0
     with path.open("rb") as stream:
@@ -107,7 +111,7 @@ def extract_lean(out, lean, digest, archive):
     with staged.open("xb") as copy:
         verify_archive(archive_path(archive), digest, copy)
     subprocess.run(["tar", "--zstd", "-xf", archive, "--no-same-owner"], cwd=out,
-                   env={"PATH": "/usr/bin:/bin"}, check=True, timeout=180)
+                   env={"PATH": "/usr/bin:/bin"}, check=True, timeout=180, stdout=2)
     staged.unlink()
     return out / f"lean-{lean}-linux" / "bin" / "lean"
 
@@ -115,12 +119,12 @@ def extract_lean(out, lean, digest, archive):
 def rust_tools(rust, *, compiler_only=False):
     toolchain = f"{rust}-{HOST}"
     if not shutil.which("rustup"):
-        raise ValueError("Missing rustup. Install rustup and run make bootstrap first.")
+        raise MissingPrerequisite("Missing rustup. Install rustup and run make bootstrap first.")
     env = dict(os.environ, RUSTUP_AUTO_INSTALL="0")
     installed = subprocess.check_output(["rustup", "toolchain", "list"], text=True, cwd="/",
                                         env=env, timeout=30)
     if toolchain not in {line.split()[0] for line in installed.splitlines() if line.strip()}:
-        raise ValueError(f"Missing {toolchain}. Run make bootstrap first.")
+        raise MissingPrerequisite(f"Missing {toolchain}. Run make bootstrap first.")
     rustc = subprocess.check_output(["rustup", "which", "--toolchain", toolchain, "rustc"],
                                     text=True, cwd="/", env=env, timeout=30).strip()
     rust_bin = Path(rustc).parent
@@ -128,7 +132,7 @@ def rust_tools(rust, *, compiler_only=False):
         "cargo", "rustc", "rustfmt", "cargo-fmt", "cargo-clippy", "clippy-driver")
     for tool in tools:
         if not (rust_bin / tool).is_file() or not os.access(rust_bin / tool, os.X_OK):
-            raise ValueError(f"Missing {tool} in {toolchain}. Run make bootstrap first.")
+            raise MissingPrerequisite(f"Missing {tool} in {toolchain}. Run make bootstrap first.")
     return rust_bin
 
 
@@ -283,12 +287,12 @@ def check_workspace(metadata, root):
 
 def run_tool(args, *, env, cwd, limit=None, timeout=120, capture_errors=False):
     """Drain binary stdout under a single deadline and stop the process group on failure."""
-    print("+", *args, flush=True)
+    print("+", *args, flush=True, file=sys.stderr)
     deadline = monotonic() + timeout
     output = bytearray()
     with subprocess.Popen(args, cwd=cwd, env=env, start_new_session=True, stdin=subprocess.DEVNULL,
                           stderr=subprocess.STDOUT if capture_errors else None,
-                          stdout=subprocess.PIPE if limit is not None else None) as process:
+                          stdout=subprocess.PIPE if limit is not None else 2) as process:
         try:
             if process.stdout is not None:
                 with selectors.DefaultSelector() as selector:
@@ -315,20 +319,27 @@ def run_tool(args, *, env, cwd, limit=None, timeout=120, capture_errors=False):
     return bytes(output)
 
 
-def read_packet(path, *, completed=False):
-    """Limit the bytes actually read, including when a cached file changes."""
+def read_regular(path, limit, label):
+    """Read at most one byte over the limit. Reject redirects and special files."""
     if path.resolve() != path or not path.is_file():
-        if completed:
-            raise ValueError("Consumer did not produce a complete replay output")
-        raise ValueError(f"Expected a regular M0 packet at {path}. Run make proofs first.")
+        raise ValueError(f"Expected a regular {label}")
 
     def open_regular(name, flags):
         return os.open(name, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
 
     with open(path, "rb", opener=open_regular) as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise ValueError("Expected a regular M0 packet")
-        data = stream.read(MAX_PACKET + 1)
+            raise ValueError(f"Expected a regular {label}")
+        return stream.read(limit + 1)
+
+
+def read_packet(path, *, completed=False):
+    """Limit the bytes actually read, including when a cached file changes."""
+    if not path.exists() and not path.is_symlink():
+        if completed:
+            raise ValueError("Consumer did not produce a complete replay output")
+        raise MissingPrerequisite("Expected a regular M0 packet. Run make proofs first.")
+    data = read_regular(path, MAX_PACKET, "M0 packet")
     if completed and not data:
         raise ValueError("Consumer did not produce a complete replay output")
     if not data or len(data) > MAX_PACKET:
@@ -437,10 +448,11 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
     return read_packet(work / "proofs.json")
 
 
-def proof_commands(compiler, source, out, command, *, build=None):
+def proof_commands(compiler, source, out, command, *, build=None, packet_path=None):
     repository.require((command == "verify-source") == (build is not None), "wrong source replay scope")
+    repository.require(packet_path is None or command == "verify-source", "unexpected packet path")
     if command in ("verify", "verify-source"):
-        data = read_packet(PACKET)
+        data = read_packet(PACKET if packet_path is None else packet_path)
     else:
         with TemporaryDirectory(dir=out) as work:
             data = lean_phase(compiler, source, Path(work), tests=command == "check")
@@ -488,6 +500,34 @@ def check_source_output(output, *, planning):
     return plans
 
 
+def check_interface(root, env, packet, plans):
+    """Exercise the public CLI in the same producer-free checkout as the build commands."""
+    from tools import evidence, verification
+
+    def call(*args):
+        return run_tool([sys.executable, "-I", "-B", "tools/verify.py", *args, "--json"],
+                        env=env, cwd=root, timeout=600, limit=evidence.MAX_RECORD)
+
+    supplied = root / "reviewed.json"
+    packet.rename(supplied)
+    try:
+        planned = call("plan")
+        checked = call("replay", "--packet", supplied.name)
+        repository.require(not packet.exists(), "replay installed or generated a packet")
+    finally:
+        supplied.rename(packet)
+    for operation, output in (("plan", planned), ("replay", checked)):
+        path = root / f"{operation}.json"
+        path.write_bytes(output)
+        snapshot = verification.inspect_snapshot(path)
+        repository.require(snapshot["operation"] == operation and snapshot["plans"] == plans,
+                           "CLI and build plans differ")
+    for args in (("explain", "replay.json"), ("diff", "plan.json", "replay.json")):
+        expected = getattr(verification, args[0])(*(root / name for name in args[1:]))
+        repository.require(call(*args) == evidence.canonical(expected), "CLI and library reports differ")
+    print("Offline CLI matched the library and replayed an explicit packet without installation.", flush=True)
+
+
 def cold_replay(data):
     """Run both public consumers after discarding all producer and compiler output."""
     with TemporaryDirectory(prefix="linura-consumer-") as work:
@@ -517,6 +557,8 @@ def cold_replay(data):
         _, replayed = exercise("verify-source")
         repository.require(replayed == original, "standalone and replay plans differ")
 
+        check_interface(root, env, packet, planned)
+
         # The very same proof packet must not authorize a changed, false
         # contract. Only alter the disposable consumer's copy.
         path = root / "contracts/source-cases.json"
@@ -543,12 +585,13 @@ def cold_replay(data):
 
 def check_version(tool, expected, env, cwd):
     actual = run_tool([tool, "--version"], env=env, cwd=cwd, limit=4096).decode().strip()
-    print(actual, flush=True)
+    print(actual, flush=True, file=sys.stderr)
     if not actual.startswith(expected):
         raise ValueError(f"Unexpected compiler version, expected {expected}")
 
 
-def check(command="check"):
+def check(command="check", *, packet_path=None, diagnostics=True):
+    repository.require(packet_path is None or command == "verify-source", "unexpected packet path")
     with TemporaryDirectory(prefix="linura-verify-") as work:
         out = Path(work).resolve()
         if command != "plan-source":
@@ -589,22 +632,25 @@ def check(command="check"):
                                       policy, build)
             plans = source_decision.plan(root, build, subject, checker, HOST, ENTRIES)
             check_snapshot(root, snapshot)
-            print("R0 plan " + json.dumps(plans, sort_keys=True), flush=True)
-            for entry, item in plans.items():
-                print(f"{entry} on {HOST} requires {', '.join(item['statements'])}. "
-                      f"Required results [x, y, output] {item['statements']['F']['cases']}", flush=True)
+            if diagnostics:
+                print("R0 plan " + json.dumps(plans, sort_keys=True), flush=True)
+                for entry, item in plans.items():
+                    print(f"{entry} on {HOST} requires {', '.join(item['statements'])}. "
+                          f"Required results [x, y, output] {item['statements']['F']['cases']}", flush=True)
             if command == "plan-source":
-                return
-            report = proof_commands(compiler, root / "lean", out, command, build=build)
-            results = source_decision.complete(root, plans, read_packet(PACKET), report, checker, HOST, ENTRIES)
+                return plans, None
+            path = PACKET if packet_path is None else packet_path
+            report = proof_commands(compiler, root / "lean", out, command, build=build, packet_path=path)
+            results = source_decision.complete(root, plans, read_packet(path), report, checker, HOST, ENTRIES)
             check_snapshot(root, snapshot)
-            print("R0 correspondence " + json.dumps(report, sort_keys=True), flush=True)
-            for entry, item in results.items():
-                decision = item["decision"]
-                print(f"{entry} on {HOST} (experimental R0) {decision['disposition']} "
-                      f"for {len(decision['findings'])} obligations.", flush=True)
-            print("R0 evaluations " + json.dumps(results, sort_keys=True), flush=True)
-            return
+            if diagnostics:
+                print("R0 correspondence " + json.dumps(report, sort_keys=True), flush=True)
+                for entry, item in results.items():
+                    decision = item["decision"]
+                    print(f"{entry} on {HOST} (experimental R0) {decision['disposition']} "
+                          f"for {len(decision['findings'])} obligations.", flush=True)
+                print("R0 evaluations " + json.dumps(results, sort_keys=True), flush=True)
+            return plans, results
         run("rustc", "-vV")
         check_version("cargo", f"cargo {rust} ", env, root)
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",

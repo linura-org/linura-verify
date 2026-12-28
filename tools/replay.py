@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 import json
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -95,4 +96,4 @@ def audit(work, packet, policy, store, *, tests=False):
             require(saved.read_bytes() == packet, "lost conflicting evidence")
         print("Q11: real refutation, injected disagreement quarantined", flush=True)
     print("M0 inventory " + json.dumps(dict(policy=policy, packet=sha256(packet).hexdigest(),
-                                            roots=rows, safety=safety), sort_keys=True), flush=True)
+                                            roots=rows, safety=safety), sort_keys=True), file=sys.stderr, flush=True)
