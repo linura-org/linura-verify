@@ -172,7 +172,10 @@ class ArithmeticContractTests(unittest.TestCase):
         blocks = re.findall(r"^```rust\n(.*?)^```", self.doc, re.M | re.S)
         self.assertEqual(len(blocks), 2)
         for name, model in self.models.items():
-            self.assertIn(reference_source(name, model), blocks)
+            expected = reference_source(name, model)
+            self.assertIn(expected, blocks)
+            unit = ROOT / "crates/arithmetic-fixtures/src" / f"{name}.rs"
+            self.assertEqual(unit.read_bytes(), expected.encode("ascii"))
 
     def test_both_guards_have_witnesses(self):
         for name, model in self.models.items():
