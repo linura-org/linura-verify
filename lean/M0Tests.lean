@@ -31,6 +31,17 @@ example : Claims Fixtures.remainingModel Fixtures.remaining Fixtures.remainingCa
   Fixtures.remainingClaims
 example : ¬ Safe Fixtures.badGuard := Fixtures.badGuard_unsafe
 
+-- A missing or unreachable final guard cannot establish branch coverage.
+example : (Body.result (.slot 0) : Program).guardProbe = none := by rfl
+example (w : BranchCases) :
+    ¬ Domain (.result (.ifGt (.byte 0) (.byte 0) (.byte 1) (.byte 0))) w := by
+  rintro ⟨_, probe, hp, ⟨selected, _⟩, _⟩
+  change some (.result (.ifGt (.byte 0) (.byte 0) (.byte 1) (.byte 0)) : Program) =
+    some probe at hp
+  cases hp
+  change (Except.ok 0 : Outcome) = .ok 1 at selected
+  exact (by decide : (0 : Byte) ≠ 1) (Except.ok.inj selected)
+
 -- Swapping the cases preserves both credit outputs (255) but loses D.
 example : ¬ Domain Fixtures.creditModel
     ⟨Fixtures.creditCases.onFalse, Fixtures.creditCases.onTrue⟩ := by

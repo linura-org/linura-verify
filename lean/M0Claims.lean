@@ -6,7 +6,10 @@ namespace M0
     Keep every initializer and both operands. A missing guard has no probe. -/
 def Expr.guardProbe {n : Nat} : Expr n → Option (Expr n)
   | .ifGt a b _ _ => some (.ifGt a b (.byte 1) (.byte 0))
-  | _ => none
+  | .byte _ => none
+  | .slot _ => none
+  | .add _ _ => none
+  | .sub _ _ => none
 
 def Body.guardProbe : {n : Nat} → Body n → Option (Body n)
   | _, .result value => value.guardProbe.map Body.result
