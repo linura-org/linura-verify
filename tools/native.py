@@ -486,6 +486,26 @@ def cold_replay(data):
         publish_packet(packet, data)
         repository.require(exercise("verify-source") == planned, "standalone and replay plans differ")
 
+        # The very same proof packet must not authorize a changed, false
+        # contract. Only alter the disposable consumer's copy.
+        path = root / "contracts/source-cases.json"
+        changed = repository.read_json(path, integer_only=True)
+        row = changed["remaining"][0]
+        row[2] = (row[2] + 1) % 256
+        path.write_text(json.dumps(changed), encoding="ascii")
+        try:
+            run_tool([*cli, "verify-source"], env=env, cwd=root, timeout=600, limit=256 * 1024,
+                     capture_errors=True)
+        except subprocess.CalledProcessError as exc:
+            output = exc.output or b""
+            repository.require(b"unproved remaining clause" in output and b"R0 plan " in output
+                               and planned not in output and b"R0 correspondence " not in output
+                               and b"R0 evaluations " not in output and b"ACCEPTED" not in output,
+                               "changed contract failed outside the clause check or leaked a decision")
+            print("Changed remaining contract rejected without a source decision.", flush=True)
+        else:
+            raise ValueError("wrong required result passed source replay")
+
 
 def check_version(tool, expected, env, cwd):
     actual = run_tool([tool, "--version"], env=env, cwd=cwd, limit=4096).decode().strip()

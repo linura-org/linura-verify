@@ -48,7 +48,7 @@ Publish replayable declarations, a transitive axiom inventory and the list of tr
 | --- | --- | --- |
 | S2.1 | [Closed R0 parser, type and feature checks](docs/decisions/0006-source-correspondence.md), pinned Rust build inventory, source map and independent differential corpus. | Every admitted construct has a documented interpretation. Extra items, macros, wrong widths and conditional configuration are caught. |
 | S2.2 | Checked source-to-model correspondence for the R0 grammar, preserving all required observations. | Reject incorrect bindings, branches or arithmetic in the mapping. Reject a valid proof about a different model. |
-| S2.3 | End-to-end source replay on the clamped subtraction example. | The consumer can change the contract, see the new obligations and reproduce a scoped decision without modifying the evaluator. Q05, Q06, Q10, Q15, Q17 and Q21 apply. |
+| S2.3 | [Per-function source decisions](docs/decisions/0007-source-decisions.md) for both arithmetic examples. | The consumer can change the contract, see the new obligations and reproduce a scoped decision without modifying the evaluator. Q05, Q06, Q10, Q15, Q17 and Q21 apply. |
 
 A source result requires proof that the model corresponds to the submitted Rust function. Until that proof passes, publish only the model result and identify the missing link.
 

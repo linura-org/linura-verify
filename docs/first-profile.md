@@ -152,7 +152,7 @@ The [trust register](../STATUS.md#assumptions-to-audit) names the reviewed model
 | E | The expression produces no external effects. | Prevents silent effects in future extensions. |
 | B | For R0, each admitted input has at least one execution. Every source execution is defined, terminates and maps to the same M0 outcome with matching bindings and observations. | Prevents a proof for an unrelated model from admitting source. |
 
-Derive D, T, S, F and E independently for each model. The result for `credit` cannot discharge an obligation for `remaining`. R0 inherits all five and adds B. The [registry](../contracts/claims.json) gives the direct dependencies. Every root remains mandatory even when one proof covers several statements.
+Derive D, T, S, F and E independently for each model. The result for `credit` cannot discharge an obligation for `remaining`. R0 inherits all five and adds B. The [registry](../contracts/claims.json) gives the direct dependencies. The [source decision experiment](decisions/0007-source-decisions.md) also checks consumer-selected equations against F. Every root remains mandatory even when one proof covers several statements.
 
 - D fixes the input domain. T, S and E each use D.
 - F requires T and S so a returned value covers every pair, with no missing executions or arithmetic failures.

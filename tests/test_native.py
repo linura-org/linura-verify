@@ -145,11 +145,17 @@ class BuildTests(unittest.TestCase):
                 self.assertEqual(packet.read_bytes(), b"fixture")
             for relative in native.SOURCE_INPUTS:
                 self.assertEqual((cwd / relative).exists(), args[-1] != "verify")
+            if kwargs.get("capture_errors"):
+                fixture = "contracts/source-cases.json"
+                original = json.loads((ROOT / fixture).read_bytes())
+                mutated = json.loads((cwd / fixture).read_bytes())
+                self.assertNotEqual(original["remaining"][0][2], mutated["remaining"][0][2])
+                raise subprocess.CalledProcessError(1, args, output=b"R0 plan changed\nunproved remaining clause")
             return b"R0 plan {}\n" + (b"R0 evaluations {}\n" if args[-1] == "verify-source" else b"")
 
-        with patch.object(native, "run_tool", side_effect=command):
+        with patch.object(native, "run_tool", side_effect=command), patch("builtins.print"):
             native.cold_replay(b"fixture")
-        self.assertEqual(calls, ["verify", "plan-source", "verify-source"])
+        self.assertEqual(calls, ["verify", "plan-source", "verify-source", "verify-source"])
 
     def test_documented_digest(self):
         # Derive the byte stream independently of both driver code and Python fixtures.

@@ -25,7 +25,8 @@ Without Make, use `python3 -I -B tools/repository.py bootstrap` and `python3 -I 
 | `make check` | `check` | Run `design`, format and lint checks, Rust tests, the offline corpus, model replay, [source correspondence](docs/decisions/0006-source-correspondence.md) and rejection cases. |
 | `make proofs` | `proofs` | Export and check the [M0 packet](docs/engineering.md#offline-model-replay) in `target/m0-proof-terms.json`. |
 | `make verify` | `verify` | Replay the saved M0 packet offline without the proof producer. |
-| `make verify-source` | `verify-source` | Replay the saved terms and check both exact R0 source units with the pinned Rust front end. |
+| `make plan-source` | `plan-source` | Derive the [source obligations](docs/decisions/0007-source-decisions.md) with rustc and no proof packet. |
+| `make verify-source` | `verify-source` | Replay the saved terms and report an experimental decision for each exact R0 source unit. |
 | `make status` | `status` | Refresh the status page and local badges. Inspect and commit the diff. |
 
 VS Code offers the same commands under **Tasks → Run Task**. The default build task runs `check`. Use a trusted checkout before running any task. In WSL, open the folder inside WSL. Extension recommendations are optional.
