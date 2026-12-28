@@ -3,7 +3,6 @@
 [![Stage: design](docs/badges/stage.svg)](STATUS.md)
 [![License: Apache 2.0](docs/badges/license.svg)](LICENSE)
 [![CI on main](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml)
-[![Architecture: 10 layers](docs/badges/architecture.svg)](ARCHITECTURE.md#verification-layers)
 [![Formal proofs: planned](docs/badges/proofs.svg)](STATUS.md#planned-claims)
 [![Production: unqualified](docs/badges/production.svg)](docs/qualification.md)
 

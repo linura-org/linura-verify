@@ -32,6 +32,6 @@ The registry records the dependencies among proposed claims. The trust entries i
 | S3 | `benchmark` for cold and incremental costs, resource limits, fault injection and recovery. | Record the platform, workload and budgets before comparing versions. Compare incremental decisions with full replay. |
 | S4 | `qualify` for the published support matrix, dependency audits, SBOM, signed provenance, reproducible packaging and rollback. | Complete the [release gates](qualification.md#4-reliability-and-performance) at the exact revision. Require independent review. |
 
-Introduce toolchain, test coverage, replay, security, reproducibility, platform and release indicators only when the corresponding reports exist. Each indicator should link to the specific evidence and identify the scope. Keep detailed results on the status page and limit the README to six to eight badges.
+Introduce toolchain, test coverage, replay, security, reproducibility, platform and release indicators only when the corresponding reports exist. Each indicator should link to the specific evidence and identify the scope. Keep detailed results and architecture counts on the status page. Reserve README badges for project status, license and check results.
 
 Work on [checker assurance](../ROADMAP.md#expansion-tracks) includes proving the admission invariants and evaluating an independent kernel. Keep the trusted base and any shared dependencies visible when comparing checkers.

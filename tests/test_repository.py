@@ -65,6 +65,23 @@ class RegistryTests(unittest.TestCase):
         self.model["claims"]["D"] = ["F"]
         self.reject()
 
+    def test_each_direct_premise_is_required(self):
+        for profile in (self.model, self.source):
+            for claim, deps in profile["claims"].items():
+                for index, premise in enumerate(deps):
+                    with self.subTest(claim=claim, missing=premise):
+                        profile["claims"][claim] = deps[:index] + deps[index + 1:]
+                        self.reject()
+                        profile["claims"][claim] = deps
+
+    def test_acyclic_substitution(self):
+        self.source["claims"]["B"] = ["D", "S"]
+        self.reject()
+
+    def test_malformed_dependency(self):
+        self.model["claims"]["F"] = [["T"], "S"]
+        self.reject()
+
     def test_unknown_dependency(self):
         self.model["claims"]["S"] = ["X"]
         self.reject()

@@ -1,0 +1,40 @@
+{
+  "profile": "arithmetic/v1",
+  "registry_revision": 2,
+  "models": {
+    "credit": {
+      "parameters": ["used", "amount"],
+      "bindings": [
+        ["room", ["sub", ["byte", 255], ["slot", 0]]]
+      ],
+      "result": ["if_gt", ["slot", 1], ["slot", 2],
+                 ["byte", 255], ["add", ["slot", 0], ["slot", 1]]],
+      "witnesses": {
+        "then": [254, 2, 255],
+        "else": [254, 1, 255]
+      }
+    },
+    "remaining": {
+      "parameters": ["balance", "debit"],
+      "bindings": [],
+      "result": ["if_gt", ["slot", 1], ["slot", 0],
+                 ["byte", 0], ["sub", ["slot", 0], ["slot", 1]]],
+      "witnesses": {
+        "then": [2, 5, 0],
+        "else": [5, 2, 3]
+      }
+    }
+  },
+  "layers": {
+    "L1": "required",
+    "L2": "excluded",
+    "L3": "excluded",
+    "L4": "required",
+    "L5": "excluded",
+    "L6": "assumed",
+    "L7": "excluded",
+    "L8": "outside",
+    "L9": "outside",
+    "L10": "outside"
+  }
+}

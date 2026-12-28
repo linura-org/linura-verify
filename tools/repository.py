@@ -36,7 +36,8 @@ def doctor():
     print(f"Python {sys.version.split()[0]} ({sys.executable})", flush=True)
     require(sys.version_info >= (3, 10), "Python 3.10 or newer is required")
     for path in ("README.md", "contracts/claims.json", "examples/check_design.py",
-                 "tests/test_repository.py", "LICENSE"):
+                 "tests/test_repository.py", "tests/test_arithmetic.py", "contracts/arithmetic-v1.json",
+                 "LICENSE"):
         require((ROOT / path).is_file(), f"Missing file: {path}")
 
 
@@ -53,24 +54,29 @@ def check_registry(data, spec):
     labels = re.findall(r"^\| ([A-Z]) \|", spec, re.M)
     require(sorted(labels) == sorted("DTSFEB"), "Missing or duplicate obligation")
     profiles = data["profiles"]
-    require(set(profiles) == {"M0", "R0"}, "Unknown or missing profile")
-    graph = {}
-    for name, parent, claims, assumptions in (
-        ("M0", None, "DTSFE", ["model", "kernel", "host"]),
-        ("R0", "M0", "B", ["frontend", "resources"]),
+    require(isinstance(profiles, dict) and set(profiles) == {"M0", "R0"},
+            "Unknown or missing profile")
+    # Keep this independent of generated status. Check in prerequisite order.
+    resolved = set()
+    for name, parent, premises, assumptions in (
+        ("M0", None, {"D": (), "T": ("D",), "S": ("D",), "F": ("T", "S"), "E": ("D",)},
+         ["model", "kernel", "host"]),
+        ("R0", "M0", {"B": ("D", "T")}, ["frontend", "resources"]),
     ):
         profile = profiles[name]
-        require(set(profile) == {"extends", "assumes", "claims"}
+        require(isinstance(profile, dict) and set(profile) == {"extends", "assumes", "claims"}
                 and profile["extends"] == parent
                 and isinstance(profile["assumes"], list)
                 and sorted(profile["assumes"]) == sorted(assumptions)
                 and isinstance(profile["claims"], dict)
-                and sorted(profile["claims"]) == sorted(claims),
+                and profile["claims"].keys() == premises.keys(),
                 f"{name}: profile shape or scope changed")
-        graph.update(profile["claims"])
-        for key, deps in profile["claims"].items():
-            require(isinstance(deps, list) and len(deps) == len(set(deps))
-                    and set(deps) <= graph.keys(), f"{name}.{key}: invalid dependency")
+        for key, expected in premises.items():
+            deps = profile["claims"][key]
+            require(isinstance(deps, list) and all(isinstance(d, str) for d in deps)
+                    and set(deps) <= resolved and sorted(deps) == sorted(expected),
+                    f"{name}.{key}: direct dependencies disagree with arithmetic/v1")
+            resolved.add(key)
     assumptions = data["assumptions"]
     used = {key for profile in profiles.values() for key in profile["assumes"]}
     require(isinstance(assumptions, dict) and used == assumptions.keys(),
@@ -78,11 +84,6 @@ def check_registry(data, spec):
     for entry in assumptions.values():
         require(isinstance(entry, str) and entry.strip() and entry.isprintable(),
                 "Trust entries must be single-line descriptions")
-    resolved = set()
-    while len(resolved) < len(graph):
-        ready = {key for key, deps in graph.items() if set(deps) <= resolved} - resolved
-        require(ready, "Circular claim dependencies")
-        resolved.update(ready)
 
 
 def check_mapping(architecture, roadmap, qualification):
@@ -170,7 +171,6 @@ def outputs(data, layers, mapping):
     for name, label, value, color in (
         ("stage", "stage", data["stage"], "#2433A5"),
         ("license", "license", "Apache 2.0", "#315B9B"),
-        ("architecture", "architecture", f"{len(layers)} layers", "#315B9B"),
         ("proofs", "formal proofs", "planned", "#52647A"),
         ("production", "production", "unqualified", "#52647A"),
     ):
