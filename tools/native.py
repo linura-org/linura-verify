@@ -198,6 +198,25 @@ def run_tool(args, *, env, cwd, limit=None, timeout=120):
     return bytes(output)
 
 
+def replay(compiler, env, root, out):
+    """Pass only the proof data into a fresh build of the consumer modules."""
+    source = root / "lean"
+    flags = [compiler, "-DwarningAsError=true"]
+    run_tool([*flags, "-o", out / "ProofData.olean", "ProofData.lean"], env=env, cwd=source)
+    run_tool([*flags, "ProofExport.lean"], env=env, cwd=source)
+    packet = source / "proofs.json"
+    if packet.is_symlink() or not packet.is_file() or not 0 < packet.stat().st_size <= 2**20:
+        raise ValueError("Missing or oversized M0 proof packet")
+    clean = out / "consumer"
+    clean.mkdir()
+    packet.replace(clean / "proofs.json")
+    clean_env = dict(env, LEAN_PATH=str(clean), HOME=str(clean), TMPDIR=str(clean))
+    for module in ("M0", "M0Claims", "Arithmetic", "ArithmeticModels", "ProofData", "ProofReplay"):
+        path = f"{module}.lean"
+        shutil.copyfile(source / path, clean / path)
+        run_tool([*flags, "-o", f"{module}.olean", path], env=clean_env, cwd=clean)
+
+
 def check():
     rust, lean, digest, archive = pins()
     rust_bin = rust_tools(rust)
@@ -237,6 +256,7 @@ def check():
         run(compiler, "-DwarningAsError=true", "--run", "FixtureTests.lean", cwd=root / "lean")
         check_corpus("Lean", run(compiler, "-DwarningAsError=true", "--run", "Corpus.lean",
                                  cwd=root / "lean", limit=CORPUS_BYTES))
+        replay(compiler, env, root, out)
 
 
 if __name__ == "__main__":
