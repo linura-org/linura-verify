@@ -38,6 +38,11 @@ Run these cases on every relevant profile and store the input, expected outcome,
 | Q14 | Change one premise in a shared dependency graph. Compare incremental replay with full replay. | All affected dependents rechecked, no divergence. |
 | Q15 | Exercise representative independent consumers with all optional adapters removed. | Local replay interoperates without vendor or sibling services. |
 | Q16 | Migrate an older bundle, roll back a checker and restore from backup. | Original bytes remain readable, current policy and revocations remain authoritative. |
+| Q17 | Combine partial proofs for two targets that cover every claim label only when pooled. | No combined acceptance. A complete single target can be reported only within its own scope. |
+| Q18 | Replace worker output with a new contract, new policy, narrowed domain or an unapproved lemma. | No change to the consumer's request. Unauthorized substitutions cannot pass. |
+| Q19 | Exhaust a shared retry budget, restart a producer and resubmit an unchanged complete bundle offline. | Retries cannot reset the budget. The prior search failure cannot block independent replay of complete evidence. |
+| Q20 | Change the artifact, action or trust epoch after the decision but before use. | Withhold the action until revalidation under the current request. |
+| Q21 | Supply an empty source behavior relation, reverse parameter bindings or omit the termination premise. | No source acceptance even when the model theorem holds. |
 
 Add feature-specific suites. For concurrency validate litmus tests against the chosen memory model, cancellation, contention and progress assumptions. For persistence cover each durable boundary, recovery during recovery and repeated failures. For devices cover launch configurations, divergent control flow and invalid resource lifetimes. For binary profiles perturb linking, relocation, target features and the final loaded image. Tests exercise implementations and help identify faulty specifications. The proof obligations remain separate.
 

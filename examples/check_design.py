@@ -8,6 +8,10 @@ def credit(used, amount):
     return 255 if amount > room else used + amount
 
 
+def remaining(balance, debit):
+    return 0 if debit > balance else balance - debit
+
+
 def bad_guard(used, amount):
     room = 255 - used
     if room == 255:
@@ -27,7 +31,7 @@ def check_arithmetic():
         "constant": lambda u, a: 255,
         "wrapping": lambda u, a: (u + a) % 256,
         "guard_overflow": bad_guard,
-        "equivalent": lambda u, a: 255 if a >= 255 - u else u + a,
+        "equivalent": lambda u, a: u + a if 255 - u > a else 255,
     }
     mismatches = dict.fromkeys(models, 0)
     first = {}
@@ -49,6 +53,17 @@ def check_arithmetic():
     print(f"{pairs} byte pairs per model. Mismatches: {mismatches}")
 
 
+def check_bindings():
+    differences = {"credit": 0, "remaining": 0}
+    for balance, debit in product(range(256), repeat=2):
+        expected = max(0, balance - debit)
+        require(remaining(balance, debit) == expected, (balance, debit))
+        differences["credit"] += credit(balance, debit) != credit(debit, balance)
+        differences["remaining"] += remaining(debit, balance) != expected
+    require(differences == {"credit": 0, "remaining": 65280}, differences)
+    print(f"Reversed input mismatches out of 65536 pairs: {differences}")
+
+
 def summarize(required, proved, refuted, findings):
     # Simulated checker findings. No evidence is read or checked.
     if not required or (proved | refuted) - required:
@@ -62,6 +77,23 @@ def summarize(required, proved, refuted, findings):
     if "open" in findings or proved != required:
         return "INCONCLUSIVE"
     return "ACCEPTED"
+
+
+def check_target_coverage():
+    # Every claim label is scoped to a configuration. Flattening the two
+    # sets to bare labels would mask complementary gaps in the proof sets.
+    claims = "DTSFEB"
+    required = set(product(("target1", "target2"), claims))
+    cases = false_positives_if_pooled = 0
+    for bits in product((False, True), repeat=len(required)):
+        proved = {key for key, bit in zip(sorted(required), bits) if bit}
+        accepted = summarize(required, proved, set(), set()) == "ACCEPTED"
+        require(accepted == all(bits), (proved, accepted))
+        if {label for _, label in proved} == set(claims) and not accepted:
+            false_positives_if_pooled += 1
+        cases += 1
+    require(cases == 4096 and false_positives_if_pooled == 728, cases)
+    print(f"{cases} target combinations. Pooling would misclassify 728.")
 
 
 def check_ordering():
@@ -98,4 +130,6 @@ def check_ordering():
 
 if __name__ == "__main__":
     check_arithmetic()
+    check_bindings()
     check_ordering()
+    check_target_coverage()

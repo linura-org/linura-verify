@@ -10,14 +10,16 @@ The consumer provides the expected subject, requested claim set, scope, protecte
 
 | Record | Required information |
 | --- | --- |
-| Request | Protocol revision, consumer-selected profile and policy revisions, entry points, requested scope, subject identity, target matrix and evaluation time if needed. |
+| Request | Protocol revision, consumer-selected profile and policy revisions, approved contract, entry points, requested scope, action, operating mode, subject identity, target matrix and evaluation time if needed. |
 | Subject | Exact bytes or resolvable content references, kind, source tree, effective dependencies, generated inputs, build recipe, flags, features, environment and artifact identities where applicable. |
 | Contract | Reviewed requirement IDs, formal statements and domains, semantics revision, assumption IDs, observable effects and progress obligations. |
-| Plan | Sorted mandatory roots and transitive obligations, typed edges, coverage inventory and excluded items with checked reasons. Derived independently from the request. |
+| Plan | Sorted mandatory roots and transitive obligations, typed edges, [layer coverage](../ARCHITECTURE.md#layer-coverage) and excluded items with checked reasons. Derived independently from the request. |
 | Evidence node | Claim ID, subject and semantics, exact proposition, evidence kind, checker and version, dependencies, assumptions, bounds, payload identity and provenance. |
 | Bridge | Exact source and destination subjects, relation, observation mapping, premises, direction and proof of preservation for the required property. |
 | Trust snapshot | Approved checker identities, dependencies, axiom set, permitted assumptions, revoked artifacts, policy epoch and validity rules. |
 | Decision | All input identities, per-claim findings, final disposition, unresolved premises, observed bounds, scope, trusted base, reason codes and replay instructions. |
+
+Bind each decision to the complete request, trust snapshot, derived plan and validated evidence identities. Index obligations by proposition, subject, assumptions, semantics and configuration. A short label such as `F` or `B` is for display only. Check each requested target independently, then require all selected targets to pass. Never pool complementary partial results from different configurations.
 
 Use a versioned, canonical encoding with unambiguous types and domain-separated content identities. Proposed v1 metadata uses UTF-8 JSON with a single canonical serialization, unique keys, bounded integers and no floating-point fields. Specify exact canonicalization and publish cross-implementation byte vectors before freezing v1. Store large evidence as length-delimited content addressed objects. Include kind, format revision, length and digest algorithm in each reference. Validate payload bytes before use. Prohibit duplicate identities with different content, ambiguous paths, links escaping the bundle, undeclared inputs, unknown critical fields and implicit network lookups.
 
@@ -54,9 +56,25 @@ A proof-carrying profile requires a replayable proof or an explicitly allowed ch
 | 4 | `INCONCLUSIVE` | Evidence, resources, premises or current trust data are insufficient. | `TIMEOUT`, `MISSING_BRIDGE` |
 | 5 | `ACCEPTED` | Every required claim and bridge passes for the exact request. | `ALL_REQUIRED_CHECKED` |
 
-Only `ACCEPTED` may enable the corresponding action. Include the action and operating mode in the request. Experimental replay can establish a result for evaluation only. A production request requires a currently qualified profile and support matrix. An experimental result cannot authorize deployment. Preserve all detected reasons even when a higher-priority disposition wins. A malformed or false proof is invalid evidence. It does not establish that the implementation is wrong. A bundle claiming completeness while suppressing a mandatory root is invalid. A plan with an explicitly open proof obligation is inconclusive. A known revoked checker is invalid for admission. An unavailable required revocation snapshot yields an inconclusive decision.
+Only `ACCEPTED` may enable the corresponding action. Experimental replay can establish a result for evaluation only. A production request requires a currently qualified profile and support matrix. An experimental result cannot authorize deployment.
 
-Contradictory checked results for the same proposition require quarantine and a trusted-base investigation. An unconfirmed solver witness is a diagnostic to resolve, never an automatic refutation. Require an open finding to remain inconclusive if policy calls for its resolution.
+Preserve all detected reasons even when a higher-priority disposition wins. A malformed or false proof is invalid evidence. It does not establish that the implementation is wrong. A bundle claiming completeness while suppressing a mandatory root is invalid. An explicitly open proof obligation yields an inconclusive decision unless a higher-priority finding applies. A known revoked checker is invalid for admission. An unavailable required revocation snapshot yields an inconclusive decision.
+
+Contradictory checked results for the same proposition require quarantine and a trusted-base investigation. An unconfirmed solver witness is a diagnostic to resolve, never an automatic refutation. If policy requires resolution, the unconfirmed witness leaves an open finding.
+
+### Search, replay and use
+
+A proof attempt is distinct from a submitted bundle. Failure to find a proof within a budget leaves an open goal. Submitting a malformed proof is invalid. A confirmed counterexample is evidence about the exact statement, independent of how much search budget remains.
+
+A consumer must match a decision to the intended action at use time. Verify the current policy and trust epoch, exact artifact, target configuration and any time-sensitive premises again. If a relevant input changed, obtain a fresh decision. Protect the interval to use with the [runtime controls](../ARCHITECTURE.md#8-runtime-boundary). A stale receipt cannot authorize an action. A model or source decision never authorizes a binary rollout.
+
+| Change after successful replay | Required behavior |
+| --- | --- |
+| Worker, prompt or producer removed | Replay the unchanged self-contained evidence under the same policy. |
+| Source bytes changed by a repair | Replan. Reject the old bundle for the revised source, even if every sample still agrees. |
+| Only one target has a complete proof | Report that scope separately. An open required target leaves the combined request inconclusive. |
+| Worker proposes a narrower domain | Preserve the original obligation. A replacement contract needs separate review and a distinct request. |
+| Validity window expires | Withhold the action. Recheck the relevant environmental premises before use. |
 
 ## 4. Specific replay hazards
 

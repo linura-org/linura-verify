@@ -30,6 +30,22 @@ The specification uses natural numbers. For every `u, a` in `0..=255`, the sole 
 | 255, 0 | 255 | Zero increment at saturation |
 | 255, 255 | 255 | Largest mathematical sum |
 
+## A second contract that detects reversed inputs
+
+Saturation is commutative. A translator can accidentally exchange the two inputs and still pass every saturation test. The second example uses `max(0, balance − debit)` over mathematical integers. It checks that the same source correspondence machinery also handles argument order.
+
+```rust
+pub fn remaining(balance: u8, debit: u8) -> u8 {
+    if debit > balance {
+        0u8
+    } else {
+        balance - debit
+    }
+}
+```
+
+This is a separate source unit. On `(5, 2)` the expected result is 3. Swapping the inputs gives 0. For each pair the guard selects zero exactly when subtraction would underflow. The other path computes the mathematical difference within byte range. Use analogous D, T, S, F, E and B obligations below, with F specialized to this second specification. An incorrect binding must fail its structural mapping check even when the function happens to be commutative.
+
 ## Two separately qualified scopes
 
 **M0 · model.** The subject is a canonical, typed expression tree with one function and two byte parameters. Its evaluator returns a byte or a distinguished arithmetic error. Evaluation is strict left to right. Only the selected conditional branch runs. Structural recursion proves termination. No heap, calls or ambient state exist in this model.
@@ -39,7 +55,7 @@ The specification uses natural numbers. For every `u, a` in `0..=255`, the sole 
 ### Proposed R0 boundary
 
 - Rust 2024, one free public function with two `u8` inputs and a `u8` return, a finite list of immutable annotated byte bindings and a final expression. Fixed-width unsigned decimal literals use the `u8` suffix. Input bytes are ASCII, whitespace is explicit, names are unique and no shadowing is allowed.
-- Expressions consist of variables, literals, parentheses, addition, subtraction and conditional expressions. A condition is a strict greater-than comparison of bytes. Both branches return a byte. Checked arithmetic failure is an observable error. Valid proofs must exclude it on all reachable paths.
+- Expressions consist of variables, literals, parentheses, addition, subtraction and conditional expressions. A condition is a strict greater-than comparison of bytes. Both branches return a byte. Checked arithmetic failure is an observable error. R0 requires overflow checks to be enabled. Valid proofs must exclude arithmetic failure on all reachable paths. A wrapping configuration requires a separate interpretation.
 - Require a well-typed, complete parse and agreement with the pinned Rust front end. Establish correspondence of name binding, evaluation order, branch selection, widths, arithmetic and return value. Model the entry point from parameter values to return or failure, under adequate execution resources.
 - Exclude attributes, macros, hidden modules, external crates, casts, calls, recursion, loops, references, heap, traits, generics, unsafe operations, assembly, foreign calls, build scripts, conditional compilation and generated input. Reject trailing items even if the chosen entry point never calls them.
 - Keep the accepted fragment deliberately narrow until the grammar, semantics and mapping are reviewed. A parser accepting extra constructs must return `UNSUPPORTED` for them. A wrong binding or translation is `INVALID`.
@@ -53,11 +69,13 @@ The specification uses natural numbers. For every `u, a` in `0..=255`, the sole 
 | S | The selected path never underflows or overflows. | Rules out errors masked by wrapped arithmetic. |
 | F | The returned byte equals the saturation specification for every pair. | A constant 255 is safe but wrong. |
 | E | The expression produces no external effects. | Prevents silent effects in future extensions. |
-| B | For R0 only, every admitted source behavior maps to the corresponding M0 outcome with the same inputs, observations and defined termination. | Prevents a proof for an unrelated model from admitting source. |
+| B | For R0, each admitted input has at least one execution. Every source execution is defined, terminates and maps to the same M0 outcome with matching bindings and observations. | Prevents a proof for an unrelated model from admitting source. |
 
 **Proof outline.** Since `0 ≤ u ≤ 255`, subtraction gives a representable `r = 255 − u`. If `a > r` then `u + a > 255` and the branch returns 255 without executing an overflowing addition. Otherwise `u + a ≤ 255` and byte addition agrees with natural addition. Both paths return the specified value. The expression structure supplies termination and absence of effects. This reasoning still needs formal checking against the exact expression tree.
 
-For D, T, S, F and E require kernel-checked statements, individually or projected from a checked conjunction. D's branch witnesses are specific to this example. For B require a checked correspondence certificate tied to the source bytes and parser output, or a verified translation with a validated entry point. Keep the semantics definition and any unverified front-end assumptions visible. Differential agreement with Rust is useful for finding errors and cannot discharge B by itself.
+For D, T, S, F and E require kernel-checked statements, individually or projected from a checked conjunction. D's branch witnesses are specific to this example.
+
+For B require a correspondence theorem replayed by the kernel, tying the exact source bytes and binding map to the model. A verified translation may supply this theorem when its entry point and invocation are checked. Prove nonempty source behavior and rule out divergent, undefined or stuck executions for each admitted input. Otherwise a source model with no executions could satisfy a one-way containment check. Keep the semantics definition and any unverified front-end assumptions visible. Differential agreement with Rust is useful for finding errors and cannot discharge B by itself.
 
 ## Decision walkthrough
 
@@ -69,4 +87,10 @@ For D, T, S, F and E require kernel-checked statements, individually or projecte
 
 ## Minimum regression set
 
-The executable exercise compares a hand-written Python model against the independent arithmetic specification for every pair. It also checks wrong constants, wrapping addition, the overflowing guard and a semantically equivalent guard change. An equivalent implementation needs a new subject binding even when it computes the same result. Decision examples exercise the abstract ordering of findings and all 96 subsets of the five model and six source obligations. Only the complete set in each scope passes when there are no other findings. No Rust parser, kernel, compiler, signature validation or replay service is exercised.
+The executable exercise compares a hand-written Python model against the independent arithmetic specification for every pair. It also checks a wrong constant, wrapping addition, the overflowing guard and the equivalent expression `if room > amount { used + amount } else { 255u8 }`. At equality both expressions give 255. The subtraction example checks each pair again with correct and reversed bindings. An equivalent implementation needs a new subject binding even when it computes the same result.
+
+Decision examples exercise the abstract ordering of findings and all 96 subsets of the five model and six source obligations. Only the complete set in each scope passes when there are no other findings.
+
+A second coverage exercise uses two hypothetical targets, each requiring the six source obligations. Each obligation has four possibilities across two targets, giving 4⁶ = 4,096 subsets. Pooling labels would appear complete in 3⁶ = 729 cases. Only one has all twelve obligations, so the exercise checks that the other 728 cannot pass. These are simulated proof labels.
+
+No Rust parser, kernel, compiler, signature validation or replay service is exercised.
