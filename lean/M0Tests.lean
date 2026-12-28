@@ -10,6 +10,9 @@ example : run (.result (.sub overflow (.byte 1))) 0 0 = .error .overflow := by r
 example : run (.result (.add underflow overflow)) 0 0 = .error .underflow := by rfl
 example : run (.result (.ifGt overflow underflow (.byte 1) (.byte 2))) 0 0 =
     .error .overflow := by rfl
+example : run (.result (.sub underflow overflow)) 0 0 = .error .underflow := by rfl
+example : run (.result (.ifGt (.byte 255) underflow overflow overflow)) 0 0 =
+    .error .underflow := by rfl
 
 -- The comparison is strict. Only the selected arm executes.
 example : run (.result (.ifGt (.slot 0) (.slot 1) overflow (.byte 7))) 9 9 = .ok 7 := by rfl
