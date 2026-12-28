@@ -25,11 +25,15 @@ example : run (.bind (.sub (.slot 0) (.slot 1))
     .ok 2 := by rfl
 
 -- Keep these types fixed even if the proof scripts change.
-example : Claims Fixtures.creditModel Fixtures.credit := Fixtures.creditClaims
-example : Claims Fixtures.remainingModel Fixtures.remaining := Fixtures.remainingClaims
+example : Claims Fixtures.creditModel Fixtures.credit Fixtures.creditCases :=
+  Fixtures.creditClaims
+example : Claims Fixtures.remainingModel Fixtures.remaining Fixtures.remainingCases :=
+  Fixtures.remainingClaims
 example : ¬ Safe Fixtures.badGuard := Fixtures.badGuard_unsafe
 
 -- Diagnostic output for review. No admission decision depends on this text.
+#print axioms Fixtures.creditCorrect
+#print axioms Fixtures.remainingCorrect
 #print axioms Fixtures.creditClaims
 #print axioms Fixtures.remainingClaims
 #print axioms Fixtures.badGuard_unsafe

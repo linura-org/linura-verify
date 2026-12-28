@@ -9,11 +9,25 @@ def Body.guardProbe : {n : Nat} → Body n → Option (Body n)
   | _, .result (.ifGt a b _ _) => some (.result (.ifGt a b (.byte 1) (.byte 0)))
   | _, .result _ => none
 
-/-- The type of run admits the full byte square. Both arms must be reachable. -/
-def Domain (p : Program) : Prop :=
+structure Witness where
+  x : Byte
+  y : Byte
+  expected : Byte
+
+structure BranchCases where
+  onTrue : Witness
+  onFalse : Witness
+
+/-- Check both the selected arm and the returned value on the original tree.
+    The two arms can produce the same value at the boundary. -/
+def Witness.Valid (w : Witness) (p probe : Program) (marker : Byte) : Prop :=
+  run probe w.x w.y = .ok marker ∧ run p w.x w.y = .ok w.expected
+
+/-- Witnesses demonstrate reachability. They never restrict the input square. -/
+def Domain (p : Program) (w : BranchCases) : Prop :=
   (∀ a b : Nat, (∃ x y : Byte, x.val = a ∧ y.val = b) ↔ a < 256 ∧ b < 256) ∧
   ∃ probe : Program, p.guardProbe = some probe ∧
-    (∃ x y, run probe x y = .ok 1) ∧ (∃ x y, run probe x y = .ok 0)
+    w.onTrue.Valid p probe 1 ∧ w.onFalse.Valid p probe 0
 
 def Total (p : Program) : Prop :=
   ∀ x y, ∃ result, run p x y = result ∧ ∀ other, run p x y = other → other = result
@@ -39,8 +53,8 @@ inductive Body.Pure : {n : Nat} → Body n → Prop where
       e.Pure → Body.Pure rest → Body.Pure (.bind e rest)
 
 /-- Five distinct projections for one fixed program and specification. -/
-structure Claims (p : Program) (spec : Nat → Nat → Nat) : Prop where
-  domain : Domain p
+structure Claims (p : Program) (spec : Nat → Nat → Nat) (w : BranchCases) : Prop where
+  domain : Domain p w
   total : Total p
   safe : Safe p
   functional : Correct p spec

@@ -1,6 +1,5 @@
 import Arithmetic
 import ArithmeticModels
-import M0Claims
 
 namespace Fixtures
 open M0
@@ -20,13 +19,15 @@ theorem creditCorrect : Correct creditModel credit := by
   rw [Body.eval_bind_ok init]
   change ∃ v : Byte, (if amount.val > 255 - used.val then (.ok 255 : Outcome)
     else checkedAdd used amount) = .ok v ∧ v.val = min 255 (used.val + amount.val)
-  by_cases over : amount.val > 255 - used.val
-  · rw [ite_eq_left over]
+  cases Nat.decLt (255 - used.val) amount.val with
+  | isTrue over =>
+    rw [ite_eq_left over]
     have large : 255 ≤ used.val + amount.val := calc
       255 = used.val + (255 - used.val) := fill.symm
       _ ≤ _ := Nat.add_le_add (Nat.le_refl _) (Nat.le_of_lt over)
     exact ⟨255, rfl, (Nat.min_eq_left large).symm⟩
-  · have small : used.val + amount.val ≤ 255 := calc
+  | isFalse over =>
+    have small : used.val + amount.val ≤ 255 := calc
       used.val + amount.val ≤ used.val + (255 - used.val) :=
         Nat.add_le_add (Nat.le_refl _) (Nat.le_of_not_gt over)
       _ = 255 := fill
@@ -38,21 +39,23 @@ theorem remainingCorrect : Correct remainingModel remaining := by
   intro balance debit
   change ∃ v : Byte, (if debit.val > balance.val then (.ok 0 : Outcome)
     else checkedSub balance debit) = .ok v ∧ v.val = balance.val - debit.val
-  by_cases under : debit.val > balance.val
-  · rw [ite_eq_left under]
+  cases Nat.decLt balance.val debit.val with
+  | isTrue under =>
+    rw [ite_eq_left under]
     exact ⟨0, rfl, (Nat.sub_eq_zero_of_le (Nat.le_of_lt under)).symm⟩
-  · rw [ite_eq_right under, checkedSub, ite_eq_right under]
+  | isFalse under =>
+    rw [ite_eq_right under, checkedSub, ite_eq_right under]
     exact ⟨_, rfl, rfl⟩
 
-theorem creditClaims : Claims creditModel credit where
-  domain := ⟨byteDomain, _, rfl, ⟨254, 2, rfl⟩, ⟨254, 1, rfl⟩⟩
+theorem creditClaims : Claims creditModel credit creditCases where
+  domain := ⟨byteDomain, _, rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
   total := total _
   safe := creditCorrect.safe
   functional := creditCorrect
   effectFree := by unfold creditModel creditWithLimit; repeat constructor
 
-theorem remainingClaims : Claims remainingModel remaining where
-  domain := ⟨byteDomain, _, rfl, ⟨2, 5, rfl⟩, ⟨5, 2, rfl⟩⟩
+theorem remainingClaims : Claims remainingModel remaining remainingCases where
+  domain := ⟨byteDomain, _, rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
   total := total _
   safe := remainingCorrect.safe
   functional := remainingCorrect

@@ -55,6 +55,14 @@ private def checkInventory : IO Unit := do
   let drift := models.setObjVal! "credit" other
   expectError (check (root.setObjVal! "models" drift)) "credit: unexpected model tree"
 
+  -- A different valid else case would pass the arithmetic checks but disagree
+  -- with the branch witness in the theorem statement.
+  let witnesses ← IO.ofExcept (credit.getObjVal? "witnesses")
+  let alternate := witnesses.setObjVal! "else" (toJson [255, 0, 255])
+  let revised := credit.setObjVal! "witnesses" alternate
+  let newCases := models.setObjVal! "credit" revised
+  expectError (check (root.setObjVal! "models" newCases)) "credit: unexpected branch witnesses"
+
 def main : IO Unit := do
   checkInventory
   checkExecution
