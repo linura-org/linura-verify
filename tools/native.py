@@ -229,6 +229,7 @@ def check():
         for module in ("Arithmetic", "M0", "M0Tests", "ModelFixtures"):
             run(compiler, "-DwarningAsError=true", "-o", out / f"{module}.olean",
                 f"{module}.lean", cwd=root / "lean")
+        run(compiler, "-DwarningAsError=true", "--run", "FixtureTests.lean", cwd=root / "lean")
         check_corpus("Lean", run(compiler, "-DwarningAsError=true", "--run", "Corpus.lean",
                                  cwd=root / "lean", limit=CORPUS_BYTES))
 
