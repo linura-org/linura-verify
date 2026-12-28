@@ -1,6 +1,6 @@
 {
   "schema": "linura-verify.design/v1",
-  "revision": 1,
+  "revision": 2,
   "stage": "design",
   "functions": ["credit", "remaining"],
   "assumptions": {

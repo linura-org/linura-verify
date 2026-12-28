@@ -8,7 +8,7 @@
 
 ## Planned claims
 
-Registry revision 1. Each ID below names one design obligation. The [specification](docs/first-profile.md#obligations-for-the-example) defines the letters. R0 requires all M0 claims for the same function plus B. The dependencies column lists direct prerequisites.
+Registry revision 2. Each ID below names one design obligation. The [specification](docs/first-profile.md#obligations-for-the-example) defines the letters. R0 requires all M0 claims for the same function plus B. The dependencies column lists direct prerequisites.
 
 | Claim | Depends on | Formal evidence |
 | --- | --- | --- |

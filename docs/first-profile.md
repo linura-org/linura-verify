@@ -1,5 +1,7 @@
 # Verifying byte arithmetic
 
+**S0.1 · arithmetic/v1 · design contract, registry revision 2.** The [profile fixtures](../contracts/arithmetic-v1.json) identify the two reference models, branch witnesses and layer coverage. The [decision record](decisions/0002-arithmetic.md) explains the restrictions. This revision defines the statements to prove. It confers no admission or qualification.
+
 Both examples use the same Rust subset. Addition tests how the implementation handles overflow. Subtraction reveals whether the translation reversed the arguments.
 
 The Rust functions below are examples for the proposed verifier. The [Python script](../examples/check_design.py) checks their arithmetic models and illustrates the [admission rules](admission.md). Formal proofs are planned.
@@ -44,40 +46,107 @@ pub fn remaining(balance: u8, debit: u8) -> u8 {
 }
 ```
 
-This is a separate source unit. On `(5, 2)` the expected result is 3. Swapping the inputs gives 0. For each pair the guard selects zero exactly when subtraction would underflow. The other path computes the mathematical difference within byte range. The same six obligations apply to both examples. Only the formula for the return value changes. An incorrect binding must fail its structural mapping check even when the function happens to be commutative.
+This is a separate source unit. On `(5, 2)` the expected result is 3. Swapping the inputs gives 0. For each pair the guard selects zero exactly when subtraction would underflow. The other path computes the mathematical difference within byte range. The same six obligation kinds apply independently to each function, with its own bindings, branch witnesses and result formula. An incorrect binding must fail its structural mapping check even when the function happens to be commutative.
 
 ## Model and source claims
 
-**M0 · model.** The subject is a canonical, typed expression tree with one function and two byte parameters. Its evaluator returns a byte or a distinguished arithmetic error. Evaluation is strict left to right. Only the selected conditional branch runs. Structural recursion proves termination. No heap, calls or ambient state exist in this model.
+An M0 request names a finite expression tree and one of the two mathematical contracts. An R0 request also names the exact source bytes, the function, the Rust configuration and its mapping to M0. A model decision cannot authorize source code. Neither profile covers a binary.
 
-**R0 · Rust source.** The subject is one exact source unit in the approved grammar and configuration, with a checked mapping to M0 and explicit Rust semantic assumptions. A successful M0 proof alone cannot satisfy R0. The first Rust claim ends at source semantics. Binary execution is outside both profiles.
+### M0 evaluation
 
-### Rust subset for R0
+Let `U = {0, …, 255}`. A model contains exactly two positional parameters, an ordered sequence of immutable bindings and a final expression. Slots 0 and 1 hold the inputs. Binding `i`, numbered from zero, initializes slot `2 + i`. Only earlier slots are visible in its initializer. All slots and expressions have byte type. Names in the fixtures record the source correspondence.
 
-- Rust 2024, one free public function with two `u8` inputs and a `u8` return, a finite list of immutable annotated byte bindings and a final expression. Fixed-width unsigned decimal literals use the `u8` suffix. Input bytes are ASCII, whitespace is explicit, names are unique and no shadowing is allowed.
-- Expressions consist of variables, literals, parentheses, addition, subtraction and conditional expressions. A condition is a strict greater-than comparison of bytes. Both branches return a byte. Checked arithmetic failure is an observable error. R0 requires overflow checks to be enabled. Valid proofs must exclude arithmetic failure on all reachable paths. A wrapping configuration requires a separate interpretation.
-- Require a well-typed, complete parse and agreement with the pinned Rust front end. Establish correspondence of name binding, evaluation order, branch selection, widths, arithmetic and return value. Model the entry point from parameter values to return or failure, under adequate execution resources.
-- Exclude attributes, macros, hidden modules, external crates, casts, calls, recursion, loops, references, heap, traits, generics, unsafe operations, assembly, foreign calls, build scripts, conditional compilation and generated input. Reject trailing items even if the chosen entry point never calls them.
-- Keep the accepted fragment deliberately narrow until the grammar, semantics and mapping are reviewed. A parser accepting extra constructs must return `UNSUPPORTED` for them. A wrong binding or translation is `INVALID`.
+| Expression | Static checks | Evaluation |
+| --- | --- | --- |
+| `byte(n)` | Integer in U | Return n. |
+| `slot(i)` | Nonnegative integer below the current slot count | Return slot i. |
+| `add(a,b)` | Two byte expressions | Compute their mathematical sum. Signal overflow above 255. |
+| `sub(a,b)` | Two byte expressions | Compute their mathematical difference. Signal underflow below 0. |
+| `if_gt(a,b,t,f)` | Four byte expressions | Compare the first two values as unsigned bytes. Evaluate t if the first exceeds the second, otherwise f. |
+
+Check the full tree, including both conditional branches, before evaluation. Reject cycles, wrong arity, unknown constructors, invalid slots and malformed literals. The fixture notation uses tagged arrays. For example, `["slot", 0]` denotes the first parameter. Boolean and floating-point JSON values cannot stand for integers. A witness triple contains two inputs and the expected output for the indicated branch of the final conditional. These are development fixtures, separate from the future evidence encoding.
+
+Evaluate bindings in order, including unused ones. Evaluate operands from left to right. The first arithmetic failure ends evaluation immediately. The model has three possible outcomes per evaluation, `return(n)`, `overflow` or `underflow`. The latter two represent the direction of an arithmetic error. Execution produces no external events. Ill-formed trees have no evaluation judgment. Resource exhaustion in a tool leaves a check incomplete and is never an M0 outcome.
+
+For example, `(255 + 1) - 1` signals overflow even though the mathematical result fits. In `credit(254, 2)` the unselected sum would overflow, but execution returns 255. These cases distinguish eager operand evaluation from branch selection.
+
+### R0 grammar
+
+The input is a single ASCII Rust 2024 library source unit. The selected function name must match the contract. The grammar consumes the entire file. Quoted strings are literal tokens, square brackets denote an option and braces outside quotes denote repetition.
+
+```ebnf
+unit    = "pub" "fn" name "(" param "," param ")" "->" "u8"
+          "{" { binding } expr "}" EOF ;
+param   = name ":" "u8" ;
+binding = "let" name ":" "u8" "=" expr ";" ;
+expr    = sum | "if" sum ">" sum "{" expr "}" "else" "{" expr "}" ;
+sum     = atom { ( "+" | "-" ) atom } ;
+atom    = name | literal | "(" expr ")" ;
+```
+
+- Scan maximal words. A name matches `[a-z][a-z0-9_]*` excluding `u8` and all Rust 2024 [strict and reserved keywords](https://doc.rust-lang.org/reference/keywords.html). A literal is a single word matching `(0|[1-9][0-9]{0,2})u8` with value at most 255. A word is a maximal run of ASCII letters, digits or underscores. Adjacent words require whitespace. The arrow is one contiguous token.
+- The only whitespace is space, horizontal tab, LF or CRLF, allowed between tokens and at file boundaries. Reject a byte order mark, comments, attributes, directives, trailing items and alternate literal forms. There is no implicit preprocessing.
+- Function, parameter and binding names must be distinct. Resolve each use to an earlier parameter or binding. Reject shadowing, unbound names and forward references, including in a branch that never executes.
+- Fold `+` and `-` left to right at the same precedence. Parentheses group expressions. A conditional used as an arithmetic operand must be parenthesized. The guard is a strict unsigned comparison. There are no calls, mutable assignments, macros, casts, loops, references, unsafe operations, foreign functions or ambient state.
+- Require Rust 2024, `-C overflow-checks=yes`, the recorded target, a pinned front end and a successful type check of the whole unit under the declared settings. Build scripts, generated input and external crates are outside R0. No executable, layout or timing guarantees follow from this choice.
+
+The [Rust Reference on operands](https://doc.rust-lang.org/reference/expressions.html), [arithmetic overflow](https://doc.rust-lang.org/reference/expressions/operator-expr.html) and [branch selection](https://doc.rust-lang.org/reference/expressions/if-expr.html) provides the language context. This grammar intentionally admits only a subset. A syntactically eligible unit must still agree with the pinned front end.
+
+### Source correspondence
+
+Bind the exact file before removing whitespace or parentheses. Preserve the ordered parameter names and assign a slot to each declaration. Translate literals, variable uses, addition, subtraction and conditionals to the five constructors above. Record the byte span of each declaration and use, with zero-based offsets and the end excluded. Check that each use maps to the correct declaration. No operand exchange, folding, dead-code elimination or branch reordering is permitted in this mapping.
+
+The source observation consists of completion, return value or checked arithmetic failure, and external events. Normalize an arithmetic panic at the originating operation to the corresponding M0 arithmetic failure for comparison. S rules out either failure on every admitted input. Other panics, divergent or stuck executions and undefined behavior cannot be hidden by the projection.
+
+| Case | Required treatment |
+| --- | --- |
+| Valid Rust using `>=`, an extra function, a macro or wrapping configuration | `UNSUPPORTED` for R0. |
+| Malformed syntax, duplicate binding, unbound variable or invalid byte value | `INVALID` input. |
+| Correct output on all samples but a different binding map in the submitted evidence | `INVALID` correspondence evidence. |
+| Missing correspondence proof or an exhausted search budget | `INCONCLUSIVE` if no higher-priority finding applies. |
+| Independently confirmed overflow at an admitted input | `REFUTED` for the safety claim of that subject. |
+
+Follow the [decision precedence](admission.md#3-decision-procedure) for mixed findings. A valid Rust feature outside this grammar is outside the profile even if it could be rewritten into the fragment.
+
+### Layer coverage
+
+The [architecture](../ARCHITECTURE.md#verification-layers) defines the layers. For both examples, `required` creates proof obligations, `excluded` requires a checked feature exclusion, `assumed` is an explicit premise, and `outside` makes no claim about that layer.
+
+| Layer | Treatment | Basis |
+| --- | --- | --- |
+| L1 | required | M0 typing and evaluation. R0 additionally requires the complete source mapping. |
+| L2 | excluded | Byte values only. No references, allocations or pointer operations. |
+| L3 | excluded | No unsafe blocks, raw pointers or FFI. |
+| L4 | required | The individual contracts below cover all byte pairs. |
+| L5 | excluded | No concurrency, shared variables or asynchronous effects. |
+| L6 | assumed | Sufficient execution resources for the Rust function. No stack, time or allocation budget is proved. |
+| L7 | excluded | No durable state, protocol, transaction or recovery. |
+| L8 | outside | No claim about compiler transformations. |
+| L9 | outside | No executable or linkage claim. |
+| L10 | outside | No claim about deployed hardware, drivers or operating systems. |
+
+The [trust register](../STATUS.md#assumptions-to-audit) names the reviewed model, proof kernel, checking host, source interpretation and execution resource premise. M0 evaluation is mathematical. The execution resource premise applies to R0. Both profiles rely on a functioning replay host. The source mapping itself must be proved even when the front-end interpretation is trusted.
 
 ## Obligations for the example
 
 | ID | Required statement | Why it matters |
 | --- | --- | --- |
-| D | Domain is all 65,536 byte pairs. Both branches have witnesses. | Rules out an accidental empty or narrowed domain. |
+| D | The admitted domain equals U × U. Witness both outcomes of the reference function's final guard. | Rules out an accidental empty or narrowed domain. |
 | T | Evaluation terminates and has exactly one outcome for each admitted input. | Rules out partial correctness by divergence or an empty behavior set. |
 | S | The selected path never underflows or overflows. | Rules out errors masked by wrapped arithmetic. |
-| F | The returned byte equals the saturation specification for every pair. | A constant 255 is safe but wrong. |
+| F | Every pair returns the specified byte. For credit use min(255, u + a). For remaining use max(0, balance − debit). | A constant 255 is safe but wrong. |
 | E | The expression produces no external effects. | Prevents silent effects in future extensions. |
 | B | For R0, each admitted input has at least one execution. Every source execution is defined, terminates and maps to the same M0 outcome with matching bindings and observations. | Prevents a proof for an unrelated model from admitting source. |
 
-**Proof outline.** Since `0 ≤ u ≤ 255`, subtraction gives a representable `r = 255 − u`. If `a > r` then `u + a > 255` and the branch returns 255 without executing an overflowing addition. Otherwise `u + a ≤ 255` and byte addition agrees with natural addition. Both paths return the specified value. The expression structure supplies termination and absence of effects. This reasoning still needs formal checking against the exact expression tree.
+Derive D, T, S, F and E independently for each model. The result for `credit` cannot discharge an obligation for `remaining`. R0 inherits all five and adds B. The [registry](../contracts/claims.json) gives the direct dependencies. Every root remains mandatory even when one proof covers several statements.
 
-For D, T, S, F and E require kernel-checked statements, individually or projected from a checked conjunction. D's branch witnesses are specific to this example.
+**Saturating addition.** Since `0 ≤ u ≤ 255`, subtraction gives a representable `r = 255 − u`. If `a > r` then `u + a > 255` and the branch returns 255 without executing an overflowing addition. Otherwise `u + a ≤ 255` and byte addition agrees with natural addition. Both paths return the specified value. The expression structure supplies termination and absence of effects. This reasoning still needs formal checking against the exact expression tree.
+
+**Clamped subtraction.** If the debit exceeds the balance, the guard returns zero before evaluating the difference. Otherwise the difference lies between zero and the original balance, inclusive. Each branch therefore agrees with the contract and avoids underflow.
+
+D, T, S, F and E require kernel-checked statements, individually or projected from a checked conjunction. The witnesses for D establish reachability only. The domain and all universal statements still range over U × U.
 
 For B require a correspondence theorem replayed by the kernel, tying the exact source bytes and binding map to the model. A verified translation may supply this theorem when its entry point and invocation are checked. Prove nonempty source behavior and rule out divergent, undefined or stuck executions for each admitted input. Otherwise a source model with no executions could satisfy a one-way containment check. Keep the semantics definition and any unverified front-end assumptions visible. Differential agreement with Rust is useful for finding errors and cannot discharge B by itself.
-
-The [claim registry](../contracts/claims.json) assigns these obligations to each function. The [generated inventory](../STATUS.md#planned-claims) lists the direct dependencies. The source profile inherits the model obligations for the same function. A proof of B alone is insufficient.
 
 ## Decision walkthrough
 
