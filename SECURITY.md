@@ -18,7 +18,7 @@ Repository scripts and editor tasks execute code from the checkout. Review them 
 
 ## Experimental proof packets
 
-Use `make verify` only with [development packets](docs/decisions/0005-model-replay.md) from a reviewed checkout. The [restricted worker](docs/decisions/0005-model-replay.md#isolation-and-disagreements) requires Landlock and libseccomp. The rest of the checkout still executes as the caller. Protect the local quarantine from deletion. Keep the checkout, local model definitions, compiler archive digest and axiom policy under consumer control. Do not install producer modules, plugins or scripts in the consumer environment.
+Use `make verify` and `make verify-source` only with [development packets](docs/decisions/0005-model-replay.md) from a reviewed checkout. The [restricted worker](docs/decisions/0005-model-replay.md#isolation-and-disagreements) requires Landlock and libseccomp. The rest of the checkout still executes as the caller. Protect the local quarantine from deletion. Keep the checkout, local model definitions, compiler archive digest and axiom policy under consumer control. Do not install producer modules, plugins or scripts in the consumer environment. Source replay runs the Rust front end outside the restricted Lean worker. Use only the two reviewed R0 files. The source report includes identifiers and byte offsets.
 
 ## Build threat model
 

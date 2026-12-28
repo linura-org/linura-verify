@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from pathlib import Path
+import random
 import sys
 import unittest
 
@@ -31,6 +32,28 @@ class SourceTests(unittest.TestCase):
             self.assertEqual(raw[decl:limit], raw[start:end])
             self.assertLess(limit, start)
             self.assertEqual(decl, raw.index(name.encode() + b":"))
+
+    def test_mutated_source_locations(self):
+        # A mutation can remain legal R0. Check span consistency in either case.
+        rng = random.Random(827)
+        alphabet = b"abcdefgh0123456789>=-+x ()\t;{}\r\n"
+        for entry in ("credit", "remaining"):
+            original = (ROOT / "crates/arithmetic-fixtures/src" / f"{entry}.rs").read_bytes()
+            for _ in range(6000):
+                pos = rng.randrange(len(original) + 1)
+                end = pos + rng.randrange(6)
+                edit = bytes(rng.choice(alphabet) for _ in range(rng.randrange(5)))
+                data = original[:pos] + edit + original[end:]
+                try:
+                    parsed = r0.Parser(data).unit(entry)
+                except r0.SourceError as exc:
+                    self.assertTrue(0 <= exc.offset <= len(data), data)
+                    continue
+                for name, start, stop, slot, decl, limit in parsed["uses"]:
+                    self.assertEqual(data[start:stop], name.encode(), data)
+                    self.assertEqual(parsed["declarations"][slot + 1], (slot, (name, decl, limit)), data)
+                    self.assertEqual(data[decl:limit], name.encode(), data)
+                    self.assertLess(limit, start, data)
 
     def test_precedence_and_grouping(self):
         leaf = ["slot", 0]

@@ -121,7 +121,8 @@ def rust_tools(rust, *, compiler_only=False):
     rustc = subprocess.check_output(["rustup", "which", "--toolchain", toolchain, "rustc"],
                                     text=True, cwd="/", env=env, timeout=30).strip()
     rust_bin = Path(rustc).parent
-    tools = ("rustc",) if compiler_only else ("cargo", "rustc", "rustfmt", "cargo-fmt", "cargo-clippy", "clippy-driver")
+    tools = ("rustc",) if compiler_only else (
+        "cargo", "rustc", "rustfmt", "cargo-fmt", "cargo-clippy", "clippy-driver")
     for tool in tools:
         if not (rust_bin / tool).is_file() or not os.access(rust_bin / tool, os.X_OK):
             raise ValueError(f"Missing {tool} in {toolchain}. Run make bootstrap first.")

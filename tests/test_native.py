@@ -380,6 +380,17 @@ class InstallationTests(unittest.TestCase):
                     native.bootstrap()
                 self.assertEqual(list(Path(tmp).iterdir()), [])
 
+    def test_source_only_toolchain_does_not_require_cargo(self):
+        with TemporaryDirectory() as tmp, patch.object(native.shutil, "which", return_value="rustup"):
+            rustc = Path(tmp) / "rustc"
+            rustc.touch(mode=0o755)
+            results = [f"1.0.0-{native.HOST}", str(rustc)]
+            with patch.object(native.subprocess, "check_output", side_effect=results * 2), patch.object(
+                    native.os, "access", return_value=True):
+                self.assertEqual(native.rust_tools("1.0.0", compiler_only=True), rustc.parent)
+                with self.assertRaisesRegex(ValueError, "Missing cargo"):
+                    native.rust_tools("1.0.0")
+
     def test_missing_rust_does_not_trigger_install(self):
         with patch.object(native.shutil, "which", return_value="/bin/rustup"):
             with patch.object(native.subprocess, "check_output", return_value="stable") as lookup:

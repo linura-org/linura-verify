@@ -22,6 +22,16 @@ class InventoryTests(unittest.TestCase):
     def audit(self, rows, policy=None):
         return replay.reconcile(rows, b"retained", policy or self.policy, self.store)
 
+    def test_inventory_input_limits_and_duplicate_keys(self):
+        path = self.store.parent / "inventory.json"
+        path.write_text(json.dumps(self.rows), encoding="ascii")
+        self.assertEqual(replay.read_inventory(path.parent), self.rows)
+        for raw in (b"", b" " * 8193, b"[" * 9 + b"]" * 9,
+                    b'{"root":"a","root":"b"}', b'"' + b"a" * 257 + b'"'):
+            with self.subTest(raw=raw[:30]), self.assertRaises(ValueError):
+                path.write_bytes(raw)
+                replay.read_inventory(path.parent)
+
     def test_refutation_separate_from_other_models(self):
         self.assertEqual(self.audit(self.rows), {"Fixtures.creditModel": "PROVED",
                                                 "Fixtures.remainingModel": "PROVED",
