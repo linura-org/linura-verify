@@ -1,0 +1,62 @@
+import Lean.Data.Json
+import M0
+
+/- Adapter for the repository's development fixtures. Validation errors are
+   distinct from arithmetic failures in a well-scoped program. -/
+namespace ModelFixtures
+open Lean
+
+def expression (n : Nat) : Nat → Json → Except String (M0.Expr n)
+  | 0, _ => .error "fixture expression exceeds the depth limit"
+  | fuel + 1, json => do
+    match (← json.getArr?).toList with
+    | [.str "byte", value] =>
+      let v ← value.getNat?
+      if h : v < 256 then return .byte ⟨v, h⟩ else throw "invalid byte"
+    | [.str "slot", index] =>
+      let i ← index.getNat?
+      if h : i < n then return .slot ⟨i, h⟩ else throw "unbound slot"
+    | [.str "add", a, b] =>
+      return .add (← expression n fuel a) (← expression n fuel b)
+    | [.str "sub", a, b] =>
+      return .sub (← expression n fuel a) (← expression n fuel b)
+    | [.str "if_gt", a, b, yes, no] =>
+      return .ifGt (← expression n fuel a) (← expression n fuel b)
+        (← expression n fuel yes) (← expression n fuel no)
+    | _ => throw "unknown constructor or wrong arity"
+
+private def body (result : Json) (n : Nat) (names : List String) :
+    List Json → Except String (M0.Body n)
+  | [] => do return .result (← expression n 128 result)
+  | binding :: rest => do
+    let [key, value] := (← binding.getArr?).toList | throw "invalid binding"
+    let name ← key.getStr?
+    if name.isEmpty || names.contains name then throw "ambiguous binding"
+    let initial ← expression n 128 value
+    let tail ← body result (n + 1) (name :: names) rest
+    return .bind initial tail
+
+def program (entry : String) (json : Json) : Except String M0.Program := do
+  if (← json.getObj?).size != 4 then throw "unexpected model fields"
+  let _ ← json.getObjVal? "witnesses"
+  let params ← json.getObjVal? "parameters"
+  let [x, y] := (← params.getArr?).toList | throw "expected two byte parameters"
+  let a ← x.getStr?
+  let b ← y.getStr?
+  if a.isEmpty || b.isEmpty || a == b || a == entry || b == entry then
+    throw "ambiguous parameter"
+  let bindings ← json.getObjVal? "bindings"
+  body (← json.getObjVal? "result") 2 [entry, a, b] (← bindings.getArr?).toList
+
+def load (text : String) : Except String (M0.Program × M0.Program) := do
+  let root ← Json.parse text
+  let profile ← root.getObjVal? "profile"
+  let revision ← root.getObjVal? "registry_revision"
+  if (← profile.getStr?) != "arithmetic/v1" || (← revision.getNat?) != 2 then
+    throw "unsupported fixture revision"
+  let models ← root.getObjVal? "models"
+  let credit ← program "credit" (← models.getObjVal? "credit")
+  let remaining ← program "remaining" (← models.getObjVal? "remaining")
+  return (credit, remaining)
+
+end ModelFixtures

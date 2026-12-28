@@ -116,7 +116,7 @@ def stage_sources(out):
             config = parent / ".cargo" / name
             if config.exists() or config.is_symlink():
                 raise ValueError(f"Unreviewed Cargo configuration: {config}")
-    paths = [Path("Cargo.toml"), Path("Cargo.lock")]
+    paths = [Path("Cargo.toml"), Path("Cargo.lock"), Path("contracts/arithmetic-v1.json")]
     for folder in ("crates", "lean"):
         paths.extend(path.relative_to(ROOT) for path in (ROOT / folder).rglob("*")
                      if path.suffix in {".rs", ".toml", ".lean"})
@@ -226,8 +226,9 @@ def check():
             binary = out / "target" / profile / PACKAGE
             check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
 
-        run(compiler, "-DwarningAsError=true", "-o", out / "Arithmetic.olean",
-            "Arithmetic.lean", cwd=root / "lean")
+        for module in ("Arithmetic", "M0", "M0Tests", "ModelFixtures"):
+            run(compiler, "-DwarningAsError=true", "-o", out / f"{module}.olean",
+                f"{module}.lean", cwd=root / "lean")
         check_corpus("Lean", run(compiler, "-DwarningAsError=true", "--run", "Corpus.lean",
                                  cwd=root / "lean", limit=CORPUS_BYTES))
 
