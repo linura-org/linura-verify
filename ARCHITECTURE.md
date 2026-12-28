@@ -8,9 +8,9 @@ A proof may be valid for a model while the corresponding source claim is still o
 
 Rust is the first supported language in the design. Other languages and targets can reuse the evidence format and replay protocol. Each needs its own semantics, translation rules and conformance tests.
 
-The initial design uses one Rust workspace. The CLI and library share one evaluator in a trusted process. Proof search runs in isolated worker processes. The checker has no runtime dependency on a worker, network service, privileged daemon, accelerator or sibling repository. This repository owns its fixtures, trust configuration and release process.
+The prototype uses one Rust workspace. The [Python CLI and library](docs/decisions/0008-offline-interface.md) share one evaluator. A local driver invokes the pinned Rust front end for source checks and a restricted Lean process for proof replay. The [producer runs separately](docs/decisions/0009-local-evidence.md#producer-isolation-and-attempts). Replay needs no producer, network service, privileged daemon, accelerator or sibling repository. This repository owns its fixtures, trust configuration and release process.
 
-Organizations supply their own policies and deployment rules. Cargo, editor, CI, registry and remote worker integrations use versioned interfaces. Removing these integrations must leave local replay intact.
+The [implementation audit](ROADMAP.md#implementation-audit) distinguishes the current experiment from the design below. In the wider design, organizations supply their own policies and deployment rules. Cargo, editor, CI, registry and remote worker integrations use versioned interfaces. Removing these integrations must leave local replay intact.
 
 ## Limits of verification
 
@@ -74,6 +74,16 @@ For each claim list everything whose incorrect behavior could make a false claim
 The initial model profile trusts the reviewed domain and model, a pinned Lean kernel with a declared foundational axiom set, statement reconstruction and the replay host. Source claims add a source semantics and correspondence check. An ordinary compiler introduces a further trust dependency for executable use. A reproducible build establishes artifact identity, never semantic equivalence by itself.
 
 Minimize this base by separating search from checking, replaying declarations in a clean environment and replacing trusted translations with checked refinements. Multiple tools agreeing is useful diagnostic evidence. Shared front ends and common semantic mistakes can make them agree incorrectly.
+
+### Checking the admission rules
+
+The [Lean composition theorem](lean/SourceClaims.lean) connects a source mapping and a model proof. The [Python decision procedure](tools/evidence.py) checks how findings cover a request. Track J will model the [admission contract](docs/admission.md#3-decision-procedure) in Lean. The proof must distinguish the rules for typed records from the decoder and the kernel that supply their inputs.
+
+- **Coverage.** Given valid kernel findings, prove that `ACCEPTED` implies a nonempty set of required roots for every requested target. Each root, bridge and transitive premise must have matching evidence under the approved semantics and assumptions. A fact from another subject needs a checked bridge. No import can justify itself.
+- **Policy.** Prove that each accepted finding binds to the submitted evidence and an eligible checker. A missing premise, a revoked dependency or a conflict precludes acceptance. Prove the specified disposition precedence for mixed failures.
+- **Decoding.** Prove separately that decoding preserves the identities and meaning of valid records and that malformed bytes cannot lead to acceptance.
+
+Run the [existing vectors](contracts/vectors/README.md) and mutations through the model and the implementation. Compare dispositions and reasons, minimize disagreements and keep the failing inputs. Keep the decoder and decision code in the trusted base until a checked refinement connects them to the model. Replaying with a second kernel addresses a different risk. Both kernels can still share a faulty statement generator.
 
 ## Specifications and change control
 
@@ -158,6 +168,19 @@ The [first profile](docs/first-profile.md) covers a small arithmetic language. E
 
 Use a typed representation for claims and interfaces. Preserve backend-specific terms and semantics alongside it. Rust MIR is a possible extraction point. A parser or MIR exporter gets no automatic authority to define what the original Rust meant. Resolve unsupported macros, build scripts, native libraries, dynamic dispatch or dependencies conservatively. A changed feature combination is a distinct subject unless a checked family theorem covers it.
 
+For the next source profile, derive the driver's entry list and the replay checker's expected goals from one versioned, consumer-approved inventory. Extend the [registry](contracts/claims.json) and [planner](tools/source_decision.py) to bind each exact source unit and configuration to a typed contract, domain, effects, witnesses and correspondence obligations. The consumer resolves declarations and imports, checks the inventory against the requested scope and derives the graph. Reject ambiguous names, missing entries and unclassified reachable behavior. Keep the [exact R0 mapping](docs/decisions/0006-source-correspondence.md) as a regression fixture.
+
+A new function in an existing language fragment should need only a reviewed entry, contract and proofs. A new construct requires separate semantic rules and a preservation argument. Keep original bytes and source spans even if a later profile permits alternate spellings. Require a checked mapping before sharing evidence across such spellings.
+
+### Reusing evidence across changes
+
+The [local store](docs/decisions/0009-local-evidence.md#invalidation) shares proof bytes. Today each statement binds the complete request, so either R0 file can invalidate both graphs. Selective replay needs a separate identity for a fact and a checked connection from that fact to the new request. Preserve the current record format and full replay path until a versioned profile supplies that connection.
+
+1. Reconstruct the requested graph from current inputs. For each fact bind the typed proposition, source, definitions, semantics, target configuration, assumptions, proof rules, checker and typed premise identities. The consumer derives this dependency set. Keep proof identity separate so an alternative proof must itself be checked.
+2. Compare the old and new graphs. Start with changed, added or removed facts and edges. Follow reverse dependencies in both graphs so a removed edge cannot hide an affected caller. Treat the index as a hint. If its completeness cannot be established, rebuild from the current inputs and run full replay.
+3. Recheck affected facts in dependency order. Import an unchanged fact only through a proof or certificate permitted by the profile. Check its dependency closure against current policy, revocations and the new root. If the profile requires full kernel replay, retain that requirement. Follow the [admission rules](docs/admission.md#3-decision-procedure) for missing, invalid and conflicting evidence.
+4. Derive a fresh decision for the whole request. On disagreement with a clean replay, withhold the affected result, preserve both traces and disable reuse for that scope pending investigation.
+
 ## Compilation and composition
 
 Compose a component only when its caller establishes its preconditions, its guarantees imply the caller's needs and the two agree about effects, resource ownership and failure modes. Bind every imported fact to its exact contract. Use an explicit induction, invariant or assume-guarantee proof for recursive components. Cyclic references alone cannot discharge one another.
@@ -189,6 +212,12 @@ The [experimental CLI and library](docs/decisions/0008-offline-interface.md) sha
 | `qualify` | Profile, toolchain, environment matrix, test corpus | Reproducible release qualification report |
 
 CI and library calls consume the same machine-readable results. Never parse a progress message as a decision. The default installation keeps sources local. Optional remote workers receive only authorized input slices and have no access to release credentials. Device profiles must preserve CPU-only replay for existing proofs.
+
+### Measuring verification work
+
+Track I will collect one measurement record per attempt, linked to the request, tool versions and workload revision. Keep timing, cache state, host identity and inference cost outside the semantic decision. Measure intake, planning, search, proof checking, source correspondence and publication separately. Report end-to-end cost including failed attempts, setup and cleanup. Distinguish a warm toolchain, reuse of stored bytes and reuse of checked facts.
+
+Use the same records for [performance and tool comparisons](ROADMAP.md#performance-and-tool-comparisons) and the [release budgets](docs/qualification.md#4-reliability-and-performance). Benchmark adapters must preserve each tool's actual claim, bounds and trusted dependencies. The [evidence policy](docs/admission.md#2-evidence-policy) determines which findings may enter replay. A benchmark result alone grants no authority.
 
 ## Runtime assumptions
 
