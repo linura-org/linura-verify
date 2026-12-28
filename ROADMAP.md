@@ -2,7 +2,7 @@
 
 The first release will let a developer check a proof against a Rust function on an offline machine. It will support a small subset of Rust with two worked examples, [saturating addition and clamped subtraction](docs/first-profile.md). The checker will report the properties it established, the assumptions it used and any missing evidence.
 
-The project is in design review. Implementation starts with the grammar and the proof obligations for these two functions.
+The project is in design review. The [repository checks](CONTRIBUTING.md#local-checks) cover design consistency and Python examples. Implementation of the verifier starts with the grammar and proof obligations for these two functions. The [engineering milestones](docs/engineering.md#build-milestones) describe when to add Rust, Lean and release tooling.
 
 ## First release
 
@@ -28,7 +28,7 @@ The first implementation tasks are S0.1 through S2.3 in the order below. Work on
 | --- | --- | --- |
 | S0.1 | Define the arithmetic model (M0), the supported Rust grammar (R0), the claims for each and the assumptions they depend on. Document coverage and exclusions for all ten layers. | A reviewer can derive the [six proof obligations](docs/first-profile.md#obligations-for-the-example) from the contracts alone. |
 | S0.2 | Request, bundle, graph and decision schemas. Canonical encoding, content identities, limits and status codes. | Independent encoders agree on canonical test vectors. Include malformed, unsupported, incomplete and conflicting inputs. Reject ambiguous encodings and unknown critical revisions. |
-| S0.3 | Standalone Rust workspace, offline fixtures, toolchain pins, threat model and CI entry point. | Reproduce the Rust and Lean build in a clean checkout with only the recorded dependencies. Run the corpus offline without AI, credentials or sibling repositories. |
+| S0.3 | Standalone Rust workspace, offline fixtures, toolchain pins and threat model. Extend the existing checks to cover the build. | Reproduce the Rust and Lean build in a clean checkout with only the recorded dependencies. Run the corpus offline without AI, credentials or sibling repositories. |
 
 Before choosing a proof format, export a proof and replay it in a clean environment. Document supported versions, licensing, rejected alternatives and the components that still require trust.
 

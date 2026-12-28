@@ -77,6 +77,8 @@ For D, T, S, F and E require kernel-checked statements, individually or projecte
 
 For B require a correspondence theorem replayed by the kernel, tying the exact source bytes and binding map to the model. A verified translation may supply this theorem when its entry point and invocation are checked. Prove nonempty source behavior and rule out divergent, undefined or stuck executions for each admitted input. Otherwise a source model with no executions could satisfy a one-way containment check. Keep the semantics definition and any unverified front-end assumptions visible. Differential agreement with Rust is useful for finding errors and cannot discharge B by itself.
 
+The [claim registry](../contracts/claims.json) assigns these obligations to each function. The [generated inventory](../STATUS.md#planned-claims) lists the direct dependencies. The source profile inherits the model obligations for the same function. A proof of B alone is insufficient.
+
 ## Decision walkthrough
 
 1. The consumer selects R0, the source bytes, target configuration and reviewed saturation contract. The plan derives D, T, S, F, E and B.

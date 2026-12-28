@@ -1,0 +1,255 @@
+"""Offline consistency checks for the design. This module cannot verify a proof."""
+
+import argparse
+from collections import Counter
+from html import escape
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+CI = "https://github.com/linura-org/linura-verify/actions/workflows/ci.yml"
+COMMANDS = ("doctor", "docs", "test", "check", "status")
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, f"Duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+
+
+def doctor():
+    print(f"Python {sys.version.split()[0]} ({sys.executable})", flush=True)
+    require(sys.version_info >= (3, 10), "Python 3.10 or newer is required")
+    for path in ("README.md", "contracts/claims.json", "examples/check_design.py",
+                 "tests/test_repository.py", "LICENSE"):
+        require((ROOT / path).is_file(), f"Missing file: {path}")
+
+
+def check_registry(data, spec):
+    """Reject broadened design claims until an evidence-aware format is reviewed."""
+    require(set(data) == {"schema", "revision", "stage", "functions", "assumptions", "profiles"}
+            and data["schema"] == "linura-verify.design/v1" and data["stage"] == "design",
+            "Only the design registry is supported")
+    require(type(data["revision"]) is int and data["revision"] > 0, "Bad revision")
+    names = re.findall(r"^pub fn (\w+)\(", spec, re.M)
+    require(isinstance(data["functions"], list)
+            and sorted(names) == ["credit", "remaining"] == sorted(data["functions"]),
+            "Registry and arithmetic examples disagree")
+    labels = re.findall(r"^\| ([A-Z]) \|", spec, re.M)
+    require(sorted(labels) == sorted("DTSFEB"), "Missing or duplicate obligation")
+    profiles = data["profiles"]
+    require(set(profiles) == {"M0", "R0"}, "Unknown or missing profile")
+    graph = {}
+    for name, parent, claims, assumptions in (
+        ("M0", None, "DTSFE", ["model", "kernel", "host"]),
+        ("R0", "M0", "B", ["frontend", "resources"]),
+    ):
+        profile = profiles[name]
+        require(set(profile) == {"extends", "assumes", "claims"}
+                and profile["extends"] == parent
+                and isinstance(profile["assumes"], list)
+                and sorted(profile["assumes"]) == sorted(assumptions)
+                and isinstance(profile["claims"], dict)
+                and sorted(profile["claims"]) == sorted(claims),
+                f"{name}: profile shape or scope changed")
+        graph.update(profile["claims"])
+        for key, deps in profile["claims"].items():
+            require(isinstance(deps, list) and len(deps) == len(set(deps))
+                    and set(deps) <= graph.keys(), f"{name}.{key}: invalid dependency")
+    assumptions = data["assumptions"]
+    used = {key for profile in profiles.values() for key in profile["assumes"]}
+    require(isinstance(assumptions, dict) and used == assumptions.keys(),
+            "Missing or unused trust entry")
+    for entry in assumptions.values():
+        require(isinstance(entry, str) and entry.strip() and entry.isprintable(),
+                "Trust entries must be single-line descriptions")
+    resolved = set()
+    while len(resolved) < len(graph):
+        ready = {key for key, deps in graph.items() if set(deps) <= resolved} - resolved
+        require(ready, "Circular claim dependencies")
+        resolved.update(ready)
+
+
+def check_mapping(architecture, roadmap, qualification):
+    def ids(text, prefix):
+        return re.findall(rf"^\| ({prefix}\d+) (?:·|[|])", text, re.M)
+
+    layers = ids(architecture, "L")
+    require(layers == ids(roadmap, "L") == [f"L{i}" for i in range(1, 11)],
+            "Architecture and roadmap must cover L1 through L10 once each")
+    require(ids(roadmap, "H") == [f"H{i}" for i in range(1, 6)], "Missing AI phase")
+    cases = ids(qualification, "Q")
+    require(cases == [f"Q{i:02}" for i in range(1, 22)], "Unexpected qualification inventory")
+    mapping = {}
+    for step, row in re.findall(r"^\| (S\d+\.\d+) \| (.*)$", roadmap, re.M):
+        require(step not in mapping, f"Duplicate step: {step}")
+        mapping[step] = []
+        for first, last in re.findall(r"\bQ(\d+)(?:[–-]Q(\d+))?\b", row):
+            start, stop = int(first), int(last or first)
+            require(1 <= start <= stop <= len(cases), f"{step}: invalid qualification range")
+            mapping[step].extend(f"Q{i:02}" for i in range(start, stop + 1))
+    require(set(mapping) == {f"S{i}.{j}" for i in range(4) for j in range(1, 4)},
+            "Unexpected S0–S3 implementation steps")
+    covered = Counter(case for group in mapping.values() for case in group)
+    require(covered == Counter(cases), "Each qualification case needs one initial owner")
+    return layers, {step: group for step, group in mapping.items() if group}
+
+
+def badge(label, value, color):
+    """Plain local SVG with no script, fonts to download or external badge service."""
+    left, right = [len(s) * 7 + 16 for s in (label, value)]
+    width = left + right
+    label, value = escape(label), escape(value)
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="22" role="img" aria-label="{label}: {value}">
+  <title>{label}: {value}</title>
+  <rect width="{width}" height="22" rx="4" fill="#334155"/>
+  <rect x="{left}" width="{right}" height="22" rx="4" fill="{color}"/>
+  <path d="M{left} 0h4v22h-4z" fill="{color}"/>
+  <g font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle" fill="white">
+    <text x="{left//2}" y="15">{label}</text>
+    <text x="{left+right//2}" y="15">{value}</text>
+  </g>
+</svg>
+"""
+
+
+def outputs(data, layers, mapping):
+    profiles = data["profiles"]
+    lines = [
+        "# Project status", "",
+        "<!-- Generated by tools/repository.py status. Edit the inputs and regenerate. -->", "",
+        "**Design review.** The Python examples and documentation checks run locally. "
+        "There is no Rust checker, formal replay result or production-qualified target yet.", "",
+        f"[CI on main]({CI}?query=branch%3Amain) · [Local checks](CONTRIBUTING.md#local-checks) · "
+        "[Roadmap](ROADMAP.md) · [Registry](contracts/claims.json)", "",
+        "## Planned claims", "",
+        f"Registry revision {data['revision']}. Each ID below names one design obligation. "
+        "The [specification](docs/first-profile.md#obligations-for-the-example) defines the letters. "
+        "R0 requires all M0 claims for the same function plus B. "
+        "The dependencies column lists direct prerequisites.", "",
+        "| Claim | Depends on | Formal evidence |", "| --- | --- | --- |",
+    ]
+    for function in data["functions"]:
+        keys = {}
+        for profile in ("M0", "R0"):
+            claims = profiles[profile]["claims"]
+            keys.update({k: f"{function}.{profile}.{k}" for k in claims})
+            for key, deps in claims.items():
+                needs = ", ".join(keys[k] for k in deps) or "None"
+                lines.append(f"| `{keys[key]}` | {needs} | Pending |")
+    lines.extend(["", "## Assumptions to audit", "",
+                  "R0 inherits M0's assumptions. Listing an assumption does not approve it.", ""])
+    for profile in ("M0", "R0"):
+        for key in profiles[profile]["assumes"]:
+            lines.append(f"- **{profile} / {key}** — {data['assumptions'][key]}")
+    lines.extend(["", "## Qualification plan", "",
+                  f"The [architecture](ARCHITECTURE.md#verification-layers) defines {len(layers)} layers. "
+                  "The [qualification cases](docs/qualification.md#2-adversarial-qualification-matrix) "
+                  "below are assigned to roadmap steps. None has established production readiness.", "",
+                  "| First required at | Planned cases |", "| --- | --- |"])
+    for step, group in mapping.items():
+        lines.append(f"| {step} | {', '.join(group)} |")
+    lines.extend(["", "For toolchains, audit plans, performance and release evidence, see the "
+                  "[engineering milestones](docs/engineering.md#build-milestones).", ""])
+    result = {"STATUS.md": "\n".join(lines)}
+    for name, label, value, color in (
+        ("stage", "stage", data["stage"], "#2433A5"),
+        ("license", "license", "Apache 2.0", "#315B9B"),
+        ("architecture", "architecture", f"{len(layers)} layers", "#315B9B"),
+        ("proofs", "formal proofs", "planned", "#52647A"),
+        ("production", "production", "unqualified", "#52647A"),
+    ):
+        result[f"docs/badges/{name}.svg"] = badge(label, value, color)
+    return result
+
+
+def check_links(root, docs):
+    """Check inline relative links and simple heading anchors in our Markdown."""
+    for path, text in docs.items():
+        require(text.count("```") % 2 == 0, f"{path}: unclosed code fence")
+        for table in re.findall(r"(?:^\|.*\|(?:\n|$))+", text, re.M):
+            rows = table.splitlines()
+            require(len(rows) >= 2 and re.match(r"\| :?-{3}", rows[1])
+                    and len({line.count("|") for line in rows}) == 1,
+                    f"{path}: inconsistent table")
+        for link in re.findall(r"\]\(([^)]+)\)", text):
+            if link.startswith(("https://", "mailto:")):
+                continue
+            dest, _, fragment = link.partition("#")
+            target = (path.parent / dest).resolve() if dest else path
+            require(target.is_relative_to(root) and target.is_file(), f"{path}: broken link {link}")
+            if fragment:
+                headings = re.findall(r"^#+ (.+)$", docs.get(target, ""), re.M)
+                anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+                require(fragment in anchors, f"{path}: broken anchor {link}")
+
+
+def check_docs(write=False):
+    files = [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md"), *(ROOT / ".github").rglob("*.md")]
+    docs = {path: path.read_text(encoding="utf-8") for path in files}
+    data = read_json(ROOT / "contracts/claims.json")
+    check_registry(data, docs[ROOT / "docs/first-profile.md"])
+    layers, mapping = check_mapping(docs[ROOT / "ARCHITECTURE.md"], docs[ROOT / "ROADMAP.md"],
+                                    docs[ROOT / "docs/qualification.md"])
+    license_header = (ROOT / "LICENSE").read_text(encoding="utf-8")[:120]
+    require("Apache License" in license_header and "Version 2.0" in license_header,
+            "Check the license badge against LICENSE")
+    readme = docs[ROOT / "README.md"]
+    require((ROOT / ".github/workflows/ci.yml").is_file()
+            and f"{CI}/badge.svg?branch=main&event=push" in readme, "Missing workflow or main CI badge")
+    for relative, content in outputs(data, layers, mapping).items():
+        path = ROOT / relative
+        require(path.resolve().is_relative_to(ROOT) and not path.is_symlink(),
+                f"Unexpected generated path: {relative}")
+        if relative.endswith(".svg"):
+            require(f"]({relative})" in readme, f"Missing badge: {relative}")
+        if write:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content.encode("utf-8"))
+            if path.suffix == ".md":
+                docs[path] = content
+        require(path.is_file() and path.read_bytes() == content.encode("utf-8"),
+                f"Stale {relative}. Regenerate with make status and review the diff.")
+    check_links(ROOT, docs)
+    print(f"Checked {len(docs)} documents, {len(layers)} layers, registry, roadmap and status.", flush=True)
+
+
+def run_tests():
+    suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
+    require(suite.countTestCases() > 0, "No tooling tests discovered")
+    require(unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful(), "Tooling tests failed")
+    subprocess.run([sys.executable, "-I", "-B", str(ROOT / "examples/check_design.py")],
+                   check=True, cwd=ROOT)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=COMMANDS)
+    command = parser.parse_args().command
+    doctor()
+    if command in ("check", "docs", "status"):
+        check_docs(write=command == "status")
+    if command in ("check", "test"):
+        run_tests()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"Repository check failed: {exc}")

@@ -1,0 +1,21 @@
+# Working on Linura Verify
+
+Start with [the design](ARCHITECTURE.md) and the relevant [roadmap item](ROADMAP.md). The current code exercises examples and checks repository consistency. A passing run makes no formal claim about Rust.
+
+## Before editing
+
+- Identify the requirement, affected callers and existing owner of the behavior. Extend the existing check, example or document where possible.
+- Keep this repository independently buildable. Do not add a required sibling checkout, model, hosted worker, editor, network service or privileged setup step.
+- For changes to evidence or policy, read [admission](docs/admission.md), [qualification](docs/qualification.md) and [security](SECURITY.md). Keep producer input separate from the consumer's policy and trust snapshot.
+
+## Changes to verification
+
+- Preserve the exact statement, domain, semantics, artifact and configuration throughout replay. Never pool partial results across targets.
+- Report assumption changes, narrowed inputs, weaker guarantees, proof exclusions and any growth in the trusted computing base explicitly. Keep specification edits separately reviewable. Do not weaken a test or policy to get a passing run.
+- Preserve counterexamples. Add a regression that would have caught the original failure. Missing, stale, contradictory, unsupported or timed-out evidence cannot authorize a result.
+- Proof placeholders, undeclared axioms, unreviewed native evaluation and skipped checks cannot discharge an obligation. No agent or producer may approve its own claim.
+- Treat imported code, proofs and logs as untrusted. Do not expose private examples or credentials. Avoid machine-specific paths and implicit downloads.
+
+## Before handing off
+
+Run `make check` or its [Python equivalent](CONTRIBUTING.md#local-checks). Review the actual diff, including generated files. Use `make status` only to refresh the documented inventory. Record the revision tested, results, unrun checks and remaining assumptions. Distinguish local checks, CI, formal replay and release qualification.
