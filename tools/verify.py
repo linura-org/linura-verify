@@ -61,6 +61,8 @@ def human(report):
         where = f"{entry} at byte {report['offset']} ({report['detail']})" if "offset" in report else ""
         return f"{report['reason']}{where}. No decision was issued."
     lines = [f"R0 · {operation} · experimental · {native.HOST}"]
+    if operation == "replay":
+        lines.append("Proof check only. Use evaluate to check the active policy.")
     if operation in ("plan", "replay"):
         for entry, item in report["plans"].items():
             rows = item["graph"]["nodes"]

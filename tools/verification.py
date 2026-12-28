@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from tools import evidence, native, r0, repository, source_decision, storage
 from tools import trust as policy_io
 from tools.evidence import canonical
+from tools.replay import check_quarantine
 from tools.repository import require
 from tools.source_decision import ref
 
@@ -31,7 +32,7 @@ def plan():
 
 
 def replay(packet=None, *, expected_plan=None, store=None, from_store=None):
-    """Replay a local packet or stored proof under the current consumer policy."""
+    """Check a proof against the checkout. Use evaluate to enforce the active policy."""
     _platform()
     require(packet is None or from_store is None, "multiple packet sources")
     expected = None
@@ -360,7 +361,7 @@ def _evaluate(trust, from_store, action, *, migrate):
                     "changed evidence")
             native.check_snapshot(snapshot, native.CONSUMER_INPUTS)
             model = native.model_policy(snapshot, snapshot / "lean")
-            native.replay.check_quarantine(native.ROOT / "target/quarantine" / model)
+            check_quarantine(native.ROOT / "target/quarantine" / model)
             if migrate:
                 storage.publish(root / name, canonical(receipt))
             policy_io.eligible(policy, policy_io.digest(packet))

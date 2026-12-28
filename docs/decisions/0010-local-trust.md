@@ -1,4 +1,4 @@
-# Local policy and recovery
+# 0010 · Local policy and recovery
 
 S3.3 adds a consumer decision to the [local evidence store](0009-local-evidence.md). A proof can remain valid under yesterday's definitions after a checker has been withdrawn. The consumer therefore keeps its current policy outside the store and checks eligibility again when using the proof.
 
@@ -8,7 +8,7 @@ The only action here is experimental R0 evaluation of both reviewed sources. A s
 
 Use a trusted Linux account and a local filesystem supporting directory locks, atomic replacement and directory synchronization. Keep the checkout, environment, clock, quarantine and policy directory under consumer control. The policy directory and evidence store must be separate, private and free of symlinks. Neither may contain the other. Keep the policy directory out of backup restores of evidence.
 
-Run the following from the repository root after provisioning the pinned tools. Inspect the full plan, local checker, assumptions, target and proof provenance before approving an identity.
+Run the following from the repository root after provisioning the pinned tools and running `make proofs`. Inspect the full plan, local checker, assumptions, target and proof provenance before approving an identity.
 
 ```sh
 python3 -I -B tools/verify.py plan --json > plan.json

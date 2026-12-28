@@ -75,6 +75,7 @@ class PolicyTests(SourceFixture, unittest.TestCase):
         self.assertEqual(self.proof.read_bytes(), self.data)
         self.assertEqual(api.explain(self.saved)["checker"], self.checker)
         self.assertIn(receipt.name, verify.human(result))
+        self.assertIn("Proof check only", verify.human(self.snapshot))
 
     def test_missing_expired_and_future_policy(self):
         path = self.migrate()
