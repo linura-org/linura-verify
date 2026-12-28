@@ -16,7 +16,8 @@ from tools import native  # noqa: E402
 
 class BuildTests(unittest.TestCase):
     def test_release_pins(self):
-        native.pins()
+        native.lean_pin()
+        native.rust_pin()
 
     def test_staged_fixture_is_exact_and_unambiguous(self):
         fixture = Path("contracts/arithmetic-v1.json")
@@ -98,6 +99,51 @@ class ReplayTests(unittest.TestCase):
             native.publish_packet(path, b"first")
             native.publish_packet(path, b"second")
             self.assertEqual(native.read_packet(path), b"second")
+            path.write_bytes(b"x" * native.MAX_PACKET)
+            self.assertEqual(len(native.read_packet(path)), native.MAX_PACKET)
+            path.write_bytes(b"\xff")
+            with self.assertRaises(UnicodeDecodeError):
+                native.read_packet(path)
+
+    @unittest.skipUnless(os.name == "posix", "packet path checks need POSIX links and FIFOs")
+    def test_reject_redirected_or_nonregular_packets(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            original = root / "packet"
+            original.write_bytes(b"prior")
+            (root / "alias").symlink_to(original)
+            (root / "dir").symlink_to(root, target_is_directory=True)
+            os.mkfifo(root / "pipe")
+            for path in (root / "alias", root / "dir" / "packet", root / "pipe"):
+                with self.subTest(path=path):
+                    with self.assertRaisesRegex(ValueError, "regular M0"):
+                        native.read_packet(path)
+                    with self.assertRaisesRegex(ValueError, "redirected"):
+                        native.publish_packet(path, b"new")
+            self.assertEqual(original.read_bytes(), b"prior")
+
+    def test_replay_requires_fresh_complete_output(self):
+        for output, reason in ((None, "complete replay"), (b"other", "differs")):
+            with self.subTest(output=output), TemporaryDirectory() as tmp:
+                work = Path(tmp).resolve()
+                with patch.object(native, "run_tool") as run:
+                    def finish(args, **kwargs):
+                        if args[-1] == "ProofReplay.lean" and output is not None:
+                            (work / "checked.json").write_bytes(output)
+                    run.side_effect = finish
+                    with self.assertRaisesRegex(ValueError, reason):
+                        native.lean_phase("lean", ROOT / "lean", work, packet=b"fixture")
+                    (work / "checked.json").write_bytes(b"fixture")
+                    with self.assertRaisesRegex(ValueError, "Stale replay"):
+                        native.lean_phase("lean", ROOT / "lean", work, packet=b"fixture")
+
+    def test_wrong_lean_version_stops_before_replay(self):
+        with (patch.object(native, "extract_lean", return_value="lean"),
+              patch.object(native, "run_tool", return_value=b"Lean (version 0.0.0, fake)"),
+              patch.object(native, "proof_commands") as replay):
+            with self.assertRaisesRegex(ValueError, "Unexpected compiler"):
+                native.check("verify")
+            replay.assert_not_called()
 
     def test_standalone_replay_excludes_producer_and_test_modules(self):
         with TemporaryDirectory() as tmp, patch.object(native, "run_tool") as run:
@@ -109,6 +155,10 @@ class ReplayTests(unittest.TestCase):
                 (source / f"{module}.lean").touch()
             packet = root / "saved"
             packet.write_bytes(b"fixture")
+            def finish(args, *, env, cwd):
+                if args[-1] == "ProofReplay.lean":
+                    (cwd / "checked.json").write_bytes((cwd / "proofs.json").read_bytes())
+            run.side_effect = finish
             with patch.object(native, "PACKET", packet):
                 native.proof_commands("lean", source, root, "verify")
             self.assertEqual([call.args[0][-1] for call in run.call_args_list],
@@ -172,7 +222,7 @@ class InstallationTests(unittest.TestCase):
     def test_failed_download_is_never_published(self):
         def provision(args, **kwargs):
             if args[0] == "curl":
-                (Path(kwargs["cwd"]) / native.pins()[3]).write_bytes(b"incomplete")
+                (Path(kwargs["cwd"]) / native.lean_pin()[2]).write_bytes(b"incomplete")
 
         with TemporaryDirectory() as tmp, patch.object(native.subprocess, "run", side_effect=provision):
             cached = Path(tmp) / "cache"

@@ -16,7 +16,6 @@ from time import monotonic
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from examples import check_design  # noqa: E402
 from tools import repository  # noqa: E402
 
 HOST = "x86_64-unknown-linux-gnu"
@@ -28,18 +27,24 @@ MODEL_MODULES = ("M0", "M0Claims", "Arithmetic", "ArithmeticModels", "ProofData"
 PACKET = ROOT / "target" / "m0-proof-terms.json"
 
 
-def pins():
-    manifest = (ROOT / "rust-toolchain.toml").read_text(encoding="ascii")
-    rust = re.fullmatch(r'\[toolchain\]\nchannel = "(\d+\.\d+\.\d+)"\nprofile = "minimal"\n'
-                        r'components = \["clippy", "rustfmt"\]\n', manifest)
+def lean_pin():
     lean = re.fullmatch(r"leanprover/lean4:v(\d+\.\d+\.\d+)\n",
                         (ROOT / "lean-toolchain").read_text(encoding="ascii"))
-    if not rust or not lean:
-        raise ValueError("Expected exact Rust and Lean releases")
+    if not lean:
+        raise ValueError("Expected an exact Lean release")
     digest, archive = (ROOT / "tools/lean-linux.sha256").read_text(encoding="ascii").split()
     if not re.fullmatch("[a-f0-9]{64}", digest) or archive != f"lean-{lean[1]}-linux.tar.zst":
         raise ValueError("Lean archive pin does not match lean-toolchain")
-    return rust[1], lean[1], digest, archive
+    return lean[1], digest, archive
+
+
+def rust_pin():
+    manifest = (ROOT / "rust-toolchain.toml").read_text(encoding="ascii")
+    rust = re.fullmatch(r'\[toolchain\]\nchannel = "(\d+\.\d+\.\d+)"\nprofile = "minimal"\n'
+                        r'components = \["clippy", "rustfmt"\]\n', manifest)
+    if not rust:
+        raise ValueError("Expected an exact Rust release")
+    return rust[1]
 
 
 def archive_path(archive):
@@ -65,7 +70,8 @@ def verify_archive(path, digest, copy=None):
 
 
 def bootstrap():
-    rust, lean, digest, archive = pins()
+    rust = rust_pin()
+    lean, digest, archive = lean_pin()
     subprocess.run(["rustup", "toolchain", "install", f"{rust}-{HOST}", "--profile", "minimal",
                     "--component", "clippy,rustfmt", "--no-self-update"], check=True, timeout=600)
     dest = archive_path(archive)
@@ -138,6 +144,8 @@ def stage_sources(out):
 
 
 def check_corpus(name, data):
+    from examples import check_design
+
     if len(data) != CORPUS_BYTES:
         raise ValueError(f"{name} returned {len(data)} bytes, expected {CORPUS_BYTES}")
     for i, value in enumerate(data):
@@ -201,20 +209,24 @@ def run_tool(args, *, env, cwd, limit=None, timeout=120):
     return bytes(output)
 
 
-def read_packet(path):
+def read_packet(path, *, completed=False):
     """Limit the bytes actually read, including when a cached file changes."""
     if path.resolve() != path or not path.is_file():
+        if completed:
+            raise ValueError("Consumer did not produce a complete replay output")
         raise ValueError(f"Expected a regular M0 packet at {path}. Run make proofs first.")
     with path.open("rb") as stream:
         data = stream.read(MAX_PACKET + 1)
     if not data or len(data) > MAX_PACKET:
         raise ValueError("Empty or oversized M0 proof packet")
+    data.decode("utf-8", errors="strict")
     return data
 
 
 def publish_packet(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.parent.resolve() != path.parent or path.is_symlink():
+    if (path.parent.resolve() != path.parent or path.is_symlink()
+            or (path.exists() and not path.is_file())):
         raise ValueError("Refusing a redirected M0 packet path")
     with TemporaryDirectory(dir=path.parent) as work:
         tmp = Path(work) / "packet"
@@ -240,7 +252,12 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False):
         build(module)
     if packet is not None:
         (work / "proofs.json").write_bytes(packet)
+        checked = work / "checked.json"
+        if checked.exists() or checked.is_symlink():
+            raise ValueError("Stale replay output")
         build("ProofReplay")
+        if read_packet(checked, completed=True) != packet:
+            raise ValueError("Replay output differs from submitted packet")
         if tests:
             build("ReplayTests")
         return
@@ -263,24 +280,49 @@ def proof_commands(compiler, source, out, command):
         with TemporaryDirectory(dir=out) as work:
             data = lean_phase(compiler, source, Path(work), tests=command == "check")
     # The producer directory and every one of its compiled modules are gone.
-    if command == "check":
-        staged = out / "exchange" / PACKET.name
-        publish_packet(staged, data)
-        data = read_packet(staged)
     with TemporaryDirectory(dir=out) as work:
         lean_phase(compiler, source, Path(work), packet=data, tests=command == "check")
     if command == "proofs":
         publish_packet(PACKET, data)
+    return data
+
+
+def cold_replay(data):
+    """Exercise the public verify entry point with only its reviewed inputs."""
+    with TemporaryDirectory(prefix="linura-consumer-") as work:
+        root = Path(work).resolve()
+        inputs = ["tools/native.py", "tools/repository.py", "lean-toolchain", "tools/lean-linux.sha256"]
+        inputs.extend(f"lean/{module}.lean" for module in (*MODEL_MODULES, "ProofReplay"))
+        for relative in inputs:
+            source = ROOT / relative
+            if source.resolve() != source or not source.is_file():
+                raise ValueError(f"Expected a regular consumer input: {relative}")
+            target = root / relative
+            target.parent.mkdir(exist_ok=True)
+            shutil.copyfile(source, target)
+        publish_packet(root / "target" / PACKET.name, data)
+        run_tool([sys.executable, "-I", "-B", "tools/repository.py", "verify"],
+                 env={"HOME": str(Path.home()), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
+                 cwd=root, timeout=600)
+
+
+def check_version(tool, expected, env, cwd):
+    actual = run_tool([tool, "--version"], env=env, cwd=cwd, limit=4096).decode().strip()
+    print(actual, flush=True)
+    if not actual.startswith(expected):
+        raise ValueError(f"Unexpected compiler version, expected {expected}")
 
 
 def check(command="check"):
-    rust, lean, digest, archive = pins()
+    lean, digest, archive = lean_pin()
     with TemporaryDirectory(prefix="linura-verify-") as work:
         out = Path(work).resolve()
         compiler = extract_lean(out, lean, digest, archive)
+        check_version(compiler, f"Lean (version {lean},", {"PATH": "/usr/bin:/bin"}, out)
         if command in ("proofs", "verify"):
             proof_commands(compiler, ROOT / "lean", out, command)
             return
+        rust = rust_pin()
         rust_bin = rust_tools(rust)
         root = stage_sources(out)
         env = {"PATH": f"{rust_bin}:/usr/bin:/bin", "HOME": work, "TMPDIR": work,
@@ -290,12 +332,8 @@ def check(command="check"):
         def run(*args, limit=None, cwd=root):
             return run_tool(args, env=env, cwd=cwd, limit=limit)
 
-        for tool, expected in (("rustc", f"rustc {rust} "), ("cargo", f"cargo {rust} "),
-                               (compiler, f"Lean (version {lean},")):
-            actual = run(tool, "--version", limit=4096).decode().strip()
-            print(actual, flush=True)
-            if not actual.startswith(expected):
-                raise ValueError(f"Unexpected compiler version, expected {expected}")
+        for tool in ("rustc", "cargo"):
+            check_version(tool, f"{tool} {rust} ", env, root)
         run("rustc", "-vV")
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
                                        "--frozen", limit=1024 * 1024)), root)
@@ -308,7 +346,9 @@ def check(command="check"):
             binary = out / "target" / profile / PACKAGE
             check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
 
-        proof_commands(compiler, root / "lean", out, command)
+        data = proof_commands(compiler, root / "lean", out, command)
+    # Release the entire build, including the extracted compiler, before a cold replay.
+    cold_replay(data)
 
 
 if __name__ == "__main__":

@@ -51,13 +51,17 @@ def decode (nodes : Array Node) : Except String Expr := do
         if i ≥ 512 then throw "binder index"
         pure (mkBVar i)
       | .sort u => do pure (mkSort (← decodeLevel u))
-      | .const n us => do pure (mkConst n (← us.mapM decodeLevel))
+      | .const n us => do
+        if us.length > 16 then throw "universe arguments"
+        pure (mkConst n (← us.mapM decodeLevel))
       | .app f x => do pure (mkApp (← ref f) (← ref x))
       | .lam t b => do pure (mkLambda `x .default (← ref t) (← ref b))
       | .forallE t b => do pure (mkForall `x .default (← ref t) (← ref b))
       | .letE t v b => do pure (mkLet `x (← ref t) (← ref v) (← ref b))
       | .nat n => do pure (mkRawNatLit n)
-      | .proj name i x => do pure (mkProj name i (← ref x))
+      | .proj name i x => do
+        if i ≥ 32768 then throw "projection index"
+        pure (mkProj name i (← ref x))
     terms := terms.push e
   let some value := terms.back? | throw "empty proof"
   if value.hasLooseBVars then throw "open proof"
@@ -85,13 +89,15 @@ def check (scope : String) (text : String) : CommandElabM (Except String (Array 
   if text.utf8ByteSize > 1048576 then return .error "packet too large"
   let .ok packet := Json.parse text >>= (fromJson? (α := Packet)) | return .error "malformed packet"
   if packet.format != version || (toJson packet).compress != text then return .error "unexpected encoding"
-  if packet.terms.size != goals.size then return .error "wrong root count"
+  if goals.isEmpty || packet.terms.size != goals.size then return .error "wrong root count"
   let mut report := #[]
   for (name, type) in goals, term in packet.terms do
-    let .ok proof := decode term | return .error "invalid proof graph"
-    match ← checkOne name type proof with
+    match decode term with
     | .error reason => return .error s!"{name}: {reason}"
-    | .ok axs => report := report.push s!"{name} {axs}"
+    | .ok proof =>
+      match ← checkOne name type proof with
+      | .error reason => return .error s!"{name}: {reason}"
+      | .ok axs => report := report.push s!"{name} {axs}"
   return .ok report
 
 run_cmd do
@@ -100,6 +106,9 @@ run_cmd do
   let text ← IO.FS.readFile "proofs.json"
   match ← check "M0" text with
   | .error reason => throwError "{reason}"
-  | .ok report => IO.println s!"M0 kernel replay: {report}"
+  | .ok report =>
+    -- A clean compiler exit alone cannot signal that replay actually ran.
+    IO.FS.writeFile "checked.json" text
+    IO.println s!"M0 kernel replay: {report}"
 
 end ProofReplay
