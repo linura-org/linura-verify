@@ -49,6 +49,10 @@ def closure(changed, *indexes):
 class Refusal(Exception):
     """A definite negative control, distinct from worker failure or missing output."""
 
+    def __init__(self, root, reason):
+        super().__init__(root, reason)
+        self.root, self.reason = root, reason
+
 
 class Trial:
     """Keep one generation of checked roots only while the clean oracle agrees."""
@@ -73,6 +77,7 @@ class Trial:
         order, index = dependencies(graph)
         require(roots and roots <= graph.keys(), "missing mandatory root")
         ordered = tuple(key for key in order if key in roots)
+        revoked = frozenset(revoked)
         blocked = roots & closure(revoked, index)
         # The cold policy check propagates denials in forward order without an index.
         denied = set(revoked)
@@ -81,7 +86,8 @@ class Trial:
                 denied.add(key)
         if blocked != roots & denied:
             self.disabled = True
-            raise ValueError(f"trust disagreement: {blocked} versus {roots & denied}")
+            self.disagreement = (blocked, roots & denied)
+            raise ValueError("trust disagreement")
         if blocked:
             return dict(rechecked=[], reused=[], refused=sorted(blocked), reason="REVOKED")
 
@@ -98,7 +104,8 @@ class Trial:
             try:
                 rows, observation = evaluate(selected, prior)
             except Refusal as exc:
-                return {}, str(exc)
+                require(exc.root in roots and type(exc.reason) is str and exc.reason, "invalid refusal")
+                return {}, (exc.root, exc.reason)
             require(rows.keys() == roots and type(observation) is bytes
                     and all(type(row) is bytes for row in rows.values()), "incomplete experiment")
             return rows.copy(), observation
@@ -110,7 +117,9 @@ class Trial:
             self.disagreement = ((checked, result), (clean, expected))
             raise ValueError(f"replay disagreement for {pending}")
         if not checked:
-            return dict(rechecked=sorted(pending), reused=sorted(reused), refused=sorted(roots), reason=result)
+            root, reason = result
+            require(root in pending, "refusal outside the replay selection")
+            return dict(rechecked=sorted(pending), reused=sorted(reused), refused=[root], reason=reason)
         self._graph, self._roots, self.index = graph, checked, index
         return dict(rechecked=sorted(pending), reused=sorted(reused), refused=[],
                     observation=sha256(result).hexdigest())

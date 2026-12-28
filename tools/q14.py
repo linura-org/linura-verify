@@ -57,7 +57,6 @@ def exercise(root, work, packet, policy, build, checked):
 
         def evaluate(pending, rows):
             calls.append([])
-
             if "M0" in pending:
                 calls[-1].append("M0")
                 checked("CheckPacket")
@@ -73,7 +72,7 @@ def exercise(root, work, packet, policy, build, checked):
                     checked("SourceReplay", selected)
                 except ValueError as exc:
                     if "unproved remaining clause at (6, 2)" in str(exc):
-                        raise Refusal("UNPROVED_CLAUSE") from exc
+                        raise Refusal("remaining", "UNPROVED_CLAUSE") from exc
                     raise
                 inventory = replay.read_inventory(work)
                 require(type(inventory) is list and len(inventory) == len(selected), "partial Q14 inventory")
@@ -97,7 +96,7 @@ def exercise(root, work, packet, policy, build, checked):
         if revoke:
             wanted.update(reused=[], refused=sorted(entries), reason="REVOKED")
         elif reason:
-            wanted.update(refused=sorted(ROOTS), reason=reason)
+            wanted.update(refused=["remaining"], reason=reason)
         print("Q14 " + json.dumps(dict(change=label, expected=wanted, observed=observed), sort_keys=True), flush=True)
         require(all(observed[k] == v for k, v in wanted.items()), f"unexpected Q14 work for {label}")
 

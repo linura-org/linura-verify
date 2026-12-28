@@ -6,6 +6,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from tools import q14  # noqa: E402
 from tools.incremental import Fact, Refusal, Trial, closure, dependencies  # noqa: E402
 
 
@@ -103,7 +104,7 @@ class ReplayTests(unittest.TestCase):
                 if not rows:
                     return self.evaluate(selected, rows)
                 if failure == "refusal":
-                    raise Refusal("unexpected")
+                    raise Refusal("a", "unexpected")
                 if failure == "root":
                     rows["a"] = b"wrong"
                 return rows, b"changed" if failure == "decision" else b"complete"
@@ -113,6 +114,34 @@ class ReplayTests(unittest.TestCase):
             self.assertNotEqual(*trial.disagreement)
             with self.assertRaisesRegex(ValueError, "disabled"):
                 trial.compare(self.graph, self.roots, self.evaluate)
+
+    def test_refusal_is_scoped_and_cannot_seed_reuse(self):
+        def refuse(selected, rows):
+            raise Refusal("c", "failed clause")
+
+        self.graph["private"] = Fact(b"false requirement")
+        trace = self.trial.compare(self.graph, self.roots, refuse)
+        self.assertEqual(trace, dict(rechecked=["c"], reused=["a", "b"], refused=["c"], reason="failed clause"))
+        self.assertEqual(self.compare()["reused"], [])
+
+    def test_profile_binds_packet_policy_context_and_entry(self):
+        inputs = {"M0": b"policy", "build": b"flags", "source-cases.json": b"original"}
+        plans = {entry: dict(request=dict(semantics="subject", contract="formula", source=entry),
+                             statements={"F": {"cases": [[1, 0, 1]]}}) for entry in ("credit", "remaining")}
+
+        def run(context=inputs, packet=b"proof"):
+            return self.trial.compare(q14.premises(context, packet, plans), q14.ROOTS, self.evaluate)
+
+        run()
+        for change in ("M0", "build"):
+            self.assertEqual(run(dict(inputs, **{change: b"revised"}))["reused"], ["M0"] if change == "build" else [])
+            run()
+        self.assertEqual(run(packet=b"other proof")["reused"], [])
+        run()
+        plans["credit"]["request"]["source"] = "other"
+        self.assertEqual(run()["rechecked"], ["credit"])
+        plans["remaining"]["statements"]["F"]["cases"][0][2] = 0
+        self.assertEqual(run()["rechecked"], ["remaining"])
 
     def test_reverse_closure_matches_independent_forward_scan(self):
         # Exhaust every ordered four-node DAG and every single-edge toggle.
