@@ -11,18 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from examples import check_design  # noqa: E402
 from tools import repository as repo  # noqa: E402
+from tools.r0 import EXCLUDED_NAMES, check_source  # noqa: E402
 
 ARITY = {"byte": 1, "slot": 1, "add": 2, "sub": 2, "if_gt": 4}
-
-# Rust 2024 strict and reserved words that otherwise match R0's ASCII rule,
-# plus the type name excluded by this profile. Weak keywords stay contextual.
-EXCLUDED_NAMES = frozenset("""
-    abstract as async await become box break const continue crate do dyn else enum
-    extern false final fn for gen if impl in let loop macro match mod move mut
-    override priv pub ref return self static struct super trait true try type
-    typeof u8 unsafe unsized use virtual where while yield
-""".split())
-
 
 def validate(expr, size):
     """Check the entire tree, including unselected branches, before evaluation."""
@@ -176,6 +167,7 @@ class ArithmeticContractTests(unittest.TestCase):
             self.assertIn(expected, blocks)
             unit = ROOT / "crates/arithmetic-fixtures/src" / f"{name}.rs"
             self.assertEqual(unit.read_bytes(), expected.encode("ascii"))
+            check_source(unit.read_bytes(), name, model)
 
     def test_both_guards_have_witnesses(self):
         for name, model in self.models.items():

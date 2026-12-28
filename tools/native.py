@@ -147,6 +147,24 @@ def stage_sources(out):
     return root
 
 
+def check_units(root, run, rust):
+    from tools.r0 import check_source
+
+    models = repository.read_json(root / "contracts/arithmetic-v1.json", integer_only=True)["models"]
+    repository.require(set(models) == {"credit", "remaining"}, "unexpected R0 inventory")
+    for entry in sorted(models):
+        unit = root / "crates" / PACKAGE / "src" / f"{entry}.rs"
+        data = unit.read_bytes()
+        mapping = check_source(data, entry, models[entry])
+        flags = ["--edition=2024", "--crate-type=lib", "--emit=metadata", "--target", HOST,
+                 "-C", "overflow-checks=yes", "--forbid", "unsafe_code"]
+        run("rustc", *flags, unit, "-o", root / f"{entry}.rmeta")
+        repository.require(unit.read_bytes() == data, "R0 source changed during type checking")
+        (root / "lean" / unit.name).write_bytes(data)
+        print("R0 input " + json.dumps(dict(rust=rust, flags=flags, mapping=mapping),
+                                       sort_keys=True), flush=True)
+
+
 def check_corpus(name, data):
     from examples import check_design
 
@@ -302,6 +320,12 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False):
         replay.audit(work, packet, replay.identity(inputs), ROOT / "target/quarantine", tests=tests)
         if tests:
             build("ReplayTests")
+            for entry in ("credit", "remaining"):
+                shutil.copyfile(source / f"{entry}.rs", work / f"{entry}.rs")
+            for module in ("R0", "SourceUnits", "SourceReplay"):
+                build(module)
+            if (work / "bridges.checked").read_bytes() != b"credit\nremaining\n":
+                raise ValueError("incomplete R0 correspondence")
         return
 
     build("ArithmeticProofs")
@@ -376,6 +400,7 @@ def check(command="check"):
         for tool in ("rustc", "cargo"):
             check_version(tool, f"{tool} {rust} ", env, root)
         run("rustc", "-vV")
+        check_units(root, run, rust)
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
                                        "--frozen", limit=1024 * 1024)), root)
         run("cargo", "fmt", "--all", "--", "--check")

@@ -1,0 +1,121 @@
+import M0
+
+/- Resolved source syntax. The front end checks names and spans. Each use
+   retains the declaration position it resolves to, including in dead arms. -/
+namespace R0
+
+inductive Term (n : Nat) where
+  | literal (v : M0.Byte)
+  | use (slot : Fin n)
+  | plus (a b : Term n)
+  | minus (a b : Term n)
+  | branch (a b yes no : Term n)
+
+inductive Block : Nat → Type where
+  | tail {n} (value : Term n) : Block n
+  | localVar {n} (name : String) (value : Term n) (rest : Block (n + 1)) : Block n
+
+structure Function where
+  name : String
+  first : String
+  second : String
+  body : Block 2
+
+def Term.lower {n} : Term n → M0.Expr n
+  | .literal v => .byte v
+  | .use i => .slot i
+  | .plus a b => .add a.lower b.lower
+  | .minus a b => .sub a.lower b.lower
+  | .branch a b t f => .ifGt a.lower b.lower t.lower f.lower
+
+def Block.lower : {n : Nat} → Block n → M0.Body n
+  | _, .tail e => .result e.lower
+  | _, .localVar _ v rest => .bind v.lower rest.lower
+
+/-- Interpret the resolved source directly. Checked byte primitives and the
+    observation of a fault are shared with M0. No translation runs here. -/
+def Term.eval {n} (env : M0.Env n) : Term n → M0.Outcome
+  | .literal v => .ok v
+  | .use i => .ok (env i)
+  | .plus a b => do
+    let x ← a.eval env
+    let y ← b.eval env
+    M0.checkedAdd x y
+  | .minus a b => do
+    let x ← a.eval env
+    let y ← b.eval env
+    M0.checkedSub x y
+  | .branch a b t f => do
+    let x ← a.eval env
+    let y ← b.eval env
+    if x.val > y.val then t.eval env else f.eval env
+
+def Block.eval : {n : Nat} → Block n → M0.Env n → M0.Outcome
+  | _, .tail v, env => v.eval env
+  | _, .localVar _ v rest, env => do
+    let value ← v.eval env
+    rest.eval (M0.extend env value)
+
+theorem Term.preserve {n} (e : Term n) (env : M0.Env n) :
+    e.eval env = e.lower.eval env := by
+  induction e <;> simp only [Term.eval, Term.lower, M0.Expr.eval, *]
+
+theorem Block.preserve {n} (b : Block n) (env : M0.Env n) :
+    b.eval env = b.lower.eval env := by
+  induction b with
+  | tail v => exact v.preserve env
+  | localVar name v rest ih =>
+    simp only [Block.eval, Block.lower, M0.Body.eval, Term.preserve, ih]
+
+abbrev Names (n : Nat) := Fin n → String
+
+def parens (needed : Bool) (s : String) : String :=
+  if needed then "(" ++ s ++ ")" else s
+
+/-- A canonical source spelling. Parenthesize nested operations so checked
+    subtraction cannot silently reassociate. -/
+def Term.render {n} (names : Names n) (pad : String) (operand : Bool) : Term n → String
+  | .literal v => toString v.val ++ "u8"
+  | .use i => names i
+  | .plus a b => parens operand (a.render names pad true ++ " + " ++ b.render names pad true)
+  | .minus a b => parens operand (a.render names pad true ++ " - " ++ b.render names pad true)
+  | .branch a b t f =>
+    let next := pad ++ "    "
+    parens operand ("if " ++ a.render names pad true ++ " > " ++ b.render names pad true ++
+      " {\n" ++ next ++ t.render names next false ++ "\n" ++ pad ++ "} else {\n" ++
+      next ++ f.render names next false ++ "\n" ++ pad ++ "}")
+
+def Block.render : {n : Nat} → Block n → Names n → String
+  | _, .tail e, names => "    " ++ e.render names "    " false ++ "\n"
+  | n, .localVar name e rest, names =>
+    "    let " ++ name ++ ": u8 = " ++ e.render names "    " false ++ ";\n" ++
+    rest.render (fun i => if h : i.val < n then names ⟨i.val, h⟩ else name)
+
+def Function.render (f : Function) : String :=
+  "pub fn " ++ f.name ++ "(" ++ f.first ++ ": u8, " ++ f.second ++ ": u8) -> u8 {\n" ++
+    f.body.render (fun i => if i.val = 0 then f.first else f.second) ++ "}\n"
+
+def Function.run (f : Function) (a b : M0.Byte) : M0.Outcome :=
+  f.body.eval fun i => if i.val = 0 then a else b
+
+/-- A completed execution in the effect-free fragment. The evaluator is
+    structurally recursive, including on both branches and unused locals. -/
+def Executes (f : Function) (a b : M0.Byte) (result : M0.Outcome) (events : List String) : Prop :=
+  f.run a b = result ∧ events = []
+
+structure Corresponds (source : String) (f : Function) (p : M0.Program) : Prop where
+  exactSource : f.render = source
+  exactTree : f.body.lower = p
+  progress : ∀ a b, ∃ result events, Executes f a b result events
+  preservation : ∀ a b result events, Executes f a b result events →
+    result = M0.run p a b ∧ events = []
+
+theorem bridge (source : String) (f : Function) (p : M0.Program)
+    (bytes : f.render = source) (tree : f.body.lower = p) : Corresponds source f p := by
+  refine ⟨bytes, tree, fun a b => ⟨_, [], rfl, rfl⟩, ?_⟩
+  intro a b result events execution
+  refine ⟨?_, execution.2⟩
+  rw [← execution.1, ← tree]
+  exact f.body.preserve _
+
+end R0

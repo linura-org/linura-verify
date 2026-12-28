@@ -91,6 +91,7 @@ def doctor(*, replay_only=False):
                  "lean/M0Tests.lean", "lean/ArithmeticModels.lean", "lean/M0Claims.lean",
                  "lean/ArithmeticProofs.lean", "lean/ModelFixtures.lean", "lean/FixtureTests.lean",
                  "lean/ProofData.lean", "lean/ProofExport.lean", "lean/ProofReplay.lean",
+                 "lean/R0.lean", "lean/SourceUnits.lean", "lean/SourceReplay.lean", "tools/r0.py",
                  "lean/ReplayTests.lean", "lean/CheckPacket.lean", "tools/isolate.py", "tools/replay.py", "LICENSE"):
         require((ROOT / path).is_file(), f"Missing file: {path}")
 
