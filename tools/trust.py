@@ -104,12 +104,12 @@ def activate(*, trust, policy, previous_epoch):
         check_time(candidate)
         data = canonical(candidate)
         storage.publish(path, data, replace=previous_epoch != 0)
-    return dict(format=FORMAT, operation="activate", epoch=candidate["epoch"], policy=digest(data))
+    return dict(epoch=candidate["epoch"], policy=digest(data))
 
 
 @contextmanager
 def current(directory, *, prior=None, packet=None):
-    with locked(directory):
+    with locked(storage.directory(directory)):
         path = directory / "current.json"
         if not path.exists() and not path.is_symlink():
             raise Unavailable("TRUST_MISSING")

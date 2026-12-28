@@ -118,6 +118,8 @@ def execute(operation, **options):
             raise ValueError("wrong operation")
         if operation in ("plan", "replay"):
             verification.validate_snapshot(report)
+        if operation in ("activate", "migrate", "evaluate"):
+            verification.check_policy_report(report, operation=operation, from_store=options.get("from_store"))
         if operation == "qualify":
             if report["disposition"] != "INCONCLUSIVE":
                 raise ValueError("no qualified release")

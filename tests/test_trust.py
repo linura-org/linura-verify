@@ -230,3 +230,65 @@ class PolicyTests(SourceFixture, unittest.TestCase):
                 self.install(1, 2)
         self.assertEqual(self.active.read_bytes(), canonical(self.policy))
         self.assertEqual(len(list(self.authority.iterdir())), 1)
+
+    def test_truncated_or_retargeted_policy_reports_are_never_success(self):
+        receipt = self.migrate()
+        good, code = self.evaluate(receipt)
+        self.assertEqual(code, 0)
+        for change in (dict(mode="production"), dict(action="deploy"), dict(policy=""),
+                       dict(epoch=True), dict(format=trust.RECEIPT), dict(extra=0),
+                       dict(receipt="receipt-" + "0" * 64 + ".json")):
+            with patch.object(api, "evaluate", return_value=dict(good, **change)):
+                self.blocked(receipt, 2)
+        for operation in ("activate", "migrate", "evaluate"):
+            with patch.object(api, operation, return_value=dict(operation=operation)):
+                self.assertEqual(verify.execute(operation)[1], 2)
+
+    def test_unsafe_policy_directory_after_replay(self):
+        receipt = self.migrate()
+
+        def expose(command, **kwargs):
+            if command == "verify-source":
+                os.chmod(self.authority, 0o755)
+            return self.check(command, **kwargs)
+
+        self.driver.side_effect = expose
+        self.blocked(receipt, 2)
+
+    def test_final_quarantine_and_checkout_drift(self):
+        receipt = self.migrate()
+        checkout = self.root / "checkout"
+        native.copy_inputs(checkout, native.CONSUMER_INPUTS)
+        policy = native.model_policy(checkout, checkout / "lean")
+        incident = checkout / "target/quarantine" / policy
+
+        def change(command, **kwargs):
+            if command == "verify-source":
+                if incident.exists():
+                    incident.rmdir()
+                    (checkout / "contracts/source-cases.json").write_bytes(b"changed")
+                else:
+                    incident.mkdir(parents=True)
+            return self.check(command, **kwargs)
+
+        self.driver.side_effect = change
+        with patch.object(native, "ROOT", checkout):
+            with self.assertRaisesRegex(ValueError, "quarantined"):
+                api.evaluate(trust=self.authority, action="evaluate", from_store=receipt)
+            with self.assertRaisesRegex(ValueError, "input changed"):
+                api.evaluate(trust=self.authority, action="evaluate", from_store=receipt)
+
+    def test_fabricated_predecessor_must_link_the_same_proof(self):
+        receipt = self.migrate()
+        record = trust.read_record(receipt, 2048, "receipt", digits=19)
+        other = self.data + b" "
+        self.report["packet"] = sha256(other).hexdigest()
+        results = self.complete(self.plans, other, self.report)
+        manifest = canonical(dict(self.snapshot, evaluations=results))
+        storage.commit(self.store, other, manifest)
+        raw = canonical(dict(record, previous=storage.manifest_name(manifest)))
+        replacement = self.store / f"receipt-{trust.digest(raw)}.json"
+        replacement.write_bytes(raw)
+        self.driver.reset_mock()
+        self.blocked(replacement, 2)
+        self.driver.assert_not_called()

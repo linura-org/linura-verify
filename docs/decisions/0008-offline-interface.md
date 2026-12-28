@@ -42,7 +42,7 @@ The library returns the same objects emitted by `--json`. It raises on unsuccess
 
 ## Process and data boundaries
 
-The CLI writes one report to standard output. Use `--json` after the command name for compact, sorted JSON terminated by LF. Tool traces go to standard error. Never combine the streams for machine input. The original five commands use the local envelope with format `linura-verify.local/v1` and an explicit operation. It contains the existing [metadata records](../evidence-format.md) for both entries. Files larger than 1 MiB, duplicate fields, unknown revisions, truncated records and inconsistent links fail inspection.
+The CLI writes one report to standard output. Use `--json` after the command name for compact, sorted JSON terminated by LF. Tool traces go to standard error. Never combine the streams for machine input. Command reports use the local envelope with format `linura-verify.local/v1` and an explicit operation. Plan and replay reports contain the existing [metadata records](../evidence-format.md) for both entries. Policy and receipt files have [separate format identifiers](0010-local-trust.md). Files larger than 1 MiB, duplicate fields, unknown revisions, truncated records and inconsistent links fail inspection.
 
 | Exit | Meaning |
 | --- | --- |

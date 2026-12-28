@@ -29,8 +29,8 @@ DRIVER_INPUTS = ("tools/native.py", "tools/repository.py", "tools/isolate.py", "
 CONSUMER = (*MODEL_MODULES, "ProofReplay", "CheckPacket")
 SOURCE_MODULES = ("ModelFixtures", "R0", "SourceUnits", "SourceClaims", "SourceReplay")
 ENTRIES = ("credit", "remaining")
-SOURCE_CHECKER = ("tools/trust.py", "tools/verify.py", "tools/verification.py", "tools/source_decision.py", "tools/evidence.py", "tools/r0.py",
-                  "contracts/evidence-v1.schema.json", "rust-toolchain.toml")
+SOURCE_CHECKER = ("tools/trust.py", "tools/verify.py", "tools/verification.py", "tools/source_decision.py",
+                  "tools/evidence.py", "tools/r0.py", "contracts/evidence-v1.schema.json", "rust-toolchain.toml")
 SOURCE_CONTRACTS = ("arithmetic-v1.json", "source-cases.json")
 SOURCE_INPUTS = (*SOURCE_CHECKER, "contracts/claims.json", *(f"contracts/{name}" for name in SOURCE_CONTRACTS),
                  *(f"lean/{m}.lean" for m in SOURCE_MODULES),

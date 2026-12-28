@@ -47,6 +47,17 @@ def recover(root, call, saved, cold_seconds):
         else:
             raise ValueError("obsolete receipt passed")
 
+    # Perturb only disposable copies after the successful decision. The
+    # receipt and the externally approved plan remain fixed throughout.
+    proof, = saved.parent.glob("proof-*.json")
+    for target, reason in ((root / "tools/trust.py", "PLAN_MISMATCH"), (proof, "INVALID_INPUT_OR_EVIDENCE")):
+        prior = target.read_bytes()
+        try:
+            target.write_bytes(prior + b"\n")
+            withheld(2, reason)
+        finally:
+            target.write_bytes(prior)
+
     policy["epoch"] = 2
     activate(1)
     withheld(2, "STALE_RECEIPT")
@@ -55,7 +66,13 @@ def recover(root, call, saved, cold_seconds):
     saved.parent.rename(root / "retired")
     backup.rename(saved.parent)
     withheld(2, "REVOKED")
-    (directory / "current.json").rename(directory / "unavailable")
+    # Simulate the end of the validity window without sleeping or changing
+    # the host clock. The active file and its directory are disposable.
+    active = directory / "current.json"
+    active.write_bytes(evidence.canonical(dict(policy, epoch=4, revoked=[], expires=now)))
+    withheld(5, "TRUST_EXPIRED_OR_NOT_YET_VALID")
+    active.rename(directory / "unavailable")
     withheld(5, "TRUST_MISSING")
     require(saved.read_bytes() == original, "history changed during recovery")
-    print("Q12 Q16 Q20: fresh evaluation matched. Rotation, revocation and missing trust blocked reuse.", flush=True)
+    print("Q12 Q16 Q20 passed. Changed checker, packet, epoch, revocation, expiry and missing trust "
+          "all blocked reuse.", flush=True)

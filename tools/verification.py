@@ -248,7 +248,26 @@ def qualification_gaps(snapshot):
 def activate(*, trust, policy, previous_epoch):
     """Install a consumer-reviewed policy in a separate private directory."""
     _platform()
-    return policy_io.activate(trust=trust, policy=policy, previous_epoch=previous_epoch)
+    active = policy_io.activate(trust=trust, policy=policy, previous_epoch=previous_epoch)
+    return dict(format=FORMAT, operation="activate", **active)
+
+
+def check_policy_report(report, *, operation, from_store=None):
+    """A transport success must name the complete scope and the intended receipt."""
+    fields = {"format", "operation", "epoch", "policy"}
+    require(report.get("format") == FORMAT and report.get("operation") == operation
+            and type(report.get("epoch")) is int and 0 < report["epoch"] <= policy_io.MAX_EPOCH
+            and policy_io.identity(report.get("policy")), "incomplete policy result")
+    if operation in ("migrate", "evaluate"):
+        fields.update(("action", "mode", "receipt", "replay"))
+        require(report.get("mode") == "experimental" and report.get("action") == "evaluate",
+                "unexpected evaluation scope")
+        for field in ("receipt", "replay"):
+            require(type(report.get(field)) is str and re.fullmatch(field + r"-[0-9a-f]{64}\.json", report[field]),
+                    "incorrect evaluation identity")
+        if operation == "evaluate":
+            require(Path(from_store).name == report["receipt"], "wrong evaluation receipt")
+    require(set(report) == fields, "unexpected policy fields")
 
 
 def _approved(policy, plans):
@@ -266,7 +285,7 @@ def _link(path):
             and data["format"] == policy_io.RECEIPT and data["action"] == "evaluate"
             and type(data["epoch"]) is int and 0 < data["epoch"] <= policy_io.MAX_EPOCH
             and policy_io.identity(data["policy"]) and policy_io.identity(data["replay"])
-            and re.fullmatch(r"(replay|receipt)-[0-9a-f]{64}\.json", data["previous"])
+            and type(data["previous"]) is str and re.fullmatch(r"(replay|receipt)-[0-9a-f]{64}\.json", data["previous"])
             and path.name == f"receipt-{policy_io.digest(canonical(data))}.json", "invalid receipt")
     archive = policy_io.read_policy(path.parent / f"policy-{data['policy']}.json")
     require(policy_io.digest(canonical(archive)) == data["policy"] and archive["epoch"] == data["epoch"],
@@ -305,7 +324,7 @@ def _evaluate(trust, from_store, action, *, migrate):
     _platform()
     require(action == "evaluate", "unsupported action")
     path = Path(from_store).absolute()
-    authority = storage.directory(trust)
+    authority = Path(trust).absolute()
     require(not path.parent.is_relative_to(authority) and not authority.is_relative_to(path.parent),
             "trust and evidence must be separate")
     with policy_io.current(authority) as policy:
@@ -345,7 +364,7 @@ def _evaluate(trust, from_store, action, *, migrate):
             if migrate:
                 storage.publish(root / name, canonical(receipt))
             policy_io.eligible(policy, policy_io.digest(packet))
-            return dict(format=policy_io.RECEIPT, operation="migrate" if migrate else "evaluate",
+            return dict(format=FORMAT, operation="migrate" if migrate else "evaluate",
                         action=action, mode="experimental", epoch=policy["epoch"], policy=pin,
                         receipt=name, replay=storage.manifest_name(manifest))
 

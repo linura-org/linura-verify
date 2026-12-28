@@ -18,11 +18,9 @@ python3 -I -B tools/verify.py explain result.json
 
 The replay prints the stored manifest name on standard error. Use the plan and checker digests from the **consumer's own reviewed run**. Never copy policy choices from a candidate report. The plan digest covers the complete canonical plan envelope, including the Rust configuration, both graphs, contracts, assumptions and checker trust references.
 
-Prepare a canonical `linura-verify.policy/v1` JSON file. Use sorted keys, no spaces between tokens and one final LF. For example, the following shell fragment reads two approved digests and writes a one-hour policy for the first activation.
+Prepare a canonical `linura-verify.policy/v1` JSON file. Use sorted keys, no spaces between tokens and one final LF. For example, set the shell variables `checker` and `plan` to the two approved digests. This example writes a one-hour policy for the first activation.
 
 ```sh
-read -r checker
-read -r plan
 python3 -I -B - "$checker" "$plan" > reviewed-policy.json <<'PY'
 import json, sys, time
 now = int(time.time())
