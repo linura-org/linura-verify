@@ -1,9 +1,12 @@
 import Lean.Data.Json
 import Std.Data.TreeSet.Basic
-import M0
+import ArithmeticModels
 
 /- Adapter for the repository's development fixtures. Validation errors are
    distinct from arithmetic failures in a well-scoped program. -/
+deriving instance BEq for M0.Expr
+deriving instance BEq for M0.Body
+
 namespace ModelFixtures
 open Lean
 
@@ -66,6 +69,8 @@ def load (text : String) : Except String (M0.Program × M0.Program) := do
     (program name model).mapError fun reason => s!"{name}: {reason}"
   let credit ← readProgram "credit"
   let remaining ← readProgram "remaining"
+  if credit != Fixtures.creditModel then throw "credit: unexpected model tree"
+  if remaining != Fixtures.remainingModel then throw "remaining: unexpected model tree"
   return (credit, remaining)
 
 end ModelFixtures

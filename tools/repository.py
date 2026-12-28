@@ -45,7 +45,8 @@ def doctor():
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
                  "rust-toolchain.toml", "lean-toolchain", "tools/lean-linux.sha256",
                  "lean/Arithmetic.lean", "lean/Corpus.lean", "lean/M0.lean",
-                 "lean/M0Tests.lean", "lean/ModelFixtures.lean", "lean/FixtureTests.lean", "LICENSE"):
+                 "lean/M0Tests.lean", "lean/ArithmeticModels.lean", "lean/M0Claims.lean",
+                 "lean/ArithmeticProofs.lean", "lean/ModelFixtures.lean", "lean/FixtureTests.lean", "LICENSE"):
         require((ROOT / path).is_file(), f"Missing file: {path}")
 
 
