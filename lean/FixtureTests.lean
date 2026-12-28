@@ -47,6 +47,29 @@ private def checkInventory : IO Unit := do
   let invalid := credit.setObjVal! "result" (.arr #[.str "slot", toJson 99])
   let changed := models.setObjVal! "credit" invalid
   expectError (check (root.setObjVal! "models" changed)) "credit: unbound slot"
+  -- A commuted sum still matches all 65,536 expected outputs.
+  let result ← IO.ofExcept (credit.getObjVal? "result")
+  let arms ← IO.ofExcept result.getArr?
+  let swapped ← IO.ofExcept (Json.parse r#"["add",["slot",1],["slot",0]]"#)
+  let other := credit.setObjVal! "result" (.arr (arms.set! 4 swapped))
+  let drift := models.setObjVal! "credit" other
+  expectError (check (root.setObjVal! "models" drift)) "credit: unexpected model tree"
+
+  -- A different valid else case would pass the arithmetic checks but disagree
+  -- with the branch witness in the theorem statement.
+  let witnesses ← IO.ofExcept (credit.getObjVal? "witnesses")
+  let alternate := witnesses.setObjVal! "else" (toJson [255, 0, 255])
+  let revised := credit.setObjVal! "witnesses" alternate
+  let newCases := models.setObjVal! "credit" revised
+  expectError (check (root.setObjVal! "models" newCases)) "credit: unexpected branch witnesses"
+
+  -- Adding a harmless unused binding changes the body even when the final
+  -- expression and all results are unchanged.
+  let remaining ← IO.ofExcept (models.getObjVal? "remaining")
+  let bindings ← IO.ofExcept (Json.parse r#"[["unused",["slot",0]]]"#)
+  let extended := remaining.setObjVal! "bindings" bindings
+  let withBinding := models.setObjVal! "remaining" extended
+  expectError (check (root.setObjVal! "models" withBinding)) "remaining: unexpected model tree"
 
 def main : IO Unit := do
   checkInventory

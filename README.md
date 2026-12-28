@@ -2,13 +2,13 @@
 
 [![Stage: design](docs/badges/stage.svg)](STATUS.md)
 [![License: Apache 2.0](docs/badges/license.svg)](LICENSE)
-[![Formal proofs: planned](docs/badges/proofs.svg)](STATUS.md#planned-claims)
+[![Proof replay: pending](docs/badges/proofs.svg)](STATUS.md#planned-claims)
 [![Production: unqualified](docs/badges/production.svg)](docs/qualification.md)
 [![CI on main](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml)
 
 Linura Verify is a proposed offline proof checker for Rust. Its goal is to let you check a component against your own specification, even if someone else wrote the code and supplied the proof.
 
-The [architecture](ARCHITECTURE.md) and [roadmap](ROADMAP.md) are under review. CI compares the two Rust examples with an [executable model in Lean](docs/first-profile.md#executable-m0-semantics) and independent Python examples. The [status page](STATUS.md) lists the proofs still needed for the Rust checker.
+The [architecture](ARCHITECTURE.md) and [roadmap](ROADMAP.md) are under review. Lean checks [proofs for two byte arithmetic models](docs/first-profile.md#lean-model-proofs). CI compares both models with Rust and Python on every byte pair. The [status page](STATUS.md) tracks independent replay and the missing proofs connecting Rust to those models.
 
 ## Verification scope
 

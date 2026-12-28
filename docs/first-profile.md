@@ -4,7 +4,7 @@
 
 Both examples use the same Rust subset. Addition tests how the implementation handles overflow. Subtraction reveals whether the translation reversed the arguments.
 
-The Rust functions below are examples for the proposed verifier. The [Python script](../examples/check_design.py) checks their arithmetic models and illustrates the [admission rules](admission.md). Formal proofs are planned.
+The Rust functions below are examples for the proposed verifier. The [Python script](../examples/check_design.py) checks their arithmetic models and illustrates the [admission rules](admission.md). Lean checks the [model proofs](#lean-model-proofs). Source correspondence remains open.
 
 ## Saturating addition
 
@@ -80,7 +80,7 @@ The guard and binding lemmas work for arbitrary subexpressions. Once both operan
 
 The [fixture adapter](../lean/ModelFixtures.lean) checks the inventory and both arms of every conditional. Its depth limit is 128 nodes per expression path, including the leaf. This limit applies after JSON parsing. The typed evaluator uses no fuel. [Python](../tests/test_arithmetic.py) checks Rust names, witnesses and layer declarations. The build rejects duplicate keys and non-integer number tokens before Lean reads the staged file. These checks apply to development fixtures only.
 
-The [closed examples](../lean/M0Tests.lean) exercise evaluation order and scope. The [adapter tests](../lean/FixtureTests.lean) include a program whose arms differ at equality. Changing `>` to `>=` would pass both reference examples at every input but fail this test. The [corpus](../lean/Corpus.lean) compares each validated program to its [natural-number formula](../lean/Arithmetic.lean) before emitting bytes for comparison with Rust and Python. All six obligations per function below remain open.
+The [closed examples](../lean/M0Tests.lean) exercise evaluation order and scope. The [adapter tests](../lean/FixtureTests.lean) include a program whose arms differ at equality. Changing `>` to `>=` would pass both reference examples at every input but fail this test. The [corpus](../lean/Corpus.lean) compares each validated program to its [natural-number formula](../lean/Arithmetic.lean) before emitting bytes for comparison with Rust and Python.
 
 ### R0 grammar
 
@@ -160,13 +160,33 @@ Derive D, T, S, F and E independently for each model. The result for `credit` ca
 
 Changing these dependencies requires review of the contract. Regenerating a status page cannot authorize a weaker set.
 
-**Saturating addition.** Since `0 ≤ u ≤ 255`, subtraction gives a representable `r = 255 − u`. If `a > r` then `u + a > 255` and the branch returns 255 without executing an overflowing addition. Otherwise `u + a ≤ 255` and byte addition agrees with natural addition. Both paths return the specified value. The expression structure supplies termination and absence of effects. This reasoning still needs formal checking against the exact expression tree.
+**Saturating addition.** Since `0 ≤ u ≤ 255`, subtraction gives a representable `r = 255 − u`. If `a > r` then `u + a > 255` and the branch returns 255 without executing an overflowing addition. Otherwise `u + a ≤ 255` and byte addition agrees with natural addition. Both paths return the specified value. The expression structure supplies termination and absence of effects.
 
 **Clamped subtraction.** If the debit exceeds the balance, the guard returns zero before evaluating the difference. Otherwise the difference lies between zero and the original balance, inclusive. Each branch therefore agrees with the contract and avoids underflow.
 
 D, T, S, F and E require kernel-checked statements, individually or projected from a checked conjunction. The witnesses for D establish reachability only. The domain and all universal statements still range over U × U.
 
 For B require a correspondence theorem replayed by the kernel, tying the exact source bytes and binding map to the model. A verified translation may supply this theorem when its entry point and invocation are checked. Prove nonempty source behavior and rule out divergent, undefined or stuck executions for each admitted input. Otherwise a source model with no executions could satisfy a one-way containment check. Keep the semantics definition and any unverified front-end assumptions visible. Differential agreement with Rust is useful for finding errors and cannot discharge B by itself.
+
+## Lean model proofs
+
+The [proofs](../lean/ArithmeticProofs.lean) use the [closed M0 programs](../lean/ArithmeticModels.lean) and the existing [natural-number specifications](../lean/Arithmetic.lean). The declarations `Fixtures.creditClaims` and `Fixtures.remainingClaims` each establish one [record of five properties](../lean/M0Claims.lean). No JSON parser, file access or enumeration of input pairs enters the proofs.
+
+| Field | What Lean checks |
+| --- | --- |
+| D · `domain` | Both inputs range independently over all 256 bytes. Each named witness checks the original return value and the branch taken. A second run replaces only the final arms with distinct markers to distinguish equal outputs. |
+| T · `total` | Structural recursion supplies an outcome for every pair. Two outcomes of the same application of `run` must be equal. This also holds when evaluation returns a fault. |
+| S · `safe` | Every input returns a byte, so neither fault can occur. |
+| F · `functional` | The proof splits on the actual guard. On each path the returned byte equals the mathematical specification. The same successful-return proof supplies S. |
+| E · `effectFree` | A shared induction over the M0 constructors covers every initializer, operand and arm. The effect claim relies on the reviewed semantics of those constructors. |
+
+Each theorem names its program, specification and two branch witnesses. Before running the corpus, the [fixture loader](../lean/ModelFixtures.lean) compares the decoded tree and both witness triples with the values used in the theorem. Python independently checks the branch and result of each witness. A deliberate change of examples must update the fixture and the Lean witnesses together.
+
+Output equality alone can miss structural errors. Swapping the operands of the final sum in `credit` preserves every result but changes the tree. The inputs (254, 2) and (254, 1) both return 255 but take opposite arms. Lean proves that swapping their branch labels violates D. It also proves that applying the credit formula to `remaining` fails at (5, 2). These checks cover the models. The source mapping remains open.
+
+The counterexample `Fixtures.badGuard_overflows` changes only the credit guard to compare against `room + 1`. At (0, 0) the guard tries to compute 256. The resulting overflow directly refutes `Safe` for that program. The original model and contract are unchanged.
+
+A clean `make check` recompiles the proofs. With Lean 4.37.1, `#print axioms` reports only propositional extensionality (`propext`) for both claim records and the safety refutation. Independent statement reconstruction and axiom review belong to S1.3. The [registry](../contracts/claims.json) continues to record design obligations only.
 
 ## Decision walkthrough
 

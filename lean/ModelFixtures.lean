@@ -1,9 +1,12 @@
 import Lean.Data.Json
 import Std.Data.TreeSet.Basic
-import M0
+import ArithmeticModels
 
 /- Adapter for the repository's development fixtures. Validation errors are
    distinct from arithmetic failures in a well-scoped program. -/
+deriving instance DecidableEq for M0.Expr
+deriving instance DecidableEq for M0.Body
+
 namespace ModelFixtures
 open Lean
 
@@ -61,11 +64,18 @@ def load (text : String) : Except String (M0.Program × M0.Program) := do
     throw "unsupported fixture revision"
   let models ← root.getObjVal? "models"
   if (← models.getObj?).size != 2 then throw "unexpected model inventory"
-  let readProgram (name : String) : Except String M0.Program := do
+  let readProgram (name : String) (subject : M0.Program) (cases : M0.BranchCases) :
+      Except String M0.Program := do
     let model ← models.getObjVal? name
-    (program name model).mapError fun reason => s!"{name}: {reason}"
-  let credit ← readProgram "credit"
-  let remaining ← readProgram "remaining"
+    let decoded ← (program name model).mapError fun reason => s!"{name}: {reason}"
+    if decoded ≠ subject then throw s!"{name}: unexpected model tree"
+    let witnesses ← model.getObjVal? "witnesses"
+    let triple (w : M0.Witness) := toJson [w.x.val, w.y.val, w.expected.val]
+    if witnesses != Json.mkObj [("then", triple cases.onTrue), ("else", triple cases.onFalse)] then
+      throw s!"{name}: unexpected branch witnesses"
+    return decoded
+  let credit ← readProgram "credit" Fixtures.creditModel Fixtures.creditCases
+  let remaining ← readProgram "remaining" Fixtures.remainingModel Fixtures.remainingCases
   return (credit, remaining)
 
 end ModelFixtures
