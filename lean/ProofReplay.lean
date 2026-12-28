@@ -13,21 +13,22 @@ def goals : Array (Name × Expr) := #[
     (mkConst ``Fixtures.remaining) (mkConst ``Fixtures.remainingCases)),
   (`Replay.refutation, mkApp (mkConst ``Not) (mkApp (mkConst ``M0.Safe) (mkConst ``Fixtures.badGuard)))]
 
-private def universe (n : Nat) : Except String Level :=
+private def decodeLevel (n : Nat) : Except String Level :=
   if n ≤ 16 then .ok (Level.ofNat n) else .error "universe limit"
 
 def decode (nodes : Array Node) : Except String Expr := do
   if nodes.isEmpty || nodes.size > 32768 then throw "proof size"
   let mut terms : Array Expr := #[]
   for node in nodes do
+    let prior := terms
     let ref (i : Nat) : Except String Expr :=
-      match terms[i]? with
+      match prior[i]? with
       | some e => .ok e
       | none => .error "invalid reference"
     let e ← match node with
       | .bound i => do pure (mkBVar i)
-      | .sort u => do pure (mkSort (← universe u))
-      | .const n us => do pure (mkConst n (← us.mapM universe))
+      | .sort u => do pure (mkSort (← decodeLevel u))
+      | .const n us => do pure (mkConst n (← us.mapM decodeLevel))
       | .app f x => do pure (mkApp (← ref f) (← ref x))
       | .lam t b => do pure (mkLambda `x .default (← ref t) (← ref b))
       | .forallE t b => do pure (mkForall `x .default (← ref t) (← ref b))
