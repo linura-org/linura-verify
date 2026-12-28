@@ -47,6 +47,23 @@ class SourceDecisionTests(unittest.TestCase):
             self.assertEqual(plan["statements"]["F"]["cases"], self.values[entry])
             self.assertEqual(row["decision"]["audit"], decision.ref("audit", row["audit"]))
 
+    def test_check_requires_complete_consistent_cli_output(self):
+        results = self.complete(self.plans, b"packet", self.report, "checker")
+        plan = b"R0 plan " + evidence.canonical(self.plans)
+        output = plan + b"R0 evaluations " + evidence.canonical(results)
+        self.assertEqual(native.check_source_output(plan, planning=True), self.plans)
+        self.assertEqual(native.check_source_output(output, planning=False), self.plans)
+        with self.assertRaises(ValueError):
+            native.check_source_output(output, planning=True)
+        for bad in (plan, plan + b"R0 evaluations {}\n", output[:-5], output + output,
+                    output.replace(b'"mode":"experimental"', b'"mode":"production"', 1),
+                    output.replace(b'"disposition":"ACCEPTED"', b'"disposition":"INVALID"', 1)):
+            with self.assertRaises(ValueError):
+                native.check_source_output(bad, planning=False)
+        results["credit"]["audit"]["target"] = "other"
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            native.check_source_output(plan + b"R0 evaluations " + evidence.canonical(results), planning=False)
+
     def test_new_clause_replans_and_blocks_old_proof_report(self):
         self.values["remaining"] = ([[1, 1, 0]] if self.values["remaining"] != [[1, 1, 0]]
                                     else [[0, 0, 0]])

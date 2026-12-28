@@ -278,7 +278,8 @@ def check_links(root, docs):
 
 
 def check_docs(write=False):
-    files = [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md"), *(ROOT / ".github").rglob("*.md")]
+    files = [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md"),
+             *(ROOT / "contracts").rglob("*.md"), *(ROOT / ".github").rglob("*.md")]
     docs = {path: path.read_text(encoding="utf-8") for path in files}
     data = read_json(ROOT / "contracts/claims.json")
     check_registry(data, docs[ROOT / "docs/first-profile.md"])

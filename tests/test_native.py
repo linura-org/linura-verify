@@ -150,10 +150,17 @@ class BuildTests(unittest.TestCase):
                 original = json.loads((ROOT / fixture).read_bytes())
                 mutated = json.loads((cwd / fixture).read_bytes())
                 self.assertNotEqual(original["remaining"][0][2], mutated["remaining"][0][2])
-                raise subprocess.CalledProcessError(1, args, output=b"R0 plan changed\nunproved remaining clause")
-            return b"R0 plan {}\n" + (b"R0 evaluations {}\n" if args[-1] == "verify-source" else b"")
+                raise subprocess.CalledProcessError(1, args, output=b"unproved remaining clause")
+            return b"R0 plan {}\n"
 
-        with patch.object(native, "run_tool", side_effect=command), patch("builtins.print"):
+        # This test exercises the disposable checkout and command order.
+        # SourceDecisionTests separately exercises the transcript checker.
+        changed = json.loads((ROOT / "contracts/source-cases.json").read_bytes())["remaining"]
+        changed[0][2] = (changed[0][2] + 1) % 256
+        plan = {"remaining": {"request": {"contract": "original"}}}
+        revised = {"remaining": {"request": {"contract": "changed"}, "statements": {"F": {"cases": changed}}}}
+        with (patch.object(native, "run_tool", side_effect=command), patch("builtins.print"),
+              patch.object(native, "check_source_output", side_effect=[plan, plan, revised])):
             native.cold_replay(b"fixture")
         self.assertEqual(calls, ["verify", "plan-source", "verify-source", "verify-source"])
 

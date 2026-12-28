@@ -90,7 +90,7 @@ The [design decision](decisions/0003-evidence.md) explains the encoding restrict
 
 ## Byte vectors
 
-The four files below form one R0 experiment for `remaining`. All six goals are open. The digests include the reference header. Hashing the files alone gives different values.
+The four [single-line test vectors](../contracts/vectors/README.md) below form one R0 experiment for `remaining`. All six goals are open. The digests include the reference header. Hashing the files alone gives different values.
 
 | Record | Bytes | Framed SHA-256 |
 | --- | ---: | --- |

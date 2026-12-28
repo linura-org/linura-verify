@@ -456,6 +456,38 @@ def proof_commands(compiler, source, out, command, *, build=None):
     return data
 
 
+def check_source_output(output, *, planning):
+    """Regression check for the local CLI transcript only. Never import it into replay."""
+    from tools import evidence
+
+    def records(prefix, expected):
+        lines = [line[len(prefix):] for line in output.splitlines() if line.startswith(prefix)]
+        repository.require(len(lines) == int(expected), "unexpected source command output")
+        if not expected:
+            return {}
+        rows = json.loads(lines[0], object_pairs_hook=repository.unique_object)
+        repository.require(type(rows) is dict and set(rows) == set(ENTRIES), "incomplete source output")
+        return rows
+
+    plans = records(b"R0 plan ", True)
+    results = records(b"R0 evaluations ", not planning)
+    for entry, plan in plans.items():
+        request, graph = plan["request"], plan["graph"]
+        repository.require(request["entry"] == entry and request["profile"] == "R0", "wrong output scope")
+        if planning:
+            repository.require(evidence.record_ref("request", request) == graph["request"], "stale plan link")
+            evidence.record_ref("graph", graph)
+            evidence.check_plan(request, graph)
+        else:
+            row = results[entry]
+            decision = row["decision"]
+            evidence.check_chain(request, graph, row["bundle"], decision)
+            repository.require(decision["disposition"] == "ACCEPTED"
+                               and decision["audit"] == evidence.reference("audit", evidence.canonical(row["audit"])),
+                               "inconsistent source evaluation")
+    return plans
+
+
 def cold_replay(data):
     """Run both public consumers after discarding all producer and compiler output."""
     with TemporaryDirectory(prefix="linura-consumer-") as work:
@@ -476,15 +508,14 @@ def cold_replay(data):
         def exercise(command):
             output = run_tool([*cli, command], env=env, cwd=root, timeout=600, limit=256 * 1024)
             print(output.decode("utf-8"), end="", flush=True)
-            plans = [line for line in output.splitlines() if line.startswith(b"R0 plan ")]
-            results = [line for line in output.splitlines() if line.startswith(b"R0 evaluations ")]
-            repository.require(len(plans) == 1 and len(results) == int(command == "verify-source"),
-                               "unexpected source command output")
-            return plans[0]
+            plan = check_source_output(output, planning=command == "plan-source")
+            line, = (line for line in output.splitlines() if line.startswith(b"R0 plan "))
+            return plan, line
 
-        planned = exercise("plan-source")
+        planned, original = exercise("plan-source")
         publish_packet(packet, data)
-        repository.require(exercise("verify-source") == planned, "standalone and replay plans differ")
+        _, replayed = exercise("verify-source")
+        repository.require(replayed == original, "standalone and replay plans differ")
 
         # The very same proof packet must not authorize a changed, false
         # contract. Only alter the disposable consumer's copy.
@@ -498,8 +529,11 @@ def cold_replay(data):
                      capture_errors=True)
         except subprocess.CalledProcessError as exc:
             output = exc.output or b""
-            repository.require(b"unproved remaining clause" in output and b"R0 plan " in output
-                               and planned not in output and b"R0 correspondence " not in output
+            revised = check_source_output(output, planning=True)["remaining"]
+            repository.require(b"unproved remaining clause" in output
+                               and revised["request"]["contract"] != planned["remaining"]["request"]["contract"]
+                               and revised["statements"]["F"]["cases"] == changed["remaining"]
+                               and b"R0 correspondence " not in output
                                and b"R0 evaluations " not in output and b"ACCEPTED" not in output,
                                "changed contract failed outside the clause check or leaked a decision")
             print("Changed remaining contract rejected without a source decision.", flush=True)

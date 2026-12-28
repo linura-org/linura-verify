@@ -128,10 +128,8 @@ def complete(root_dir, plans, packet, report, checker, target, entries):
         audit = dict(subject=report["subject"], packet=report["packet"], root=root, checker=checker,
                      assumptions=evidence.REGISTRY["assumptions"], replay="make verify-source",
                      target=request["targets"][0]["target"], mode=request["mode"], open=[])
-        disposition = evidence.disposition(graph, bundle, findings, [])
-        decision = dict(kind="decision", revision=1, findings=findings, issues=[], disposition=disposition,
-                        audit=ref("audit", audit), bundle=ref("bundle", bundle), **links)
-        evidence.check_chain(request, graph, bundle, decision)
-        require(disposition == "ACCEPTED", "incomplete R0 replay")
+        decision = evidence.derive_decision(request, graph, bundle, audit=ref("audit", audit),
+                                            findings=findings, issues=[])
+        require(decision["disposition"] == "ACCEPTED", "incomplete R0 replay")
         results[entry] = dict(bundle=bundle, audit=audit, decision=decision)
     return results

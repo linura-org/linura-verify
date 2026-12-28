@@ -176,31 +176,28 @@ def check_finding(row, result):
     return set(expected)
 
 
-def check_chain(request, graph, bundle, decision):
-    """Check metadata against independent inputs. Never infer proof validity from a report."""
-    records = request, graph, bundle, decision
-    kinds = "request", "graph", "bundle", "decision"
-    identities = {}
-    for record, kind in zip(records, kinds, strict=True):
-        data = canonical(record)
-        require(decode(data)["kind"] == kind, "wrong record")
-        identities[kind] = reference(kind, data)
-    # The other three records are already referenced by the decision.
-    check_inventory(references([identities["decision"], *records]))
-    for parent, children in ((request, (graph, bundle, decision)),
-                             (graph, (bundle, decision)), (bundle, (decision,))):
-        expected = identities[parent["kind"]]
-        for child in children:
-            require(child[parent["kind"]] == expected, "stale link")
+def record_ref(kind, record):
+    data = canonical(record)
+    require(decode(data)["kind"] == kind, "wrong record")
+    return reference(kind, data)
+
+
+def derive_decision(request, graph, bundle, *, audit, findings, issues):
+    """Check the complete metadata chain before returning any disposition.
+
+    The caller supplies the outcomes of fresh replay. These checks alone
+    establish metadata consistency, never the truth of a proposition.
+    """
+    req = record_ref("request", request)
+    plan = record_ref("graph", graph)
+    submission = record_ref("bundle", bundle)
+    require(graph["request"] == bundle["request"] == req and bundle["graph"] == plan, "stale link")
+    fields = SCHEMA["$defs"]["decision"]["properties"]
+    shape(findings, fields["findings"])
+    shape(issues, fields["issues"])
     keys = check_plan(request, graph)
-    for rows in (bundle["submissions"], decision["findings"]):
+    for rows in (bundle["submissions"], findings):
         require([key(row) for row in rows] == keys, "incorrect coverage")
-    require(decision["disposition"] == disposition(graph, bundle, decision["findings"], decision["issues"]),
-            "incorrect disposition")
-
-
-def disposition(graph, bundle, findings, issues):
-    keys = list(map(key, graph["nodes"]))
     ordered(issues)
     proved, refuted = set(), set()
     reasons = set(issues)
@@ -221,4 +218,19 @@ def disposition(graph, bundle, findings, issues):
         flags.add("unsupported")
     if reasons & {"OPEN_GOAL", "MISSING_BRIDGE", "TIMEOUT", "UNRESOLVED_PREMISE", "STALE_TRUST"}:
         flags.add("open")
-    return summarize(set(keys), proved, refuted, flags)
+    decision = dict(kind="decision", revision=1, request=req, graph=plan, bundle=submission,
+                    audit=audit, findings=findings, issues=issues,
+                    disposition=summarize(set(keys), proved, refuted, flags))
+    identity = record_ref("decision", decision)
+    # The other three records are already referenced by the decision.
+    check_inventory(references([identity, request, graph, bundle, decision]))
+    return decision
+
+
+def check_chain(request, graph, bundle, decision):
+    """Compare a reported decision with the consumer's independent derivation."""
+    record_ref("decision", decision)
+    expected = derive_decision(request, graph, bundle, audit=decision["audit"],
+                               findings=decision["findings"], issues=decision["issues"])
+    require(all(decision[kind] == expected[kind] for kind in ("request", "graph", "bundle")), "stale link")
+    require(decision == expected, "incorrect disposition")
