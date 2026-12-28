@@ -64,7 +64,7 @@ class SourceTests(unittest.TestCase):
 
     def test_input_limits_do_not_silently_truncate(self):
         for data in (unit(b"x") + b" " * r0.MAX_SOURCE, unit(b"(" * 130 + b"x" + b")" * 130),
-                     unit(b"x" + b"+x" * 130)):
+                     unit(b"x" + b"+x" * 130), unit(b"(x" + b"+x" * 90 + b")" + b"+x" * 90)):
             with self.subTest(size=len(data)), self.assertRaises(r0.SourceError) as exc:
                 parse(data)
             self.assertEqual(exc.exception.kind, "INCONCLUSIVE")
@@ -74,7 +74,7 @@ class SourceTests(unittest.TestCase):
         data = (ROOT / "crates/arithmetic-fixtures/src/credit.rs").read_bytes()
         original = models["credit"]
         r0.check_source(data, "credit", original)
-        for change in ("swap", "branch", "guard", "parameter", "unused"):
+        for change in ("swap", "branch", "guard", "parameter", "unused", "boolean"):
             model = deepcopy(original)
             if change == "swap":
                 model["result"][4][1:] = reversed(model["result"][4][1:])
@@ -84,6 +84,8 @@ class SourceTests(unittest.TestCase):
                 model["result"][2] = ["slot", 0]
             if change == "parameter":
                 model["parameters"].reverse()
+            if change == "boolean":
+                model["result"][1][1] = True
             if change == "unused":
                 model["bindings"].append(["unused", ["byte", 0]])
             with self.subTest(change=change), self.assertRaisesRegex(r0.SourceError, "model mismatch"):

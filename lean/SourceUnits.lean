@@ -2,8 +2,6 @@ import R0
 import ArithmeticModels
 
 namespace Sources
-open R0
-
 
 def credit : R0.Function := ⟨"credit", "used", "amount",
   .localVar "room" (.minus (.literal 255) (.use 0))

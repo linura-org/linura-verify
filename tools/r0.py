@@ -1,6 +1,7 @@
 """Bounded R0 source parser. Byte offsets always refer to the original input."""
 
 from hashlib import sha256
+import json
 import re
 
 # Rust 2024 strict and reserved words that otherwise match R0's ASCII rule,
@@ -69,7 +70,8 @@ class Parser:
     def binding(self, local=False):
         token = self.name()
         if token[0] in self.declarations:
-            self.fail("shadowing or duplicate parameter", "UNSUPPORTED" if local else "INVALID")
+            raise SourceError("shadowing or duplicate parameter", token[1],
+                              kind="UNSUPPORTED" if local else "INVALID")
         self.take(":")
         self.take("u8")
         return token
@@ -122,6 +124,20 @@ class Parser:
         self.take("else")
         return ["if_gt", left, right, yes, self.block(depth + 1)]
 
+    def expression_tree(self):
+        # A deep parenthesized left side can acquire more nodes after the
+        # closing parenthesis. Bound the final tree as well as parser recursion.
+        start = self.tokens[self.index][1]
+        result = self.expr()
+        pending = [(result, 1)]
+        while pending:
+            node, depth = pending.pop()
+            if depth > 128:
+                raise SourceError("tree depth limit", start, kind="INCONCLUSIVE")
+            if node[0] not in ("byte", "slot"):
+                pending.extend((child, depth + 1) for child in node[1:])
+        return result
+
     def unit(self, entry):
         self.take("pub")
         self.take("fn")
@@ -144,11 +160,11 @@ class Parser:
             self.take()
             token = self.binding(local=True)
             self.take("=")
-            initial = self.expr()
+            initial = self.expression_tree()
             self.take(";")
             self.declarations[token[0]] = (2 + len(bindings), token)
             bindings.append([token[0], initial])
-        result = self.expr()
+        result = self.expression_tree()
         self.take("}")
         if self.word:
             self.fail("trailing item", "UNSUPPORTED")
@@ -159,6 +175,7 @@ class Parser:
 def check_source(data, entry, model):
     unit = Parser(data).unit(entry)
     for field in ("parameters", "bindings", "result"):
-        if unit[field] != model[field]:
+        # Do not let Python's True == 1 or 1.0 == 1 bypass structural equality.
+        if json.dumps(unit[field]) != json.dumps(model[field]):
             raise SourceError(f"model mismatch in {field}", 0)
     return unit

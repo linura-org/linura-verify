@@ -72,10 +72,20 @@ abbrev Names (n : Nat) := Fin n → String
 def parens (needed : Bool) (s : String) : String :=
   if needed then "(" ++ s ++ ")" else s
 
+private def digit (n : Nat) : String :=
+  if n = 0 then "0" else if n = 1 then "1" else if n = 2 then "2" else
+  if n = 3 then "3" else if n = 4 then "4" else if n = 5 then "5" else
+  if n = 6 then "6" else if n = 7 then "7" else if n = 8 then "8" else "9"
+
+def decimal (v : M0.Byte) : String :=
+  let n := v.val
+  (if 100 ≤ n then digit (n / 100) else "") ++
+    (if 10 ≤ n then digit (n / 10 % 10) else "") ++ digit (n % 10)
+
 /-- A canonical source spelling. Parenthesize nested operations so checked
     subtraction cannot silently reassociate. -/
 def Term.render {n} (names : Names n) (pad : String) (operand : Bool) : Term n → String
-  | .literal v => toString v.val ++ "u8"
+  | .literal v => decimal v ++ "u8"
   | .use i => names i
   | .plus a b => parens operand (a.render names pad true ++ " + " ++ b.render names pad true)
   | .minus a b => parens operand (a.render names pad true ++ " - " ++ b.render names pad true)
@@ -117,5 +127,14 @@ theorem bridge (source : String) (f : Function) (p : M0.Program)
   refine ⟨?_, execution.2⟩
   rw [← execution.1, ← tree]
   exact f.body.preserve _
+
+#print axioms decimal
+#print axioms String.append
+#print axioms Term.render
+#print axioms Function.render
+#print axioms Term.preserve
+#print axioms Block.preserve
+#print axioms Corresponds
+#print axioms bridge
 
 end R0
