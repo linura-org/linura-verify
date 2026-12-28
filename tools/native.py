@@ -1,4 +1,4 @@
-"""Build the S0.3 fixtures. Only the explicit bootstrap command may download tools."""
+"""Build the arithmetic fixtures and replay their Lean proofs. Only the explicit bootstrap command may download tools."""
 
 from hashlib import sha256
 import json
@@ -9,6 +9,7 @@ import re
 import selectors
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -16,27 +17,38 @@ from time import monotonic
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from examples import check_design  # noqa: E402
-from tools import repository  # noqa: E402
+from tools import replay, repository  # noqa: E402
 
 HOST = "x86_64-unknown-linux-gnu"
 CORPUS_BYTES = 2 * 256 * 256
 PACKAGE = "arithmetic-fixtures"
 MAX_ARCHIVE = 1024 * 1024 * 1024
+MAX_PACKET = 1024 * 1024
+MODEL_MODULES = ("M0", "M0Claims", "Arithmetic", "ArithmeticModels", "ProofData")
+DRIVER_INPUTS = ("tools/native.py", "tools/repository.py", "tools/isolate.py", "tools/replay.py",
+                 "lean-toolchain", "tools/lean-linux.sha256")
+CONSUMER = (*MODEL_MODULES, "ProofReplay", "CheckPacket")
+PACKET = ROOT / "target" / "m0-proof-terms.json"
 
 
-def pins():
-    manifest = (ROOT / "rust-toolchain.toml").read_text(encoding="ascii")
-    rust = re.fullmatch(r'\[toolchain\]\nchannel = "(\d+\.\d+\.\d+)"\nprofile = "minimal"\n'
-                        r'components = \["clippy", "rustfmt"\]\n', manifest)
+def lean_pin():
     lean = re.fullmatch(r"leanprover/lean4:v(\d+\.\d+\.\d+)\n",
                         (ROOT / "lean-toolchain").read_text(encoding="ascii"))
-    if not rust or not lean:
-        raise ValueError("Expected exact Rust and Lean releases")
+    if not lean:
+        raise ValueError("Expected an exact Lean release")
     digest, archive = (ROOT / "tools/lean-linux.sha256").read_text(encoding="ascii").split()
     if not re.fullmatch("[a-f0-9]{64}", digest) or archive != f"lean-{lean[1]}-linux.tar.zst":
         raise ValueError("Lean archive pin does not match lean-toolchain")
-    return rust[1], lean[1], digest, archive
+    return lean[1], digest, archive
+
+
+def rust_pin():
+    manifest = (ROOT / "rust-toolchain.toml").read_text(encoding="ascii")
+    rust = re.fullmatch(r'\[toolchain\]\nchannel = "(\d+\.\d+\.\d+)"\nprofile = "minimal"\n'
+                        r'components = \["clippy", "rustfmt"\]\n', manifest)
+    if not rust:
+        raise ValueError("Expected an exact Rust release")
+    return rust[1]
 
 
 def archive_path(archive):
@@ -62,7 +74,8 @@ def verify_archive(path, digest, copy=None):
 
 
 def bootstrap():
-    rust, lean, digest, archive = pins()
+    rust = rust_pin()
+    lean, digest, archive = lean_pin()
     subprocess.run(["rustup", "toolchain", "install", f"{rust}-{HOST}", "--profile", "minimal",
                     "--component", "clippy,rustfmt", "--no-self-update"], check=True, timeout=600)
     dest = archive_path(archive)
@@ -135,6 +148,8 @@ def stage_sources(out):
 
 
 def check_corpus(name, data):
+    from examples import check_design
+
     if len(data) != CORPUS_BYTES:
         raise ValueError(f"{name} returned {len(data)} bytes, expected {CORPUS_BYTES}")
     for i, value in enumerate(data):
@@ -165,12 +180,13 @@ def check_workspace(metadata, root):
         raise ValueError("Unexpected fixture entry point or disabled tests")
 
 
-def run_tool(args, *, env, cwd, limit=None, timeout=120):
+def run_tool(args, *, env, cwd, limit=None, timeout=120, capture_errors=False):
     """Drain binary stdout under a single deadline and stop the process group on failure."""
     print("+", *args, flush=True)
     deadline = monotonic() + timeout
     output = bytearray()
     with subprocess.Popen(args, cwd=cwd, env=env, start_new_session=True, stdin=subprocess.DEVNULL,
+                          stderr=subprocess.STDOUT if capture_errors else None,
                           stdout=subprocess.PIPE if limit is not None else None) as process:
         try:
             if process.stdout is not None:
@@ -188,7 +204,7 @@ def run_tool(args, *, env, cwd, limit=None, timeout=120):
                         output.extend(block)
             status = process.wait(timeout=max(0, deadline - monotonic()))
             if status:
-                raise subprocess.CalledProcessError(status, args)
+                raise subprocess.CalledProcessError(status, args, output=bytes(output))
         except BaseException:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -198,26 +214,167 @@ def run_tool(args, *, env, cwd, limit=None, timeout=120):
     return bytes(output)
 
 
-def check():
-    rust, lean, digest, archive = pins()
-    rust_bin = rust_tools(rust)
+def read_packet(path, *, completed=False):
+    """Limit the bytes actually read, including when a cached file changes."""
+    if path.resolve() != path or not path.is_file():
+        if completed:
+            raise ValueError("Consumer did not produce a complete replay output")
+        raise ValueError(f"Expected a regular M0 packet at {path}. Run make proofs first.")
+
+    def open_regular(name, flags):
+        return os.open(name, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+
+    with open(path, "rb", opener=open_regular) as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("Expected a regular M0 packet")
+        data = stream.read(MAX_PACKET + 1)
+    if completed and not data:
+        raise ValueError("Consumer did not produce a complete replay output")
+    if not data or len(data) > MAX_PACKET:
+        raise ValueError("Empty or oversized M0 proof packet")
+    if not completed:
+        data.decode("utf-8", errors="strict")
+        repository.scan_json(data, max_depth=16, max_string=1024, ascii_only=False, max_digits=78)
+    return data
+
+
+def publish_packet(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if (path.parent.resolve() != path.parent or path.is_symlink()
+            or (path.exists() and not path.is_file())):
+        raise ValueError("Refusing a redirected M0 packet path")
+    with TemporaryDirectory(dir=path.parent) as work:
+        tmp = Path(work) / "packet"
+        tmp.write_bytes(data)
+        tmp.replace(path)
+    print(f"Wrote {len(data)} proof bytes to {path}", flush=True)
+
+
+def lean_phase(compiler, source, work, *, packet=None, tests=False):
+    """Only the approved modules and the term packet enter the consumer."""
+    env = {"PATH": "/usr/bin:/bin", "LEAN_PATH": str(work), "TMPDIR": str(work),
+           "HOME": str(work), "LANG": "C.UTF-8"}
+    flags = [compiler, "-DwarningAsError=true"]
+
+    def stage(module):
+        path = source / f"{module}.lean"
+        if path.resolve() != path or not path.is_file():
+            raise ValueError(f"Expected a regular Lean source: {path}")
+        shutil.copyfile(path, work / path.name)
+        return path.name
+
+    def build(module):
+        run_tool([*flags, "-o", f"{module}.olean", stage(module)], env=env, cwd=work)
+
+    for module in MODEL_MODULES:
+        build(module)
+    if packet is not None:
+        build("ProofReplay")
+        entry = stage("CheckPacket")
+        (work / "proofs.json").write_bytes(packet)
+        for name in ("checked.json", "inventory.json"):
+            try:
+                (work / name).touch(exist_ok=False)
+            except FileExistsError as exc:
+                raise ValueError("Stale replay output") from exc
+        def isolated():
+            run_tool([sys.executable, "-I", "-B", ROOT / "tools/isolate.py", compiler, entry],
+                     env=env, cwd=work, limit=65536, capture_errors=True)
+
+        if tests:
+            # A malformed submission must reach the checker and leave both outputs empty.
+            (work / "proofs.json").write_bytes(packet + b" ")
+            try:
+                isolated()
+            except subprocess.CalledProcessError as exc:
+                if b"unexpected encoding" not in (exc.output or b""):
+                    raise ValueError("isolated negative control failed before decoding") from exc
+                if any((work / name).stat().st_size for name in ("checked.json", "inventory.json")):
+                    raise ValueError("rejected packet produced output")
+            else:
+                raise ValueError("noncanonical packet passed isolated replay")
+            (work / "proofs.json").write_bytes(packet)
+        isolated()
+        if read_packet(work / "checked.json", completed=True) != packet:
+            raise ValueError("Replay output differs from submitted packet")
+        inputs = {name: (ROOT / name).read_bytes() for name in DRIVER_INPUTS}
+        inputs.update({m: (work / f"{m}.lean").read_bytes() for m in CONSUMER})
+        replay.audit(work, packet, replay.identity(inputs), ROOT / "target/quarantine", tests=tests)
+        if tests:
+            build("ReplayTests")
+        return
+
+    build("ArithmeticProofs")
+    if tests:
+        build("M0Tests")
+        build("ModelFixtures")
+        run_tool([*flags, "--run", "FixtureTests.lean"], env=env, cwd=source)
+        check_corpus("Lean", run_tool([*flags, "--run", "Corpus.lean"], env=env,
+                                      cwd=source, limit=CORPUS_BYTES))
+    build("ProofExport")
+    return read_packet(work / "proofs.json")
+
+
+def proof_commands(compiler, source, out, command):
+    if command == "verify":
+        data = read_packet(PACKET)
+    else:
+        with TemporaryDirectory(dir=out) as work:
+            data = lean_phase(compiler, source, Path(work), tests=command == "check")
+    # The producer directory and every one of its compiled modules are gone.
+    with TemporaryDirectory(dir=out) as work:
+        lean_phase(compiler, source, Path(work), packet=data, tests=command == "check")
+    if command == "proofs":
+        publish_packet(PACKET, data)
+    return data
+
+
+def cold_replay(data):
+    """Exercise the public verify entry point with only its reviewed inputs."""
+    with TemporaryDirectory(prefix="linura-consumer-") as work:
+        root = Path(work).resolve()
+        inputs = [*DRIVER_INPUTS, *(f"lean/{module}.lean" for module in CONSUMER)]
+        for relative in inputs:
+            source = ROOT / relative
+            if source.resolve() != source or not source.is_file():
+                raise ValueError(f"Expected a regular consumer input: {relative}")
+            target = root / relative
+            target.parent.mkdir(exist_ok=True)
+            shutil.copyfile(source, target)
+        publish_packet(root / "target" / PACKET.name, data)
+        run_tool([sys.executable, "-I", "-B", "tools/repository.py", "verify"],
+                 env={"HOME": str(Path.home()), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
+                 cwd=root, timeout=600)
+
+
+def check_version(tool, expected, env, cwd):
+    actual = run_tool([tool, "--version"], env=env, cwd=cwd, limit=4096).decode().strip()
+    print(actual, flush=True)
+    if not actual.startswith(expected):
+        raise ValueError(f"Unexpected compiler version, expected {expected}")
+
+
+def check(command="check"):
+    lean, digest, archive = lean_pin()
     with TemporaryDirectory(prefix="linura-verify-") as work:
         out = Path(work).resolve()
-        root = stage_sources(out)
         compiler = extract_lean(out, lean, digest, archive)
+        check_version(compiler, f"Lean (version {lean},", {"PATH": "/usr/bin:/bin"}, out)
+        if command in ("proofs", "verify"):
+            proof_commands(compiler, ROOT / "lean", out, command)
+            return
+        rust = rust_pin()
+        rust_bin = rust_tools(rust)
+        root = stage_sources(out)
         env = {"PATH": f"{rust_bin}:/usr/bin:/bin", "HOME": work, "TMPDIR": work,
                "CARGO_HOME": str(out / "cargo"), "CARGO_TARGET_DIR": str(out / "target"),
-               "CARGO_NET_OFFLINE": "true", "LEAN_PATH": work, "LANG": "C.UTF-8"}
+               "CARGO_NET_OFFLINE": "true", "LANG": "C.UTF-8"}
 
         def run(*args, limit=None, cwd=root):
             return run_tool(args, env=env, cwd=cwd, limit=limit)
 
-        for tool, expected in (("rustc", f"rustc {rust} "), ("cargo", f"cargo {rust} "),
-                               (compiler, f"Lean (version {lean},")):
-            actual = run(tool, "--version", limit=4096).decode().strip()
-            print(actual, flush=True)
-            if not actual.startswith(expected):
-                raise ValueError(f"Unexpected compiler version, expected {expected}")
+        for tool in ("rustc", "cargo"):
+            check_version(tool, f"{tool} {rust} ", env, root)
         run("rustc", "-vV")
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
                                        "--frozen", limit=1024 * 1024)), root)
@@ -230,13 +387,9 @@ def check():
             binary = out / "target" / profile / PACKAGE
             check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
 
-        for module in ("Arithmetic", "M0", "M0Claims", "ArithmeticModels",
-                       "ArithmeticProofs", "M0Tests", "ModelFixtures"):
-            run(compiler, "-DwarningAsError=true", "-o", out / f"{module}.olean",
-                f"{module}.lean", cwd=root / "lean")
-        run(compiler, "-DwarningAsError=true", "--run", "FixtureTests.lean", cwd=root / "lean")
-        check_corpus("Lean", run(compiler, "-DwarningAsError=true", "--run", "Corpus.lean",
-                                 cwd=root / "lean", limit=CORPUS_BYTES))
+        data = proof_commands(compiler, root / "lean", out, command)
+    # Release the entire build, including the extracted compiler, before a cold replay.
+    cold_replay(data)
 
 
 if __name__ == "__main__":
@@ -245,9 +398,9 @@ if __name__ == "__main__":
             raise ValueError("The initial toolchain target is Linux x86-64. Use WSL2 on Windows.")
         if sys.argv[1:] == ["bootstrap"]:
             bootstrap()
-        elif sys.argv[1:] == ["check"]:
-            check()
+        elif sys.argv[1:] in (["check"], ["proofs"], ["verify"]):
+            check(sys.argv[1])
         else:
-            raise ValueError("Expected bootstrap or check")
+            raise ValueError("Expected bootstrap, check, proofs or verify")
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         sys.exit(f"Native build failed: {exc}")

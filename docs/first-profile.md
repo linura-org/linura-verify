@@ -186,7 +186,7 @@ Output equality alone can miss structural errors. Swapping the operands of the f
 
 The counterexample `Fixtures.badGuard_overflows` changes only the credit guard to compare against `room + 1`. At (0, 0) the guard tries to compute 256. The resulting overflow directly refutes `Safe` for that program. The original model and contract are unchanged.
 
-A clean `make check` recompiles the proofs. With Lean 4.37.1, `#print axioms` reports only propositional extensionality (`propext`) for both claim records and the safety refutation. Independent statement reconstruction and axiom review belong to S1.3. The [registry](../contracts/claims.json) continues to record design obligations only.
+A clean `make check` recompiles the proofs. With Lean 4.37.1, `#print axioms` reports only propositional extensionality (`propext`) for both claim records and the safety refutation. The [replay experiment](engineering.md#offline-model-replay) reconstructs the goals and checks the axiom dependencies again in a fresh environment. The [registry](../contracts/claims.json) continues to record design obligations only.
 
 ## Decision walkthrough
 
@@ -206,4 +206,4 @@ A second coverage exercise uses two hypothetical targets, each requiring the six
 
 The [fixture tests](../tests/test_arithmetic.py) interpret both model trees and compare them against the two Python functions for every input pair. They also reconstruct the two reference listings from the fixtures and compare the resulting text with the code blocks above. This comparison uses normalized line endings. A future R0 check must bind the original file bytes, including line endings. This guards against drift in the examples. It cannot establish B for arbitrary Rust source.
 
-The [offline build](engineering.md#offline-build) also checks the exact bytes of [credit.rs](../crates/arithmetic-fixtures/src/credit.rs) and [remaining.rs](../crates/arithmetic-fixtures/src/remaining.rs) against those reconstructed listings. It compiles the two functions and compares their output with the Python examples and the [Lean formulas](../lean/Arithmetic.lean). This exercise has no general R0 parser, checked correspondence theorem or proof replay.
+The [offline build](engineering.md#offline-build) also checks the exact bytes of [credit.rs](../crates/arithmetic-fixtures/src/credit.rs) and [remaining.rs](../crates/arithmetic-fixtures/src/remaining.rs) against those reconstructed listings. It compiles the two functions and compares their output with the Python examples and the [Lean formulas](../lean/Arithmetic.lean). The proof replay covers only M0. A general R0 parser and checked source correspondence remain open.

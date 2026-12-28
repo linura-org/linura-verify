@@ -36,6 +36,22 @@
       "problemMatcher": []
     },
     {
+      "label": "Linura Verify: Replay saved M0 proofs offline",
+      "type": "process",
+      "command": "python3",
+      "args": ["-I", "-B", "tools/repository.py", "verify"],
+      "windows": {"command": "py", "args": ["-3", "-I", "-B", "tools/repository.py", "verify"]},
+      "problemMatcher": []
+    },
+    {
+      "label": "Linura Verify: Export and check M0 proofs",
+      "type": "process",
+      "command": "python3",
+      "args": ["-I", "-B", "tools/repository.py", "proofs"],
+      "windows": {"command": "py", "args": ["-3", "-I", "-B", "tools/repository.py", "proofs"]},
+      "problemMatcher": []
+    },
+    {
       "label": "Linura Verify: Check documentation and status",
       "type": "process",
       "command": "python3",

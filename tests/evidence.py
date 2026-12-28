@@ -9,7 +9,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from examples.check_design import summarize  # noqa: E402
-from tools.repository import read_json, require, unique_object  # noqa: E402
+from tools.repository import read_json, require, scan_json, unique_object  # noqa: E402
 
 SCHEMA = read_json(ROOT / "contracts/evidence-v1.schema.json")
 REGISTRY = read_json(ROOT / "contracts/claims.json")
@@ -34,27 +34,7 @@ def reference(kind, data):
 def scan(data):
     """Bound structure before json.loads. Only two escapes have a canonical spelling."""
     require(len(data) <= MAX_RECORD and data.endswith(b"\n"), "record size or terminator")
-    depth = 0
-    quoted = escaped = False
-    length = 0
-    for byte in data[:-1]:
-        require(32 <= byte <= 126, "non-printable byte")
-        if escaped:
-            require(byte in b'"\\', "noncanonical escape")
-            escaped = False
-        elif byte == 34:
-            quoted = not quoted
-            length = 0
-        elif quoted:
-            escaped = byte == 92
-            length += 1
-            require(length <= 128, "string too long")
-        elif byte in b"[{":
-            depth += 1
-            require(depth <= 12, "too deep")
-        elif byte in b"]}":
-            depth -= 1
-            require(depth >= 0, "unexpected closing delimiter")
+    scan_json(data[:-1], max_depth=12, max_string=128, ascii_only=True)
 
 
 def integer(token):

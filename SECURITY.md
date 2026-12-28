@@ -16,6 +16,10 @@ Maintainers should isolate the affected input, suspend reliance on the affected 
 
 Repository scripts and editor tasks execute code from the checkout. Review them before running work from an unfamiliar source. Pull request checks use disposable hosted runners with read-only repository permissions. Do not supply release credentials, private evidence, privileged runners or production access to these jobs.
 
+## Experimental proof packets
+
+Use `make verify` only with [development packets](docs/decisions/0005-model-replay.md) from a reviewed checkout. The [restricted worker](docs/decisions/0005-model-replay.md#isolation-and-disagreements) requires Landlock and libseccomp. The rest of the checkout still executes as the caller. Protect the local quarantine from deletion. Keep the checkout, local model definitions, compiler archive digest and axiom policy under consumer control. Do not install producer modules, plugins or scripts in the consumer environment.
+
 ## Build threat model
 
 The [S0.3 build](docs/engineering.md#offline-build) executes repository code. Its inputs are the reviewed checkout, pinned compilers, host tools and public fixtures. Protect the developer account, CI credentials, source bytes and build results. Run unreviewed changes only on disposable hosts without secrets. Do not pass user-supplied Rust or Lean programs to this build.
@@ -25,6 +29,6 @@ The [S0.3 build](docs/engineering.md#offline-build) executes repository code. It
 | A changed toolchain or installer | Review changes to release pins and the archive digest together. Bootstrap checks the Lean download and every build verifies the staged bytes before extraction. | Trust rustup, its distribution service, the reviewed Lean digest, the local Rust installation and the host. Version strings cannot authenticate installed files. |
 | Dependency or configuration drift | Require a frozen Cargo lockfile, no external crates, no Lake dependencies, temporary build directories and a limited compiler environment. | The native build rejects Cargo overrides at the repository root and above the temporary workspace. The host, system libraries, checked-in source and linker remain trusted. |
 | An untrusted PR changes build logic | Hosted CI checks out the specified revision without persisting credentials. After setup, the full check runs in a separate network namespace as an unprivileged user. | Setup has network access. A PR can modify the workflow and tests. Review those changes independently. Network isolation alone cannot contain malicious code. |
-| Misleading output or a stale result | Bound captured output as it arrives, enforce command deadlines, compare every byte, fail on nonzero exits and check the working tree. | A shared mistake in the specification or tools can survive the corpus. CPU, memory, output and filesystem containment for hostile payloads are future replay requirements. |
+| Misleading output or a stale result | Bound captured output as it arrives, enforce command deadlines, compare every byte, fail on nonzero exits and check the working tree. | A shared mistake in the specification or tools can survive the corpus. Worker resource limits do not cover the whole build, the host or unrelated jobs. |
 
 If a pin or compiler is suspect, stop using affected results. Preserve logs, restore tools from independently reviewed sources and repeat the clean build. Follow the [incident procedure](docs/qualification.md#5-incident-and-upgrade-procedure) for any affected claims.

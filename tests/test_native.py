@@ -16,7 +16,8 @@ from tools import native  # noqa: E402
 
 class BuildTests(unittest.TestCase):
     def test_release_pins(self):
-        native.pins()
+        native.lean_pin()
+        native.rust_pin()
 
     def test_staged_fixture_is_exact_and_unambiguous(self):
         fixture = Path("contracts/arithmetic-v1.json")
@@ -84,6 +85,156 @@ class BuildTests(unittest.TestCase):
                 native.check_workspace({"packages": [changed]}, ROOT)
 
 
+class ReplayTests(unittest.TestCase):
+    def test_packet_bounds_and_publication(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp).resolve() / "target" / "packet"
+            with self.assertRaisesRegex(ValueError, "regular M0"):
+                native.read_packet(path)
+            for size in (0, native.MAX_PACKET + 1):
+                path.parent.mkdir(exist_ok=True)
+                path.write_bytes(bytes(size))
+                with self.assertRaisesRegex(ValueError, "oversized"):
+                    native.read_packet(path)
+            native.publish_packet(path, b'"first"')
+            native.publish_packet(path, b'"second"')
+            self.assertEqual(native.read_packet(path), b'"second"')
+            path.write_bytes(b"[" + b"0," * ((native.MAX_PACKET - 4) // 2) + b"10]")
+            self.assertEqual(len(native.read_packet(path)), native.MAX_PACKET)
+            path.write_bytes(b"\xff")
+            with self.assertRaises(UnicodeDecodeError):
+                native.read_packet(path)
+
+    def test_packet_token_limits_before_lean(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp).resolve() / "packet"
+            for good, bad in (
+                (b"[" * 16 + b"]" * 16, b"[" * 17 + b"]" * 17),
+                (b"1" * 78, b"1" * 79),
+                (b'"' + b"x" * 1024 + b'"', b'"' + b"x" * 1025 + b'"'),
+                (b'"' + b'\\"' * 512 + b'"', b'"' + b'\\"' * 513 + b'"'),
+                (b'"[1e20]"', b"[1e20]"),
+                (b"[]", b"["),
+            ):
+                with self.subTest(bad=bad[:20]):
+                    path.write_bytes(good)
+                    self.assertEqual(native.read_packet(path), good)
+                    path.write_bytes(bad)
+                    with self.assertRaises(ValueError):
+                        native.read_packet(path)
+
+    def test_interrupted_publication_preserves_last_packet(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp).resolve() / "packet"
+            path.write_bytes(b'"prior"')
+            with patch.object(Path, "replace", side_effect=OSError("interrupted")):
+                with self.assertRaisesRegex(OSError, "interrupted"):
+                    native.publish_packet(path, b'"new"')
+            self.assertEqual(native.read_packet(path), b'"prior"')
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
+    @unittest.skipUnless(os.name == "posix", "packet path checks need POSIX links and FIFOs")
+    def test_reject_redirected_or_nonregular_packets(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            original = root / "packet"
+            original.write_bytes(b"prior")
+            (root / "alias").symlink_to(original)
+            (root / "dir").symlink_to(root, target_is_directory=True)
+            os.mkfifo(root / "pipe")
+            for path in (root / "alias", root / "dir" / "packet", root / "pipe"):
+                with self.subTest(path=path):
+                    with self.assertRaisesRegex(ValueError, "regular M0"):
+                        native.read_packet(path)
+                    with self.assertRaisesRegex(ValueError, "redirected"):
+                        native.publish_packet(path, b"new")
+            self.assertEqual(original.read_bytes(), b"prior")
+
+    def test_replay_requires_fresh_complete_output(self):
+        for output, reason in ((None, "complete replay"), (b"other", "differs")):
+            with self.subTest(output=output), TemporaryDirectory() as tmp:
+                work = Path(tmp).resolve()
+                with patch.object(native, "run_tool") as run:
+                    def finish(args, **kwargs):
+                        if args[-1] == "CheckPacket.lean" and output is not None:
+                            (work / "checked.json").write_bytes(output)
+                    run.side_effect = finish
+                    with self.assertRaisesRegex(ValueError, reason):
+                        native.lean_phase("lean", ROOT / "lean", work, packet=b"fixture")
+                    (work / "checked.json").write_bytes(b"fixture")
+                    with self.assertRaisesRegex(ValueError, "Stale replay"):
+                        native.lean_phase("lean", ROOT / "lean", work, packet=b"fixture")
+
+    def test_wrong_lean_version_stops_before_replay(self):
+        with (patch.object(native, "extract_lean", return_value="lean"),
+              patch.object(native, "run_tool", return_value=b"Lean (version 0.0.0, fake)"),
+              patch.object(native, "proof_commands") as replay):
+            with self.assertRaisesRegex(ValueError, "Unexpected compiler"):
+                native.check("verify")
+            replay.assert_not_called()
+
+    def test_saved_packet_is_rechecked_without_regeneration(self):
+        with TemporaryDirectory() as tmp, patch.object(native, "lean_phase") as phase:
+            root = Path(tmp).resolve()
+            path = root / "packet"
+            phase.side_effect = [b'"export"', None, ValueError("rejected")]
+            with patch.object(native, "PACKET", path):
+                native.proof_commands("lean", root, root, "proofs")
+                self.assertEqual(path.read_bytes(), b'"export"')
+                self.assertEqual(phase.call_args.kwargs["packet"], path.read_bytes())
+                path.write_bytes(b'"changed"')
+                with self.assertRaisesRegex(ValueError, "rejected"):
+                    native.proof_commands("lean", root, root, "verify")
+                self.assertEqual(phase.call_args.kwargs["packet"], b'"changed"')
+                self.assertEqual(phase.call_count, 3)
+
+    def test_standalone_replay_excludes_producer_and_test_modules(self):
+        with TemporaryDirectory() as tmp, patch.object(native, "run_tool") as run:
+            root = Path(tmp).resolve()
+            source = root / "lean"
+            source.mkdir()
+            modules = native.CONSUMER
+            for module in modules:
+                (source / f"{module}.lean").touch()
+            packet = root / "saved"
+            packet.write_bytes(b'"fixture"')
+
+            def finish(args, *, env, cwd, **options):
+                if args[-1] == "CheckPacket.lean":
+                    (cwd / "checked.json").write_bytes((cwd / "proofs.json").read_bytes())
+
+            run.side_effect = finish
+            with patch.object(native, "PACKET", packet), patch.object(native.replay, "audit") as audit:
+                native.proof_commands("lean", source, root, "verify")
+                audit.assert_called_once()
+            self.assertEqual([call.args[0][-1] for call in run.call_args_list],
+                             [f"{m}.lean" for m in modules])
+            for call in run.call_args_list:
+                self.assertEqual(call.kwargs["env"]["LEAN_PATH"], str(call.kwargs["cwd"]))
+
+    def test_producer_is_gone_before_replay_and_failure_prevents_publication(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            packet = root / "saved"
+            packet.write_bytes(b"prior")
+            producer = None
+
+            def phase(compiler, source, work, *, packet=None, tests=False):
+                nonlocal producer
+                if packet is None:
+                    producer = work
+                    (work / "ArithmeticProofs.olean").touch()
+                    return b"candidate"
+                self.assertEqual(packet, b"candidate")
+                self.assertFalse(producer.exists())
+                raise ValueError("rejected")
+
+            with patch.object(native, "PACKET", packet), patch.object(native, "lean_phase", phase):
+                with self.assertRaisesRegex(ValueError, "rejected"):
+                    native.proof_commands("lean", root, root, "proofs")
+            self.assertEqual(packet.read_bytes(), b"prior")
+
+
 class InstallationTests(unittest.TestCase):
     def test_verified_copy(self):
         with TemporaryDirectory() as tmp:
@@ -117,7 +268,7 @@ class InstallationTests(unittest.TestCase):
     def test_failed_download_is_never_published(self):
         def provision(args, **kwargs):
             if args[0] == "curl":
-                (Path(kwargs["cwd"]) / native.pins()[3]).write_bytes(b"incomplete")
+                (Path(kwargs["cwd"]) / native.lean_pin()[2]).write_bytes(b"incomplete")
 
         with TemporaryDirectory() as tmp, patch.object(native.subprocess, "run", side_effect=provision):
             cached = Path(tmp) / "cache"

@@ -14,6 +14,7 @@ The [decision on independent replay](decisions/0001-replay.md) explains why proo
 | VS Code and recommended extensions | Optional local editing | Keep settings portable. No task runs when a folder opens. |
 | Rust 1.101.0 | Rust 2024 fixtures, Cargo, standard library, rustfmt and Clippy | [Toolchain pin](../rust-toolchain.toml), [workspace](../Cargo.toml), [lockfile](../Cargo.lock) and [upstream licensing](https://github.com/rust-lang/rust/tree/1.101.0). No external crates. |
 | Lean 4.37.1 | M0 semantics, model proofs and fixture checks | [Release pin](../lean-toolchain), [Linux archive digest](../tools/lean-linux.sha256) and [upstream licensing](https://github.com/leanprover/lean4/tree/v4.37.1). No Lake packages or plugins. |
+| Replay isolation | Linux Landlock ABI 3 or newer and the host `libseccomp.so.2` with clone3 support | [Worker controls](decisions/0005-model-replay.md#isolation-and-disagreements). Use the distribution security updates for the kernel and libseccomp. No fallback to unrestricted replay. |
 | Host tools | Linux x86-64, glibc, system linker and C toolchain. Setup also uses rustup, curl, GNU tar and zstd. | Hosted checks use Ubuntu 24.04. Record the runner image and compiler versions. Local installations must supply the host tools. |
 
 The [research survey](research.md) lists experiments. Selecting a new build dependency requires reviewing its provenance, license, transitive requirements, offline availability and effect on the [trusted computing base](../ARCHITECTURE.md#trusted-computing-base). Keep untrusted producers outside the checker.
@@ -37,9 +38,24 @@ For a cold run, use a clean checkout and a fresh Rust installation and an empty 
 
 See the [build decision](decisions/0004-offline-build.md) and [threat model](../SECURITY.md#build-threat-model). The expected reproducible result is the corpus. Machine code, intermediate files and host tools may differ.
 
+## Offline model replay
+
+After `make bootstrap`, disconnect and run the following from the repository root.
+
+```sh
+make proofs
+make verify
+```
+
+`make proofs` generates and checks the three [M0 proof terms](decisions/0005-model-replay.md) before atomically replacing `target/m0-proof-terms.json`. A failure leaves any older packet intact. `make verify` reads that saved file and rebuilds the consumer in an empty directory. It checks the pinned Lean archive and compiler version, then replays the supplied bytes. A missing, changed or invalid packet never triggers regeneration. A different proof can pass only if it proves the same local goals under the same policy. To repeat the experiment on a second prepared checkout of the same revision, copy only the JSON packet into its `target` directory.
+
+`make check` leaves the saved packet untouched. It exports a temporary packet, checks all three terms and runs the rejection tests. It then deletes the build, including the extracted compiler. A second run calls `python3 -I -B tools/repository.py verify` in a fresh directory with only the driver and isolation scripts, Lean pin and archive digest, reviewed model and consumer modules, and the packet. It reuses the verified archive cache and needs no Rust files, Python examples or producer modules. The outer command allows 600 seconds for this cold replay.
+
+Each run reports the transitive axioms for each root. The two claim records cover domain, totality, safety, functional correctness and absence of effects. The third root refutes safety for the deliberately faulty guard. These results apply to M0 only. See the [decision record](decisions/0005-model-replay.md) for limits and remaining qualification work.
+
 ## Status and evidence
 
-[STATUS.md](../STATUS.md) reports the design inventory, including the status of independent replay and the scope of current checks. It is reproducible from the registry and design tables. The CI badge links to the workflow on `main`. A branch's check results belong to its PR. A missing workflow result carries no assurance.
+[STATUS.md](../STATUS.md) reports the design inventory, including experimental replay coverage and outstanding qualification work. It is reproducible from the registry and design tables. The CI badge links to the workflow on `main`. A branch's check results belong to its PR. A missing workflow result carries no assurance.
 
 The registry records the dependencies among proposed claims. The trust entries identify assumptions to audit. They grant no authority. Its design-only format rejects proof or release promotions. The evidence format in S0 must bind a claim to the exact artifact, configuration, semantics, dependencies, checker, policy and reviewed proof before any such promotion.
 

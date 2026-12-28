@@ -4,7 +4,7 @@ Pick a [roadmap item](ROADMAP.md) or open a small proposal with an example. For 
 
 ## Local checks
 
-Use Python 3.10 or newer. For the full build use Linux x86-64 with a GNU toolchain, including WSL2 on Windows. Start with a trusted checkout, `rustup`, a C linker, `curl`, GNU `tar` and `zstd`. Make is optional.
+Use Python 3.10 or newer. For the full build use Linux x86-64 with a GNU toolchain, including WSL2 on Windows. Start with a trusted checkout, `rustup`, a C linker, `curl`, GNU `tar` and `zstd`. Replay requires Linux Landlock ABI 3 or newer and libseccomp.so.2. Check kernel support on WSL2. Make is optional.
 
 ```sh
 make bootstrap
@@ -22,7 +22,9 @@ Without Make, use `python3 -I -B tools/repository.py bootstrap` and `python3 -I 
 | `make test` | `test` | Run tooling regressions, [evidence format vectors](docs/evidence-format.md#byte-vectors), arithmetic and decision examples. |
 | `make design` | `design` | Run both `docs` and `test` without installing compilers. |
 | `make bootstrap` | `bootstrap` | Install the pinned Rust and Lean tools with network access. |
-| `make check` | `check` | Run `design`, format and lint checks, Rust tests, and the offline Rust and Lean corpus. |
+| `make check` | `check` | Run `design`, format and lint checks, Rust tests, the offline corpus, model replay and rejection cases. |
+| `make proofs` | `proofs` | Export and check the [M0 packet](docs/engineering.md#offline-model-replay) in `target/m0-proof-terms.json`. |
+| `make verify` | `verify` | Replay the saved M0 packet offline without the proof producer. |
 | `make status` | `status` | Refresh the status page and local badges. Inspect and commit the diff. |
 
 VS Code offers the same commands under **Tasks → Run Task**. The default build task runs `check`. Use a trusted checkout before running any task. In WSL, open the folder inside WSL. Extension recommendations are optional.
