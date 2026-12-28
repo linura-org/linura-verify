@@ -164,4 +164,6 @@ Decision examples exercise the abstract ordering of findings and all 96 subsets 
 
 A second coverage exercise uses two hypothetical targets, each requiring the six source obligations. Each obligation has four possibilities across two targets, giving 4⁶ = 4,096 subsets. Pooling labels would appear complete in 3⁶ = 729 cases. Only one has all twelve obligations, so the exercise checks that the other 728 cannot pass. These are simulated proof labels.
 
+The [fixture tests](../tests/test_arithmetic.py) interpret both model trees and compare them against the two Python functions for every input pair. They also reconstruct the two reference listings from the fixtures and compare them with the code blocks above. This guards against drift in the examples. It cannot establish B for arbitrary Rust source.
+
 No Rust parser, kernel, compiler, signature validation or replay service is exercised.
