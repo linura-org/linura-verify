@@ -30,7 +30,10 @@ DRIVER_INPUTS = ("tools/native.py", "tools/repository.py", "tools/isolate.py", "
 CONSUMER = (*MODEL_MODULES, "ProofReplay", "CheckPacket")
 SOURCE_MODULES = ("ModelFixtures", "R0", "SourceUnits", "SourceClaims", "SourceReplay")
 ENTRIES = ("credit", "remaining")
-SOURCE_INPUTS = ("tools/r0.py", "rust-toolchain.toml", "contracts/arithmetic-v1.json",
+SOURCE_CHECKER = ("tools/source_decision.py", "tools/evidence.py", "tools/r0.py",
+                  "contracts/evidence-v1.schema.json", "rust-toolchain.toml")
+SOURCE_CONTRACTS = ("arithmetic-v1.json", "source-cases.json")
+SOURCE_INPUTS = (*SOURCE_CHECKER, "contracts/claims.json", *(f"contracts/{name}" for name in SOURCE_CONTRACTS),
                  *(f"lean/{m}.lean" for m in SOURCE_MODULES),
                  *(f"crates/{PACKAGE}/src/{entry}.rs" for entry in ENTRIES))
 PACKET = ROOT / "target" / "m0-proof-terms.json"
@@ -139,6 +142,15 @@ def read_unit(path):
     return data
 
 
+def source_bytes(path):
+    if path.suffix == ".rs":
+        return read_unit(path)
+    if path.name == "source-cases.json":
+        from tools.source_decision import case_bytes
+        return case_bytes(path)
+    return path.read_bytes()
+
+
 def copy_inputs(root, paths):
     for relative in paths:
         source = ROOT / relative
@@ -146,8 +158,8 @@ def copy_inputs(root, paths):
             raise ValueError(f"Expected a regular source file: {relative}")
         target = root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        if source.suffix == ".rs" and Path(relative).as_posix() in SOURCE_INPUTS:
-            target.write_bytes(read_unit(source))
+        if Path(relative).as_posix() in SOURCE_INPUTS:
+            target.write_bytes(source_bytes(source))
         else:
             shutil.copyfile(source, target)
 
@@ -158,7 +170,7 @@ def check_snapshot(root, paths):
         current, staged = ROOT / name, root / name
         if not current.is_file() or current.resolve() != current:
             raise ValueError(f"R0 input moved: {name}")
-        data = read_unit(current) if current.suffix == ".rs" else current.read_bytes()
+        data = source_bytes(current)
         repository.require(data == staged.read_bytes(), f"R0 input changed: {name}")
 
 
@@ -182,12 +194,11 @@ def stage_sources(out):
 
 
 def check_units(root, run, rust):
-    from tools.r0 import check_source, checked_models
+    from tools.r0 import check_source, checked_models, compiler_flags
 
     contract = repository.read_json(root / "contracts/arithmetic-v1.json", integer_only=True)
     models = checked_models(contract, ENTRIES)
-    flags = ["--edition=2024", "--crate-type=lib", "--emit=metadata", "--target", HOST,
-             "-C", "overflow-checks=yes", "--forbid", "unsafe_code"]
+    flags = compiler_flags(HOST)
     mappings = {}
     for entry in ENTRIES:
         unit = root / "crates" / PACKAGE / "src" / f"{entry}.rs"
@@ -202,25 +213,38 @@ def check_units(root, run, rust):
     return dict(rust=rust, flags=flags, mappings=mappings)
 
 
-def source_report(work, packet, policy, build):
-    """Bind complete, ordered kernel findings to the exact source and compiler inputs."""
-    rows = replay.read_inventory(work)
-    repository.require(type(rows) is list and len(rows) == len(ENTRIES), "incomplete R0 inventory")
-    inputs = {name: (work / f"{name}.lean").read_bytes() for name in SOURCE_MODULES}
-    inputs["arithmetic-v1.json"] = (work / "arithmetic-v1.json").read_bytes()
-    inputs["tools/r0.py"] = (ROOT / "tools/r0.py").read_bytes()
+def model_policy(root, modules):
+    inputs = {name: (root / name).read_bytes() for name in DRIVER_INPUTS}
+    inputs.update({m: (modules / f"{m}.lean").read_bytes() for m in CONSUMER})
+    return replay.identity(inputs)
+
+
+def source_identity(root, modules, fixtures, units, policy, build):
+    inputs = {name: (modules / f"{name}.lean").read_bytes() for name in SOURCE_MODULES}
+    inputs.update({name: (root / name).read_bytes() for name in (*SOURCE_CHECKER, "contracts/claims.json")})
+    for name in SOURCE_CONTRACTS:
+        inputs[name] = source_bytes(fixtures / name)
     inputs["M0"] = policy.encode("ascii")
     inputs["build"] = json.dumps(build, sort_keys=True, separators=(",", ":")).encode("ascii")
-    for entry, row in zip(ENTRIES, rows):
-        expected = dict(root=f"Replay.{entry}Bridge", model=f"Fixtures.{entry}Model",
-                        spec=f"Fixtures.{entry}", witnesses=f"Fixtures.{entry}Cases")
-        repository.require(type(row) is dict and replay.allowed_axioms(row.get("axioms"))
-                           and row == dict(expected, axioms=row["axioms"]), "unexpected R0 proof inventory")
-        data = read_unit(work / f"{entry}.rs")
+    for entry in ENTRIES:
+        data = read_unit(units / f"{entry}.rs")
         repository.require(sha256(data).hexdigest() == build["mappings"][entry]["source"],
                            "R0 source differs from rustc input")
         inputs[f"{entry}.rs"] = data
-    return dict(scope="R0", subject=replay.identity(inputs), packet=sha256(packet).hexdigest(),
+    return replay.identity(inputs)
+
+
+def source_report(work, packet, policy, build):
+    """Bind complete, ordered kernel findings to the exact source and compiler inputs."""
+    from tools import source_decision
+
+    rows = replay.read_inventory(work)
+    repository.require(type(rows) is list and len(rows) == len(ENTRIES), "incomplete R0 inventory")
+    clauses = source_decision.cases(work / "source-cases.json", ENTRIES)
+    for entry, row in zip(ENTRIES, rows):
+        source_decision.check_root(row, entry, clauses[entry])
+    subject = source_identity(ROOT, work, work, work, policy, build)
+    return dict(scope="R0", subject=subject, packet=sha256(packet).hexdigest(),
                 roots=rows, build=build)
 
 
@@ -375,9 +399,7 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
         isolated()
         if read_packet(work / "checked.json", completed=True) != packet:
             raise ValueError("Replay output differs from submitted packet")
-        inputs = {name: (ROOT / name).read_bytes() for name in DRIVER_INPUTS}
-        inputs.update({m: (work / f"{m}.lean").read_bytes() for m in CONSUMER})
-        policy = replay.identity(inputs)
+        policy = model_policy(ROOT, work)
         replay.audit(work, packet, policy, ROOT / "target/quarantine", tests=tests)
         if tests:
             build("ReplayTests")
@@ -385,7 +407,8 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
             for name in ENTRIES:
                 unit = source.parent / "crates" / PACKAGE / "src" / f"{name}.rs"
                 (work / unit.name).write_bytes(read_unit(unit))
-            shutil.copyfile(source.parent / "contracts/arithmetic-v1.json", work / "arithmetic-v1.json")
+            for name in SOURCE_CONTRACTS:
+                shutil.copyfile(source.parent / "contracts" / name, work / name)
             for module in SOURCE_MODULES[:-1]:
                 build(module)
             for name in ("checked.json", "inventory.json"):
@@ -433,6 +456,38 @@ def proof_commands(compiler, source, out, command, *, build=None):
     return data
 
 
+def check_source_output(output, *, planning):
+    """Regression check for the local CLI transcript only. Never import it into replay."""
+    from tools import evidence
+
+    def records(prefix, expected):
+        lines = [line[len(prefix):] for line in output.splitlines() if line.startswith(prefix)]
+        repository.require(len(lines) == int(expected), "unexpected source command output")
+        if not expected:
+            return {}
+        rows = json.loads(lines[0], object_pairs_hook=repository.unique_object)
+        repository.require(type(rows) is dict and set(rows) == set(ENTRIES), "incomplete source output")
+        return rows
+
+    plans = records(b"R0 plan ", True)
+    results = records(b"R0 evaluations ", not planning)
+    for entry, plan in plans.items():
+        request, graph = plan["request"], plan["graph"]
+        repository.require(request["entry"] == entry and request["profile"] == "R0", "wrong output scope")
+        if planning:
+            repository.require(evidence.record_ref("request", request) == graph["request"], "stale plan link")
+            evidence.record_ref("graph", graph)
+            evidence.check_plan(request, graph)
+        else:
+            row = results[entry]
+            decision = row["decision"]
+            evidence.check_chain(request, graph, row["bundle"], decision)
+            repository.require(decision["disposition"] == "ACCEPTED"
+                               and decision["audit"] == evidence.reference("audit", evidence.canonical(row["audit"])),
+                               "inconsistent source evaluation")
+    return plans
+
+
 def cold_replay(data):
     """Run both public consumers after discarding all producer and compiler output."""
     with TemporaryDirectory(prefix="linura-consumer-") as work:
@@ -445,7 +500,45 @@ def cold_replay(data):
         run_tool([*cli, "verify"], env=env, cwd=root, timeout=600)
         copy_inputs(root, SOURCE_INPUTS)
         env.update({key: os.environ[key] for key in ("PATH", "RUSTUP_HOME") if key in os.environ})
-        run_tool([*cli, "verify-source"], env=env, cwd=root, timeout=600)
+        # Planning needs neither a packet nor the proof producer. Compare the
+        # two public paths as a regression only. Console output is never proof.
+        packet = root / "target" / PACKET.name
+        packet.unlink()
+
+        def exercise(command):
+            output = run_tool([*cli, command], env=env, cwd=root, timeout=600, limit=256 * 1024)
+            print(output.decode("utf-8"), end="", flush=True)
+            plan = check_source_output(output, planning=command == "plan-source")
+            line, = (line for line in output.splitlines() if line.startswith(b"R0 plan "))
+            return plan, line
+
+        planned, original = exercise("plan-source")
+        publish_packet(packet, data)
+        _, replayed = exercise("verify-source")
+        repository.require(replayed == original, "standalone and replay plans differ")
+
+        # The very same proof packet must not authorize a changed, false
+        # contract. Only alter the disposable consumer's copy.
+        path = root / "contracts/source-cases.json"
+        changed = repository.read_json(path, integer_only=True)
+        row = changed["remaining"][0]
+        row[2] = (row[2] + 1) % 256
+        path.write_text(json.dumps(changed), encoding="ascii")
+        try:
+            run_tool([*cli, "verify-source"], env=env, cwd=root, timeout=600, limit=256 * 1024,
+                     capture_errors=True)
+        except subprocess.CalledProcessError as exc:
+            output = exc.output or b""
+            revised = check_source_output(output, planning=True)["remaining"]
+            repository.require(b"unproved remaining clause" in output
+                               and revised["request"]["contract"] != planned["remaining"]["request"]["contract"]
+                               and revised["statements"]["F"]["cases"] == changed["remaining"]
+                               and b"R0 correspondence " not in output
+                               and b"R0 evaluations " not in output and b"ACCEPTED" not in output,
+                               "changed contract failed outside the clause check or leaked a decision")
+            print("Changed remaining contract rejected without a source decision.", flush=True)
+        else:
+            raise ValueError("wrong required result passed source replay")
 
 
 def check_version(tool, expected, env, cwd):
@@ -456,17 +549,19 @@ def check_version(tool, expected, env, cwd):
 
 
 def check(command="check"):
-    lean, digest, archive = lean_pin()
     with TemporaryDirectory(prefix="linura-verify-") as work:
         out = Path(work).resolve()
-        compiler = extract_lean(out, lean, digest, archive)
-        check_version(compiler, f"Lean (version {lean},", {"PATH": "/usr/bin:/bin"}, out)
+        if command != "plan-source":
+            lean, digest, archive = lean_pin()
+            compiler = extract_lean(out, lean, digest, archive)
+            check_version(compiler, f"Lean (version {lean},", {"PATH": "/usr/bin:/bin"}, out)
         if command in ("proofs", "verify"):
             proof_commands(compiler, ROOT / "lean", out, command)
             return
         rust = rust_pin()
-        rust_bin = rust_tools(rust, compiler_only=command == "verify-source")
-        if command == "verify-source":
+        source_only = command in ("verify-source", "plan-source")
+        rust_bin = rust_tools(rust, compiler_only=source_only)
+        if source_only:
             root = out / "source"
             snapshot = [*DRIVER_INPUTS, *SOURCE_INPUTS, *(f"lean/{m}.lean" for m in CONSUMER)]
             copy_inputs(root, snapshot)
@@ -480,15 +575,35 @@ def check(command="check"):
             return run_tool(args, env=env, cwd=cwd, limit=limit)
 
         check_version("rustc", f"rustc {rust} ", env, root)
-        if command == "verify-source":
+        if source_only:
+            from tools import source_decision
+
             version = run("rustc", "-vV", limit=4096).decode("utf-8").strip()
             repository.require(f"host: {HOST}" in version.splitlines(), "wrong rustc host")
             build = check_units(root, run, version)
-            report = proof_commands(compiler, root / "lean", out, command, build=build)
+            policy = model_policy(root, root / "lean")
+            checker = replay.identity({name: (root / name).read_bytes() for name in
+                                       (*SOURCE_CHECKER, *(f"lean/{m}.lean" for m in SOURCE_MODULES))}
+                                      | {"M0": policy.encode("ascii")})
+            subject = source_identity(root, root / "lean", root / "contracts", root / "crates" / PACKAGE / "src",
+                                      policy, build)
+            plans = source_decision.plan(root, build, subject, checker, HOST, ENTRIES)
             check_snapshot(root, snapshot)
-            repository.require(report["packet"] == sha256(read_packet(PACKET)).hexdigest(),
-                               "R0 proof packet changed during replay")
+            print("R0 plan " + json.dumps(plans, sort_keys=True), flush=True)
+            for entry, item in plans.items():
+                print(f"{entry} on {HOST} requires {', '.join(item['statements'])}. "
+                      f"Required results [x, y, output] {item['statements']['F']['cases']}", flush=True)
+            if command == "plan-source":
+                return
+            report = proof_commands(compiler, root / "lean", out, command, build=build)
+            results = source_decision.complete(root, plans, read_packet(PACKET), report, checker, HOST, ENTRIES)
+            check_snapshot(root, snapshot)
             print("R0 correspondence " + json.dumps(report, sort_keys=True), flush=True)
+            for entry, item in results.items():
+                decision = item["decision"]
+                print(f"{entry} on {HOST} (experimental R0) {decision['disposition']} "
+                      f"for {len(decision['findings'])} obligations.", flush=True)
+            print("R0 evaluations " + json.dumps(results, sort_keys=True), flush=True)
             return
         run("rustc", "-vV")
         check_version("cargo", f"cargo {rust} ", env, root)
@@ -514,9 +629,9 @@ if __name__ == "__main__":
             raise ValueError("The initial toolchain target is Linux x86-64. Use WSL2 on Windows.")
         if sys.argv[1:] == ["bootstrap"]:
             bootstrap()
-        elif sys.argv[1:] in (["check"], ["proofs"], ["verify"], ["verify-source"]):
+        elif sys.argv[1:] in (["check"], ["proofs"], ["verify"], ["verify-source"], ["plan-source"]):
             check(sys.argv[1])
         else:
-            raise ValueError("Expected bootstrap, check, proofs, verify or verify-source")
+            raise ValueError("Expected bootstrap, check, proofs, verify, plan-source or verify-source")
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         sys.exit(f"Native build failed: {exc}")

@@ -1,11 +1,17 @@
 """Byte vectors and adverse cases for S0.2. Findings in these tests are simulated."""
 
 from copy import deepcopy
+import json
+from pathlib import Path
+import sys
 import unittest
 
-from evidence import (MAX_COUNT, MAX_OBJECT, MAX_RECORD, MAX_TOTAL, ROOT, SCHEMA, VECTORS,
-                      canonical, check_chain, check_inventory, check_plan, decode,
-                      reference, references, scan)
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+VECTORS = ROOT / "contracts/vectors/v1"
+from tools.evidence import (MAX_COUNT, MAX_OBJECT, MAX_RECORD, MAX_TOTAL, SCHEMA,  # noqa: E402
+                            canonical, check_chain, check_inventory, check_plan, decode, derive_decision,
+                            reference, references, scan)
 
 
 def encode_by_hand(value):
@@ -75,6 +81,18 @@ class EncodingTests(unittest.TestCase):
             digest = reference(kind, data)["sha256"]
             self.assertIn(f"/{kind}.json) | {len(data)} | `{digest}` |", doc)
         check_chain(*records())
+
+    def test_formatting_preserves_values_but_invalidates_vector_bytes(self):
+        for record in records():
+            kind = record["kind"]
+            data = (VECTORS / f"{kind}.json").read_bytes()
+            formatted = (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("ascii")
+            for variant in (formatted, data[:-1] + b"\r\n"):
+                with self.subTest(kind=kind, size=len(variant)):
+                    self.assertEqual(json.loads(variant), record)
+                    self.assertNotEqual(reference(kind, data)["sha256"], reference(kind, variant)["sha256"])
+                    with self.assertRaises(ValueError):
+                        decode(variant)
 
     def test_process_status_and_reason_inventory(self):
         doc = (ROOT / "docs/evidence-format.md").read_text(encoding="utf-8")
@@ -208,6 +226,39 @@ class RelationshipTests(unittest.TestCase):
             self.report(index, ["proof"], ["CHECKED"])
         self.decision["disposition"] = "ACCEPTED"
         self.compare()
+
+    def derive(self):
+        return derive_decision(self.request, self.graph, self.bundle, audit=self.decision["audit"],
+                               findings=self.decision["findings"], issues=self.decision["issues"])
+
+    def test_no_provisional_success_for_unknown_codes(self):
+        self.all_checked()
+        self.assertEqual(self.derive(), self.decision)
+        self.decision["issues"] = ["UNKNOWN"]
+        with self.assertRaises(ValueError):
+            self.derive()
+        self.decision["issues"] = []
+        self.report(1, ["proof", "witness"], ["CHECKED", "UNKNOWN"])
+        with self.assertRaises(ValueError):
+            self.derive()
+
+    def test_derivation_rejects_misaligned_findings(self):
+        self.all_checked()
+        rows = self.decision["findings"]
+        for changed in (list(reversed(rows)), [dict(row, target="other") for row in rows],
+                        [rows[1], *rows[1:]], rows[1:]):
+            self.decision["findings"] = changed
+            with self.assertRaisesRegex(ValueError, "incorrect coverage"):
+                self.derive()
+
+    def test_incomplete_relinked_graph_cannot_define_its_own_scope(self):
+        self.all_checked()
+        self.graph["nodes"].pop(0)
+        self.bundle["submissions"].pop(0)
+        self.decision["findings"].pop(0)
+        self.bundle["graph"] = reference("graph", canonical(self.graph))
+        with self.assertRaisesRegex(ValueError, "incorrect roots"):
+            self.derive()
 
     def test_record_bytes_count_toward_inventory(self):
         self.all_checked()

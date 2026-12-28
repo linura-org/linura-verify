@@ -27,6 +27,11 @@ LAYERS = {
 }
 
 
+def compiler_flags(target):
+    return ["--edition=2024", "--crate-type=lib", "--emit=metadata", "--target", target,
+            "-C", "overflow-checks=yes", "--forbid", "unsafe_code"]
+
+
 def checked_models(contract, entries):
     """The standalone consumer must enforce the same scope as the full build."""
     require(type(contract) is dict and set(contract) == {"profile", "registry_revision", "layers", "models"}

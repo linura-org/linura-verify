@@ -94,13 +94,15 @@ class BuildTests(unittest.TestCase):
             build = native.check_units(root, lambda *args: args[-1].write_bytes(b"metadata"), "test")
             work = root / "lean"
             (work / "arithmetic-v1.json").write_bytes((root / "contracts/arithmetic-v1.json").read_bytes())
+            cases = (root / "contracts/source-cases.json").read_bytes()
+            (work / "source-cases.json").write_bytes(cases)
             rows = []
             for name in native.ENTRIES:
                 unit = f"{name}.rs"
                 (work / unit).write_bytes((root / "crates" / native.PACKAGE / "src" / unit).read_bytes())
                 rows.append(dict(root=f"Replay.{name}Bridge", model=f"Fixtures.{name}Model",
                                  spec=f"Fixtures.{name}", witnesses=f"Fixtures.{name}Cases",
-                                 axioms=["propext"]))
+                                 axioms=["propext"], cases=json.loads(cases)[name]))
 
             def report(value, inputs=build, policy="policy"):
                 (work / "inventory.json").write_text(json.dumps(value), encoding="ascii")
@@ -136,13 +138,31 @@ class BuildTests(unittest.TestCase):
             self.assertFalse((cwd / "Cargo.toml").exists())
             self.assertFalse((cwd / "lean/ProofExport.lean").exists())
             self.assertFalse((cwd / "lean/ArithmeticProofs.lean").exists())
-            self.assertEqual((cwd / "target" / native.PACKET.name).read_bytes(), b"fixture")
+            packet = cwd / "target" / native.PACKET.name
+            if args[-1] == "plan-source":
+                self.assertFalse(packet.exists())
+            else:
+                self.assertEqual(packet.read_bytes(), b"fixture")
             for relative in native.SOURCE_INPUTS:
-                self.assertEqual((cwd / relative).exists(), args[-1] == "verify-source")
+                self.assertEqual((cwd / relative).exists(), args[-1] != "verify")
+            if kwargs.get("capture_errors"):
+                fixture = "contracts/source-cases.json"
+                original = json.loads((ROOT / fixture).read_bytes())
+                mutated = json.loads((cwd / fixture).read_bytes())
+                self.assertNotEqual(original["remaining"][0][2], mutated["remaining"][0][2])
+                raise subprocess.CalledProcessError(1, args, output=b"unproved remaining clause")
+            return b"R0 plan {}\n"
 
-        with patch.object(native, "run_tool", side_effect=command):
+        # This test exercises the disposable checkout and command order.
+        # SourceDecisionTests separately exercises the transcript checker.
+        changed = json.loads((ROOT / "contracts/source-cases.json").read_bytes())["remaining"]
+        changed[0][2] = (changed[0][2] + 1) % 256
+        plan = {"remaining": {"request": {"contract": "original"}}}
+        revised = {"remaining": {"request": {"contract": "changed"}, "statements": {"F": {"cases": changed}}}}
+        with (patch.object(native, "run_tool", side_effect=command), patch("builtins.print"),
+              patch.object(native, "check_source_output", side_effect=[plan, plan, revised])):
             native.cold_replay(b"fixture")
-        self.assertEqual(calls, ["verify", "verify-source"])
+        self.assertEqual(calls, ["verify", "plan-source", "verify-source", "verify-source"])
 
     def test_documented_digest(self):
         # Derive the byte stream independently of both driver code and Python fixtures.

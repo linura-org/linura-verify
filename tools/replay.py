@@ -12,6 +12,21 @@ ROOTS = (("Replay.credit", "Fixtures.creditModel", True),
          ("Replay.refutation", "Fixtures.badGuard", False))
 
 
+def summarize(required, proved, refuted, findings):
+    """Apply disposition precedence to already checked, scope-qualified keys."""
+    if not required or (proved | refuted) - required:
+        return "INVALID"
+    if findings - {"unsupported", "open"} or proved & refuted:
+        return "INVALID"
+    if refuted:
+        return "REFUTED"
+    if "unsupported" in findings:
+        return "UNSUPPORTED"
+    if "open" in findings or proved != required:
+        return "INCONCLUSIVE"
+    return "ACCEPTED"
+
+
 def identity(inputs):
     return sha256(json.dumps({key: sha256(value).hexdigest() for key, value in inputs.items()},
                              sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()

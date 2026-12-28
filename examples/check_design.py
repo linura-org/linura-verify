@@ -1,6 +1,11 @@
 """Finite design exercise only. This script neither verifies Rust nor admits artifacts."""
 
 from itertools import product
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.replay import summarize  # noqa: E402
 
 
 def credit(used, amount):
@@ -62,21 +67,6 @@ def check_bindings():
         differences["remaining"] += remaining(debit, balance) != expected
     require(differences == {"credit": 0, "remaining": 65280}, differences)
     print(f"Reversed input mismatches out of 65536 pairs: {differences}")
-
-
-def summarize(required, proved, refuted, findings):
-    # Simulated checker findings. No evidence is read or checked.
-    if not required or (proved | refuted) - required:
-        return "INVALID"
-    if findings - {"unsupported", "open"} or proved & refuted:
-        return "INVALID"
-    if refuted:
-        return "REFUTED"
-    if "unsupported" in findings:
-        return "UNSUPPORTED"
-    if "open" in findings or proved != required:
-        return "INCONCLUSIVE"
-    return "ACCEPTED"
 
 
 def check_target_coverage():

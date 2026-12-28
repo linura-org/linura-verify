@@ -15,7 +15,7 @@ The canonical printer deliberately narrows the worked examples. The parser can u
 
 ## Reading the result
 
-After both units pass, the driver checks the staged inputs against the checkout and rereads the saved packet. It withholds the R0 report if either changed. A successful command prints one `R0 correspondence` record. The earlier `M0 inventory` can appear even if source replay subsequently fails.
+After both units pass, the driver checks the staged inputs against the checkout and rereads the saved packet. It withholds the R0 report if either changed. A successful command prints one `R0 correspondence` record and [per-function decisions](0007-source-decisions.md). The earlier `M0 inventory` can appear even if source replay subsequently fails.
 
 | Field | Meaning |
 | --- | --- |
@@ -31,4 +31,4 @@ Changing a source or contract changes the subject even when outputs coincide. A 
 
 The source interpretation follows the restricted grammar and checked arithmetic in the contract. It shares the M0 byte primitives, fault conventions and environment extension. The proof covers the resolved syntax and its printed text. It does not prove a general Rust parser correct, verify rustc name resolution, or establish compiler, binary or machine behavior. The driver, byte intake, source map diagnostics, Rust front end, Lean implementation, host and adequate execution resources remain assumptions.
 
-The [parser regressions](../../tests/test_r0.py) cover malformed input, excluded features, span accuracy, shadowing, unreachable errors, grouping and an equivalent operand exchange. For each unit the kernel must reject changed source bytes, the faulty model, a different specification, different branch witnesses and the other unit's proof. The full check uses the reviewed, locally produced M0 packet. Admission of third-party Rust files, user-defined contracts, portable R0 evidence and production decisions remain outside this experiment.
+The [parser regressions](../../tests/test_r0.py) cover malformed input, excluded features, span accuracy, shadowing, unreachable errors, grouping and an equivalent operand exchange. For each unit the kernel must reject changed source bytes, the faulty model, a different specification, different branch witnesses and the other unit's proof. The full check uses the reviewed, locally produced M0 packet. Admission of third-party Rust files, arbitrary contract formulas, portable R0 evidence and production decisions remain outside this experiment.

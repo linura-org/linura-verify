@@ -12,7 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CI = "https://github.com/linura-org/linura-verify/actions/workflows/ci.yml"
-COMMANDS = ("doctor", "docs", "test", "design", "bootstrap", "check", "status", "proofs", "verify", "verify-source")
+COMMANDS = ("doctor", "docs", "test", "design", "bootstrap", "check", "status", "proofs", "verify", "plan-source", "verify-source")
 
 
 def require(condition, message):
@@ -70,11 +70,15 @@ def scan_json(data, *, max_depth, max_string, ascii_only, max_digits=None):
 
 
 def read_json(path, *, integer_only=False):
+    return parse_json(path.read_text(encoding="utf-8"), path, integer_only=integer_only)
+
+
+def parse_json(text, path, *, integer_only=False):
     def reject_number(token):
         raise ValueError(f"{path}: expected a JSON integer, got {token}")
 
     options = dict(parse_float=reject_number, parse_constant=reject_number) if integer_only else {}
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object, **options)
+    return json.loads(text, object_pairs_hook=unique_object, **options)
 
 
 def doctor(*, replay_only=False):
@@ -84,7 +88,8 @@ def doctor(*, replay_only=False):
         return  # The consumer checks its own inputs and needs no producer checkout.
     for path in ("README.md", "contracts/claims.json", "examples/check_design.py",
                  "tests/test_repository.py", "tests/test_arithmetic.py", "contracts/arithmetic-v1.json",
-                 "tests/test_evidence.py", "tests/evidence.py", "contracts/evidence-v1.schema.json",
+                 "tests/test_evidence.py", "tools/evidence.py", "tools/source_decision.py", "tests/test_source_decision.py",
+                 "contracts/source-cases.json", "contracts/evidence-v1.schema.json",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
                  "rust-toolchain.toml", "lean-toolchain", "tools/lean-linux.sha256",
                  "lean/Arithmetic.lean", "lean/Corpus.lean", "lean/M0.lean",
@@ -98,16 +103,20 @@ def doctor(*, replay_only=False):
 
 def check_registry(data, spec):
     """Reject broadened design claims until an evidence-aware format is reviewed."""
+    check_profiles(data)
+    names = re.findall(r"^pub fn (\w+)\(", spec, re.M)
+    require(sorted(names) == sorted(data["functions"]), "Registry and arithmetic examples disagree")
+    labels = re.findall(r"^\| ([A-Z]) \|", spec, re.M)
+    require(sorted(labels) == sorted("DTSFEB"), "Missing or duplicate obligation")
+
+
+def check_profiles(data):
     require(set(data) == {"schema", "revision", "stage", "functions", "assumptions", "profiles"}
             and data["schema"] == "linura-verify.design/v1" and data["stage"] == "design",
             "Only the design registry is supported")
     require(type(data["revision"]) is int and data["revision"] > 0, "Bad revision")
-    names = re.findall(r"^pub fn (\w+)\(", spec, re.M)
-    require(isinstance(data["functions"], list)
-            and sorted(names) == ["credit", "remaining"] == sorted(data["functions"]),
+    require(isinstance(data["functions"], list) and sorted(data["functions"]) == ["credit", "remaining"],
             "Registry and arithmetic examples disagree")
-    labels = re.findall(r"^\| ([A-Z]) \|", spec, re.M)
-    require(sorted(labels) == sorted("DTSFEB"), "Missing or duplicate obligation")
     profiles = data["profiles"]
     require(isinstance(profiles, dict) and set(profiles) == {"M0", "R0"},
             "Unknown or missing profile")
@@ -202,7 +211,8 @@ def outputs(data, layers, mapping):
         "**Design review.** Lean checks [model proofs](docs/first-profile.md#lean-model-proofs) for "
         "both arithmetic functions. The build compares Rust, Lean and Python over every byte pair. "
         "[Offline replay](docs/engineering.md#offline-model-replay) is experimental. "
-        "[Source correspondence](docs/decisions/0006-source-correspondence.md) covers the two exact R0 examples. Production qualification remains open.", "",
+        "[Source correspondence](docs/decisions/0006-source-correspondence.md) covers the two exact R0 examples. "
+        "[Decisions](docs/decisions/0007-source-decisions.md) apply only to experimental evaluation. Production qualification remains open.", "",
         f"[CI on main]({CI}?query=branch%3Amain) · [Local checks](CONTRIBUTING.md#local-checks) · "
         "[Roadmap](ROADMAP.md) · [Registry](contracts/claims.json)", "",
         "## Planned claims", "",
@@ -268,7 +278,8 @@ def check_links(root, docs):
 
 
 def check_docs(write=False):
-    files = [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md"), *(ROOT / ".github").rglob("*.md")]
+    files = [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md"),
+             *(ROOT / "contracts").rglob("*.md"), *(ROOT / ".github").rglob("*.md")]
     docs = {path: path.read_text(encoding="utf-8") for path in files}
     data = read_json(ROOT / "contracts/claims.json")
     check_registry(data, docs[ROOT / "docs/first-profile.md"])
@@ -309,12 +320,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=COMMANDS)
     command = parser.parse_args().command
-    doctor(replay_only=command in ("verify", "verify-source"))
+    doctor(replay_only=command in ("verify", "plan-source", "verify-source"))
     if command in ("design", "check", "docs", "status"):
         check_docs(write=command == "status")
     if command in ("design", "check", "test"):
         run_tests()
-    if command in ("check", "bootstrap", "proofs", "verify", "verify-source"):
+    if command in ("check", "bootstrap", "proofs", "verify", "plan-source", "verify-source"):
         subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tools/native.py"), command],
                        check=True, cwd=ROOT)
 

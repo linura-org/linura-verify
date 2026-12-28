@@ -1,19 +1,16 @@
-"""Conformance helpers for metadata fixtures only. No payload decoding or replay."""
+"""Canonical v1 metadata and cross-record checks. Callers must establish proof outcomes."""
 
 from hashlib import sha256
 import json
 from pathlib import Path
 import re
-import sys
+
+from tools.replay import summarize
+from tools.repository import read_json, require, scan_json, unique_object
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from examples.check_design import summarize  # noqa: E402
-from tools.repository import read_json, require, scan_json, unique_object  # noqa: E402
-
 SCHEMA = read_json(ROOT / "contracts/evidence-v1.schema.json")
 REGISTRY = read_json(ROOT / "contracts/claims.json")
-VECTORS = ROOT / "contracts/vectors/v1"
 MAX_RECORD = 1 << 20
 MAX_OBJECT = 1 << 24
 MAX_COUNT = 4096
@@ -129,21 +126,38 @@ def key(row):
     return row["target"], row["claim"]
 
 
-def check_plan(request, graph):
+def obligations(request):
+    """Derive mandatory roots per configuration in canonical key order."""
     targets = [row["target"] for row in request["targets"]]
     ordered(targets)
     profiles = REGISTRY["profiles"]
     claims = dict(profiles["M0"]["claims"])
     claims.update(profiles[request["profile"]]["claims"])
-    expected = [(name, claim) for name in targets for claim in sorted(claims)]
-    require([key(row) for row in graph["nodes"]] == expected, "incorrect roots")
-    for row in graph["nodes"]:
-        assumptions = list(profiles["M0"]["assumes"])
-        if row["claim"] == "B":
-            assumptions.extend(profiles["R0"]["assumes"])
-        require(row["requires"] == sorted(claims[row["claim"]]), "incorrect dependencies")
-        require(row["assumptions"] == sorted(assumptions), "incorrect assumptions")
-    return expected
+    for target in targets:
+        for claim in sorted(claims):
+            assumptions = list(profiles["M0"]["assumes"])
+            if claim == "B":
+                assumptions.extend(profiles["R0"]["assumes"])
+            yield dict(target=target, claim=claim, requires=sorted(claims[claim]),
+                       assumptions=sorted(assumptions))
+
+
+def check_plan(request, graph):
+    expected = list(obligations(request))
+    require([key(row) for row in graph["nodes"]] == list(map(key, expected)), "incorrect roots")
+    for row, node in zip(graph["nodes"], expected, strict=True):
+        require(row["requires"] == node["requires"], "incorrect dependencies")
+        require(row["assumptions"] == node["assumptions"], "incorrect assumptions")
+    return list(map(key, expected))
+
+
+def reasons(claim, outcomes):
+    codes = set(outcomes)
+    if not codes:
+        codes.add("MISSING_BRIDGE" if claim == "B" else "OPEN_GOAL")
+    if {"CHECKED", "COUNTEREXAMPLE"} <= codes:
+        codes.add("PROOF_AND_REFUTATION")
+    return sorted(codes)
 
 
 def check_finding(row, result):
@@ -157,39 +171,37 @@ def check_finding(row, result):
         if outcome == "COUNTEREXAMPLE":
             require(payload["kind"] == "witness", "no witness candidate")
 
-    expected = set(outcomes)
-    if not outcomes:
-        expected.add("MISSING_BRIDGE" if row["claim"] == "B" else "OPEN_GOAL")
-    if {"CHECKED", "COUNTEREXAMPLE"} <= expected:
-        expected.add("PROOF_AND_REFUTATION")
-    require(result["reasons"] == sorted(expected), "incorrect finding summary")
-    return expected
+    expected = reasons(row["claim"], outcomes)
+    require(result["reasons"] == expected, "incorrect finding summary")
+    return set(expected)
 
 
-def check_chain(request, graph, bundle, decision):
-    """Compare a submitted bundle and report to fixture inputs supplied separately."""
-    records = request, graph, bundle, decision
-    kinds = "request", "graph", "bundle", "decision"
-    identities = {}
-    for record, kind in zip(records, kinds, strict=True):
-        data = canonical(record)
-        require(decode(data)["kind"] == kind, "wrong record")
-        identities[kind] = reference(kind, data)
-    # The other three records are already referenced by the decision.
-    check_inventory(references([identities["decision"], *records]))
-    for parent, children in ((request, (graph, bundle, decision)),
-                             (graph, (bundle, decision)), (bundle, (decision,))):
-        expected = identities[parent["kind"]]
-        for child in children:
-            require(child[parent["kind"]] == expected, "stale link")
+def record_ref(kind, record):
+    data = canonical(record)
+    require(decode(data)["kind"] == kind, "wrong record")
+    return reference(kind, data)
+
+
+def derive_decision(request, graph, bundle, *, audit, findings, issues):
+    """Check the complete metadata chain before returning any disposition.
+
+    The caller supplies the outcomes of fresh replay. These checks alone
+    establish metadata consistency, never the truth of a proposition.
+    """
+    req = record_ref("request", request)
+    plan = record_ref("graph", graph)
+    submission = record_ref("bundle", bundle)
+    require(graph["request"] == bundle["request"] == req and bundle["graph"] == plan, "stale link")
+    fields = SCHEMA["$defs"]["decision"]["properties"]
+    shape(findings, fields["findings"])
+    shape(issues, fields["issues"])
     keys = check_plan(request, graph)
-    for rows in (bundle["submissions"], decision["findings"]):
+    for rows in (bundle["submissions"], findings):
         require([key(row) for row in rows] == keys, "incorrect coverage")
-    issues = decision["issues"]
     ordered(issues)
     proved, refuted = set(), set()
     reasons = set(issues)
-    for row, result in zip(bundle["submissions"], decision["findings"], strict=True):
+    for row, result in zip(bundle["submissions"], findings, strict=True):
         codes = check_finding(row, result)
         if "CHECKED" in codes:
             proved.add(key(row))
@@ -206,5 +218,19 @@ def check_chain(request, graph, bundle, decision):
         flags.add("unsupported")
     if reasons & {"OPEN_GOAL", "MISSING_BRIDGE", "TIMEOUT", "UNRESOLVED_PREMISE", "STALE_TRUST"}:
         flags.add("open")
-    require(decision["disposition"] == summarize(set(keys), proved, refuted, flags),
-            "incorrect disposition")
+    decision = dict(kind="decision", revision=1, request=req, graph=plan, bundle=submission,
+                    audit=audit, findings=findings, issues=issues,
+                    disposition=summarize(set(keys), proved, refuted, flags))
+    identity = record_ref("decision", decision)
+    # The other three records are already referenced by the decision.
+    check_inventory(references([identity, request, graph, bundle, decision]))
+    return decision
+
+
+def check_chain(request, graph, bundle, decision):
+    """Compare a reported decision with the consumer's independent derivation."""
+    record_ref("decision", decision)
+    expected = derive_decision(request, graph, bundle, audit=decision["audit"],
+                               findings=decision["findings"], issues=decision["issues"])
+    require(all(decision[kind] == expected[kind] for kind in ("request", "graph", "bundle")), "stale link")
+    require(decision == expected, "incorrect disposition")
