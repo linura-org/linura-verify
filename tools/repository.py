@@ -12,7 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CI = "https://github.com/linura-org/linura-verify/actions/workflows/ci.yml"
-COMMANDS = ("doctor", "docs", "test", "design", "bootstrap", "check", "status", "proofs", "verify", "verify-source")
+COMMANDS = ("doctor", "docs", "test", "design", "bootstrap", "check", "status", "proofs", "verify", "plan-source", "verify-source")
 
 
 def require(condition, message):
@@ -84,7 +84,7 @@ def doctor(*, replay_only=False):
         return  # The consumer checks its own inputs and needs no producer checkout.
     for path in ("README.md", "contracts/claims.json", "examples/check_design.py",
                  "tests/test_repository.py", "tests/test_arithmetic.py", "contracts/arithmetic-v1.json",
-                 "tests/test_evidence.py", "tests/evidence.py", "contracts/evidence-v1.schema.json",
+                 "tests/test_evidence.py", "tools/evidence.py", "tools/source_decision.py", "contracts/source-cases.json", "contracts/evidence-v1.schema.json",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
                  "rust-toolchain.toml", "lean-toolchain", "tools/lean-linux.sha256",
                  "lean/Arithmetic.lean", "lean/Corpus.lean", "lean/M0.lean",
@@ -98,16 +98,20 @@ def doctor(*, replay_only=False):
 
 def check_registry(data, spec):
     """Reject broadened design claims until an evidence-aware format is reviewed."""
+    check_profiles(data)
+    names = re.findall(r"^pub fn (\w+)\(", spec, re.M)
+    require(sorted(names) == sorted(data["functions"]), "Registry and arithmetic examples disagree")
+    labels = re.findall(r"^\| ([A-Z]) \|", spec, re.M)
+    require(sorted(labels) == sorted("DTSFEB"), "Missing or duplicate obligation")
+
+
+def check_profiles(data):
     require(set(data) == {"schema", "revision", "stage", "functions", "assumptions", "profiles"}
             and data["schema"] == "linura-verify.design/v1" and data["stage"] == "design",
             "Only the design registry is supported")
     require(type(data["revision"]) is int and data["revision"] > 0, "Bad revision")
-    names = re.findall(r"^pub fn (\w+)\(", spec, re.M)
-    require(isinstance(data["functions"], list)
-            and sorted(names) == ["credit", "remaining"] == sorted(data["functions"]),
+    require(isinstance(data["functions"], list) and sorted(data["functions"]) == ["credit", "remaining"],
             "Registry and arithmetic examples disagree")
-    labels = re.findall(r"^\| ([A-Z]) \|", spec, re.M)
-    require(sorted(labels) == sorted("DTSFEB"), "Missing or duplicate obligation")
     profiles = data["profiles"]
     require(isinstance(profiles, dict) and set(profiles) == {"M0", "R0"},
             "Unknown or missing profile")
@@ -309,12 +313,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=COMMANDS)
     command = parser.parse_args().command
-    doctor(replay_only=command in ("verify", "verify-source"))
+    doctor(replay_only=command in ("verify", "plan-source", "verify-source"))
     if command in ("design", "check", "docs", "status"):
         check_docs(write=command == "status")
     if command in ("design", "check", "test"):
         run_tests()
-    if command in ("check", "bootstrap", "proofs", "verify", "verify-source"):
+    if command in ("check", "bootstrap", "proofs", "verify", "plan-source", "verify-source"):
         subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tools/native.py"), command],
                        check=True, cwd=ROOT)
 

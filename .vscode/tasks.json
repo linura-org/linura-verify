@@ -44,6 +44,14 @@
       "problemMatcher": []
     },
     {
+      "label": "Linura Verify: Plan R0 source obligations",
+      "type": "process",
+      "command": "python3",
+      "args": ["-I", "-B", "tools/repository.py", "plan-source"],
+      "windows": {"command": "py", "args": ["-3", "-I", "-B", "tools/repository.py", "plan-source"]},
+      "problemMatcher": []
+    },
+    {
       "label": "Linura Verify: Check R0 source against saved proofs",
       "type": "process",
       "command": "python3",

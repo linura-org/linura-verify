@@ -94,13 +94,15 @@ class BuildTests(unittest.TestCase):
             build = native.check_units(root, lambda *args: args[-1].write_bytes(b"metadata"), "test")
             work = root / "lean"
             (work / "arithmetic-v1.json").write_bytes((root / "contracts/arithmetic-v1.json").read_bytes())
+            cases = (root / "contracts/source-cases.json").read_bytes()
+            (work / "source-cases.json").write_bytes(cases)
             rows = []
             for name in native.ENTRIES:
                 unit = f"{name}.rs"
                 (work / unit).write_bytes((root / "crates" / native.PACKAGE / "src" / unit).read_bytes())
                 rows.append(dict(root=f"Replay.{name}Bridge", model=f"Fixtures.{name}Model",
                                  spec=f"Fixtures.{name}", witnesses=f"Fixtures.{name}Cases",
-                                 axioms=["propext"]))
+                                 axioms=["propext"], cases=json.loads(cases)[name]))
 
             def report(value, inputs=build, policy="policy"):
                 (work / "inventory.json").write_text(json.dumps(value), encoding="ascii")

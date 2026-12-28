@@ -34,10 +34,36 @@ private def resolve (packet : ProofData.Packet) (root : Name) :
       return (model, spec, witnesses, ← ProofReplay.decode term)
   throw "missing model claim"
 
+/-- Check additional consumer clauses against the exact specification used
+    in Verified. Its returns field supplies the link to source execution. -/
+private def clause (spec : Name) (x y z : Nat) : CommandElabM (Except String (Array Name)) := do
+  let nat := mkConst ``Nat
+  let value := mkApp2 (mkConst spec) (mkRawNatLit x) (mkRawNatLit y)
+  let level := [Level.succ Level.zero]
+  let goal := mkApp3 (mkConst ``Eq level) nat value (mkRawNatLit z)
+  let proof := mkApp2 (mkConst ``Eq.refl level) nat value
+  ProofReplay.checkOne `Replay.clause goal proof
+
+private def checkCases (requirements : Json) (key : String) (spec : Name) :
+    CommandElabM Json := do
+  let rows ← IO.ofExcept (requirements.getObjVal? key >>= Json.getArr?)
+  if rows.isEmpty || rows.size > 16 then throwError "wrong clause count"
+  let mut checkedRows : Array Json := #[]
+  for row in rows do
+    let values ← IO.ofExcept (fromJson? (α := Array Nat) row)
+    let [x, y, z] := values.toList | throwError "expected an input pair and result"
+    if x > 255 || y > 255 || z > 255 then throwError "expected bytes"
+    let .ok #[] ← clause spec x y z | throwError "unproved {key} clause at ({x}, {y})"
+    let .error "kernel rejected proof" ← clause spec x y ((z + 1) % 256)
+      | throwError "incorrect result passed"
+    checkedRows := checkedRows.push (toJson values)
+  return toJson checkedRows
+
 run_cmd do
   let _ ← IO.ofExcept (ModelFixtures.load (← IO.FS.readFile "arithmetic-v1.json"))
   let data ← IO.FS.readFile "proofs.json"
   let packet ← IO.ofExcept (ProofReplay.parsePacket data)
+  let requirements ← IO.ofExcept (Json.parse (← IO.FS.readFile "source-cases.json"))
   let mut report : Array Json := #[]
   for (name, path, unit, root, alternate) in [
       (`Replay.creditBridge, "credit.rs", ``Sources.credit, `Replay.credit, `Replay.remaining),
@@ -49,10 +75,12 @@ run_cmd do
     match ← replay name source unit model spec witnesses proof with
     | .error reason => throwError "{name}: {reason}"
     | .ok axs =>
+      let .str _ key := spec | throwError "invalid formula name"
+      let clauses ← checkCases requirements key spec
       report := report.push (Json.mkObj [
         ("root", toJson name.toString), ("model", toJson model.toString),
         ("spec", toJson spec.toString), ("witnesses", toJson witnesses.toString),
-        ("axioms", toJson (axs.map Name.toString))])
+        ("axioms", toJson (axs.map Name.toString)), ("cases", clauses)])
     let (_, otherSpec, otherCases, otherProof) ← IO.ofExcept (resolve packet alternate)
     for (candidate, target, formula, cases, evidence) in [
         (source ++ " ", model, spec, witnesses, proof),
