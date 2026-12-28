@@ -114,19 +114,29 @@ def check_mapping(architecture, roadmap, qualification):
     return layers, {step: group for step, group in mapping.items() if group}
 
 
-def badge(label, value, color):
-    """Plain local SVG with no script, fonts to download or external badge service."""
-    left, right = [len(s) * 7 + 16 for s in (label, value)]
+def badge(label, value, label_width, value_width):
+    """Render a compact flat badge without a network request or installed fonts."""
+    left = label_width + 10
+    right = value_width + 10
     width = left + right
     label, value = escape(label), escape(value)
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="22" role="img" aria-label="{label}: {value}">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="20" role="img" aria-label="{label}: {value}">
   <title>{label}: {value}</title>
-  <rect width="{width}" height="22" rx="4" fill="#334155"/>
-  <rect x="{left}" width="{right}" height="22" rx="4" fill="{color}"/>
-  <path d="M{left} 0h4v22h-4z" fill="{color}"/>
-  <g font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle" fill="white">
-    <text x="{left//2}" y="15">{label}</text>
-    <text x="{left+right//2}" y="15">{value}</text>
+  <defs>
+    <clipPath id="shape"><rect width="{width}" height="20" rx="3"/></clipPath>
+    <linearGradient id="shade" x2="0" y2="100%">
+      <stop stop-color="#fff" stop-opacity=".1"/>
+      <stop offset="1" stop-opacity=".1"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#shape)">
+    <rect width="{left}" height="20" fill="#555"/>
+    <rect x="{left}" width="{right}" height="20" fill="#007ec6"/>
+    <rect width="{width}" height="20" fill="url(#shade)"/>
+  </g>
+  <g fill="#fff" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">
+    <text x="{left / 2:g}" y="14" textLength="{label_width}" lengthAdjust="spacingAndGlyphs">{label}</text>
+    <text x="{left + right / 2:g}" y="14" textLength="{value_width}" lengthAdjust="spacingAndGlyphs">{value}</text>
   </g>
 </svg>
 """
@@ -171,13 +181,14 @@ def outputs(data, layers, mapping):
     lines.extend(["", "For toolchains, audit plans, performance and release evidence, see the "
                   "[engineering milestones](docs/engineering.md#build-milestones).", ""])
     result = {"STATUS.md": "\n".join(lines)}
-    for name, label, value, color in (
-        ("stage", "stage", data["stage"], "#2433A5"),
-        ("license", "license", "Apache 2.0", "#315B9B"),
-        ("proofs", "formal proofs", "planned", "#52647A"),
-        ("production", "production", "unqualified", "#52647A"),
+    # Rounded text widths in pixels at 11px. Keep output identical on every host.
+    for name, label, value, label_width, value_width in (
+        ("stage", "stage", data["stage"], 31, 37),
+        ("license", "license", "Apache 2.0", 39, 62),
+        ("proofs", "formal proofs", "planned", 73, 45),
+        ("production", "production", "unqualified", 59, 62),
     ):
-        result[f"docs/badges/{name}.svg"] = badge(label, value, color)
+        result[f"docs/badges/{name}.svg"] = badge(label, value, label_width, value_width)
     return result
 
 

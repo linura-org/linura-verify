@@ -2,9 +2,9 @@
 
 [![Stage: design](docs/badges/stage.svg)](STATUS.md)
 [![License: Apache 2.0](docs/badges/license.svg)](LICENSE)
-[![CI on main](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml)
 [![Formal proofs: planned](docs/badges/proofs.svg)](STATUS.md#planned-claims)
 [![Production: unqualified](docs/badges/production.svg)](docs/qualification.md)
+[![CI on main](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml)
 
 Linura Verify is a proposed offline proof checker for Rust. Its goal is to let you check a component against your own specification, even if someone else wrote the code and supplied the proof.
 

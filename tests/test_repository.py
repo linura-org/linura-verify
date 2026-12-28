@@ -142,6 +142,19 @@ class DocumentationTests(unittest.TestCase):
             self.assertIn("aria-label", root.attrib, name)
             self.assertNotIn("<script", svg)
 
+    def test_badge_layout_and_accessible_text(self):
+        svg = repo.badge("A & B", "x < y", 31, 29)
+        root = ElementTree.fromstring(svg)
+        self.assertEqual(root.attrib["height"], "20")
+        self.assertEqual(root.attrib["aria-label"], "A & B: x < y")
+        self.assertEqual(root.findtext("{*}title"), root.attrib["aria-label"])
+        left, right, overlay = root.findall("{*}g/{*}rect")
+        self.assertEqual(left.attrib["width"], right.attrib["x"])
+        self.assertEqual(int(left.attrib["width"]) + int(right.attrib["width"]),
+                         int(root.attrib["width"]))
+        self.assertEqual(overlay.attrib["width"], root.attrib["width"])
+        self.assertEqual([node.text for node in root.findall(".//{*}text")], ["A & B", "x < y"])
+
     def test_stale_status_is_read_only(self):
         data = repo.read_json(ROOT / "contracts/claims.json")
         altered = repo.outputs(data, *self.mapping())
