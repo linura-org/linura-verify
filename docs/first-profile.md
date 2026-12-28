@@ -174,17 +174,19 @@ The [proofs](../lean/ArithmeticProofs.lean) use the [closed M0 programs](../lean
 
 | Field | What Lean checks |
 | --- | --- |
-| D · `domain` | The pairs representable by two bytes are exactly the natural-number pairs below 256 in each coordinate. Replacing just the final arms with distinct markers exposes which branch ran. The witnesses are (254, 2) and (254, 1) for credit, (2, 5) and (5, 2) for remaining. |
+| D · `domain` | Both inputs range independently over all 256 bytes. Each named witness checks the original return value and the branch taken. A second run replaces only the final arms with distinct markers to distinguish equal outputs. |
 | T · `total` | Structural recursion supplies an outcome for every pair. Two outcomes of the same application of `run` must be equal. This also holds when evaluation returns a fault. |
 | S · `safe` | Every input returns a byte, so neither fault can occur. |
 | F · `functional` | The proof splits on the actual guard. On each path the returned byte equals the mathematical specification. The same successful-return proof supplies S. |
-| E · `effectFree` | A structural proof covers every initializer, operand and arm using only the pure M0 constructors. This claim depends on their reviewed semantics. |
+| E · `effectFree` | A shared induction over the M0 constructors covers every initializer, operand and arm. The effect claim relies on the reviewed semantics of those constructors. |
 
-The build checks that the decoded trees match the proof subjects before comparing outputs. Swapping the two operands of the final sum in `credit` preserves every result but fails the tree check. This comparison covers positional M0 trees. It cannot establish a mapping from Rust source bytes.
+Each theorem names its program, specification and two branch witnesses. Before running the corpus, the [fixture loader](../lean/ModelFixtures.lean) compares the decoded tree and both witness triples with the values used in the theorem. Python independently checks the branch and result of each witness. A deliberate change of examples must update the fixture and the Lean witnesses together.
+
+Output equality alone can miss structural errors. Swapping the operands of the final sum in `credit` preserves every result but changes the tree. The inputs (254, 2) and (254, 1) both return 255 but take opposite arms. Lean proves that swapping their branch labels violates D. It also proves that applying the credit formula to `remaining` fails at (5, 2). These checks cover the models. The source mapping remains open.
 
 The counterexample `Fixtures.badGuard_overflows` changes only the credit guard to compare against `room + 1`. At (0, 0) the guard tries to compute 256. The resulting overflow directly refutes `Safe` for that program. The original model and contract are unchanged.
 
-A clean `make check` recompiles the proofs. Independent statement reconstruction and axiom review belong to S1.3. The [registry](../contracts/claims.json) continues to record design obligations only.
+A clean `make check` recompiles the proofs. With Lean 4.37.1, `#print axioms` reports only propositional extensionality (`propext`) for both claim records and the safety refutation. Independent statement reconstruction and axiom review belong to S1.3. The [registry](../contracts/claims.json) continues to record design obligations only.
 
 ## Decision walkthrough
 
