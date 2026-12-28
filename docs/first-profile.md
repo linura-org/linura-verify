@@ -64,7 +64,7 @@ Let `U = {0, …, 255}`. A model contains exactly two positional parameters, an 
 | `sub(a,b)` | Two byte expressions | Compute their mathematical difference. Signal underflow below 0. |
 | `if_gt(a,b,t,f)` | Four byte expressions | Compare the first two values as unsigned bytes. Evaluate t if the first exceeds the second, otherwise f. |
 
-Check the full tree, including both conditional branches, before evaluation. Reject cycles, wrong arity, unknown constructors, invalid slots and malformed literals. The fixture notation uses tagged arrays. For example, `["slot", 0]` denotes the first parameter. Boolean and floating-point JSON values cannot stand for integers. A witness triple contains two inputs and the expected output for the indicated branch of the final conditional. These are development fixtures, separate from the future evidence encoding.
+Check the full tree, including both conditional branches, before evaluation. Reject cycles, wrong arity, unknown constructors, invalid slots and malformed literals. The fixture notation uses tagged arrays. For example, `["slot", 0]` denotes the first parameter. Boolean and floating-point JSON values cannot stand for integers. Parameters and bindings are ordered JSON arrays. Each binding pairs a name with its initializer. A witness is an array of two byte inputs and the expected byte output for the named branch of the final conditional. These are development fixtures, separate from the future evidence encoding.
 
 Evaluate bindings in order, including unused ones. Evaluate operands from left to right. The first arithmetic failure ends evaluation immediately. The model has three possible outcomes per evaluation, `return(n)`, `overflow` or `underflow`. The latter two represent the direction of an arithmetic error. Execution produces no external events. Ill-formed trees have no evaluation judgment. Resource exhaustion in a tool leaves a check incomplete and is never an M0 outcome.
 
@@ -72,7 +72,7 @@ For example, `(255 + 1) - 1` signals overflow even though the mathematical resul
 
 ### R0 grammar
 
-The input is a single ASCII Rust 2024 library source unit. The selected function name must match the contract. The grammar consumes the entire file. Quoted strings are literal tokens, square brackets denote an option and braces outside quotes denote repetition.
+The input is one ASCII Rust 2024 library source unit. The selected function name must match the contract. The grammar consumes the entire file. Quoted strings are literal tokens. Braces outside quotes denote repetition.
 
 ```ebnf
 unit    = "pub" "fn" name "(" param "," param ")" "->" "u8"
@@ -96,12 +96,14 @@ The [Rust Reference on operands](https://doc.rust-lang.org/reference/expressions
 
 Bind the exact file before removing whitespace or parentheses. Preserve the ordered parameter names and assign a slot to each declaration. Translate literals, variable uses, addition, subtraction and conditionals to the five constructors above. Record the byte span of each declaration and use, with zero-based offsets and the end excluded. Check that each use maps to the correct declaration. No operand exchange, folding, dead-code elimination or branch reordering is permitted in this mapping.
 
+Grouping matters for checked arithmetic. With `x = 5`, the model evaluates `x - (7u8 - 3u8)` to 1, while `(x - 7u8) - 3u8` underflows on the first subtraction. Removing parentheses from the source representation must preserve the operation tree.
+
 The source observation consists of completion, return value or checked arithmetic failure, and external events. Normalize an arithmetic panic at the originating operation to the corresponding M0 arithmetic failure for comparison. S rules out either failure on every admitted input. Other panics, divergent or stuck executions and undefined behavior cannot be hidden by the projection.
 
 | Case | Required treatment |
 | --- | --- |
-| Valid Rust using `>=`, an extra function, a macro or wrapping configuration | `UNSUPPORTED` for R0. |
-| Malformed syntax, duplicate binding, unbound variable or invalid byte value | `INVALID` input. |
+| Valid Rust using `>=`, a shadowing `let`, an extra function, a macro or wrapping configuration | `UNSUPPORTED` for R0. |
+| Malformed syntax, duplicate parameter names, unbound variable or invalid byte value | `INVALID` input. |
 | Correct output on all samples but a different binding map in the submitted evidence | `INVALID` correspondence evidence. |
 | Missing correspondence proof or an exhausted search budget | `INCONCLUSIVE` if no higher-priority finding applies. |
 | Independently confirmed overflow at an admitted input | `REFUTED` for the safety claim of that subject. |
@@ -140,6 +142,12 @@ The [trust register](../STATUS.md#assumptions-to-audit) names the reviewed model
 
 Derive D, T, S, F and E independently for each model. The result for `credit` cannot discharge an obligation for `remaining`. R0 inherits all five and adds B. The [registry](../contracts/claims.json) gives the direct dependencies. Every root remains mandatory even when one proof covers several statements.
 
+- D fixes the input domain. T, S and E each use D.
+- F requires T and S so a returned value covers every pair, with no missing executions or arithmetic failures.
+- B uses D and T to establish which source executions and model outcomes to compare. R0 still requires S, F and E independently. A faithful translation can preserve a bug.
+
+Changing these dependencies requires review of the contract. Regenerating a status page cannot authorize a weaker set.
+
 **Saturating addition.** Since `0 ≤ u ≤ 255`, subtraction gives a representable `r = 255 − u`. If `a > r` then `u + a > 255` and the branch returns 255 without executing an overflowing addition. Otherwise `u + a ≤ 255` and byte addition agrees with natural addition. Both paths return the specified value. The expression structure supplies termination and absence of effects. This reasoning still needs formal checking against the exact expression tree.
 
 **Clamped subtraction.** If the debit exceeds the balance, the guard returns zero before evaluating the difference. Otherwise the difference lies between zero and the original balance, inclusive. Each branch therefore agrees with the contract and avoids underflow.
@@ -164,6 +172,6 @@ Decision examples exercise the abstract ordering of findings and all 96 subsets 
 
 A second coverage exercise uses two hypothetical targets, each requiring the six source obligations. Each obligation has four possibilities across two targets, giving 4⁶ = 4,096 subsets. Pooling labels would appear complete in 3⁶ = 729 cases. Only one has all twelve obligations, so the exercise checks that the other 728 cannot pass. These are simulated proof labels.
 
-The [fixture tests](../tests/test_arithmetic.py) interpret both model trees and compare them against the two Python functions for every input pair. They also reconstruct the two reference listings from the fixtures and compare them with the code blocks above. This guards against drift in the examples. It cannot establish B for arbitrary Rust source.
+The [fixture tests](../tests/test_arithmetic.py) interpret both model trees and compare them against the two Python functions for every input pair. They also reconstruct the two reference listings from the fixtures and compare the resulting text with the code blocks above. This comparison uses normalized line endings. A future R0 check must bind the original file bytes, including line endings. This guards against drift in the examples. It cannot establish B for arbitrary Rust source.
 
 No Rust parser, kernel, compiler, signature validation or replay service is exercised.
