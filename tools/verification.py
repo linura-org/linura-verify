@@ -5,8 +5,10 @@ import json
 from pathlib import Path
 import platform
 import re
+from tempfile import TemporaryDirectory
 
 from tools import evidence, native, r0, repository, source_decision, storage
+from tools import trust as policy_io
 from tools.evidence import canonical
 from tools.repository import require
 from tools.source_decision import ref
@@ -37,16 +39,23 @@ def replay(packet=None, *, expected_plan=None, store=None, from_store=None):
         snapshot = inspect_snapshot(expected_plan)
         require(snapshot["operation"] == "plan", "expected a planning snapshot")
         expected = canonical(snapshot["plans"])
+    return _replay(packet, expected, store, from_store)
+
+
+def _stored(receipt):
+    root = storage.directory(receipt.parent)
+    saved = inspect_snapshot(receipt)
+    require(saved["operation"] == "replay" and receipt.name == storage.manifest_name(canonical(saved)),
+            "wrong stored replay identity")
+    digest = saved["evaluations"][native.ENTRIES[0]]["audit"]["packet"]
+    return saved, root / f"proof-{digest}.json"
+
+
+def _replay(packet, expected, store, from_store):
     if from_store is not None:
-        receipt = Path(from_store).absolute()
-        root = storage.directory(receipt.parent)
-        saved = inspect_snapshot(receipt)
-        require(saved["operation"] == "replay" and receipt.name == storage.manifest_name(canonical(saved)),
-                "wrong stored replay identity")
+        saved, path = _stored(Path(from_store).absolute())
         native.check_expected_plan(saved["plans"], expected)
         expected = canonical(saved["plans"])
-        digest = saved["evaluations"][native.ENTRIES[0]]["audit"]["packet"]
-        path = root / f"proof-{digest}.json"
     else:
         path = native.PACKET if packet is None else Path(packet).absolute()
     data = native.read_packet(path)
@@ -159,13 +168,11 @@ def _validate_snapshot(report):
 
 def inspect_snapshot(path):
     """Read a diagnostic snapshot for inspection or comparison, never as proof."""
-    data = storage.read_regular(Path(path).absolute(), evidence.MAX_RECORD, "report")
-    require(0 < len(data) <= evidence.MAX_RECORD and data.endswith(b"\n"), "missing or oversized report")
-    repository.scan_json(data[:-1], max_depth=16, max_string=1024, ascii_only=True)
-    value = json.loads(data, object_pairs_hook=repository.unique_object, parse_int=evidence.integer,
-                       parse_float=evidence.reject_number, parse_constant=evidence.reject_number)
-    require(canonical(value) == data, "noncanonical report")
-    return validate_snapshot(value)
+    return validate_snapshot(policy_io.read_record(path, evidence.MAX_RECORD, "report"))
+
+
+def _plan_id(plans):
+    return policy_io.digest(canonical(dict(format=FORMAT, operation="plan", plans=plans)))
 
 
 def explain(path):
@@ -185,7 +192,11 @@ def explain(path):
             entries[entry]["assumptions"] = result["audit"]["assumptions"]
             entries[entry]["root"] = result["audit"]["root"]
             entries[entry]["packet"] = result["audit"]["packet"]
-    return dict(format=FORMAT, operation="explain", source=snapshot["operation"], entries=entries)
+    report = dict(format=FORMAT, operation="explain", source=snapshot["operation"], entries=entries,
+                  plan=_plan_id(snapshot["plans"]))
+    if "evaluations" in snapshot:
+        report["checker"] = snapshot["evaluations"][native.ENTRIES[0]]["audit"]["checker"]
+    return report
 
 
 def diff(before, after):
@@ -232,3 +243,124 @@ def qualification_gaps(snapshot):
                  for entry, row in snapshot["evaluations"].items()}
     return dict(format=FORMAT, operation="qualify", disposition="INCONCLUSIVE",
                 reason="NO_QUALIFIED_MATRIX", replayed=decisions, pending_cases=owners, pending_gates=gates)
+
+
+def activate(*, trust, policy, previous_epoch):
+    """Install a consumer-reviewed policy in a separate private directory."""
+    _platform()
+    return policy_io.activate(trust=trust, policy=policy, previous_epoch=previous_epoch)
+
+
+def _approved(policy, plans):
+    if policy["plan"] != _plan_id(plans):
+        raise native.PlanMismatch("unapproved plan")
+    trust = ref("trust", dict(checker=policy["checker"], axioms=["propext"]))
+    if any(item["request"]["trust"] != trust for item in plans.values()):
+        raise policy_io.Denied("CHECKER_MISMATCH")
+
+
+def _link(path):
+    """Read one v2 link. An ancestor can never select a reader, policy or path."""
+    data = policy_io.read_record(path, 2048, "receipt", digits=19)
+    require(set(data) == {"format", "action", "epoch", "policy", "previous", "replay"}
+            and data["format"] == policy_io.RECEIPT and data["action"] == "evaluate"
+            and type(data["epoch"]) is int and 0 < data["epoch"] <= policy_io.MAX_EPOCH
+            and policy_io.identity(data["policy"]) and policy_io.identity(data["replay"])
+            and re.fullmatch(r"(replay|receipt)-[0-9a-f]{64}\.json", data["previous"])
+            and path.name == f"receipt-{policy_io.digest(canonical(data))}.json", "invalid receipt")
+    archive = policy_io.read_policy(path.parent / f"policy-{data['policy']}.json")
+    require(policy_io.digest(canonical(archive)) == data["policy"] and archive["epoch"] == data["epoch"],
+            "wrong historical policy")
+    saved, proof = _stored(path.parent / f"replay-{data['replay']}.json")
+    _approved(archive, saved["plans"])
+    return data, saved, proof
+
+
+def _candidate(path):
+    if path.name.startswith("receipt-"):
+        receipt, saved, proof = _link(path)
+        source = path.parent / receipt["previous"]
+        if source.name.startswith("receipt-"):
+            previous, _, prior_proof = _link(source)
+            require(previous["epoch"] < receipt["epoch"], "wrong predecessor epoch")
+        else:
+            _, prior_proof = _stored(source)
+        require(prior_proof == proof, "wrong predecessor proof")
+        return receipt, saved, proof
+    saved, proof = _stored(path)
+    return None, saved, proof
+
+
+def migrate(*, trust, from_store):
+    """Recheck historical proof bytes and publish a new linked evaluation receipt."""
+    return _evaluate(trust, from_store, "evaluate", migrate=True)
+
+
+def evaluate(*, trust, from_store, action):
+    """Repeat a policy-bound experimental evaluation at the point of use."""
+    return _evaluate(trust, from_store, action, migrate=False)
+
+
+def _evaluate(trust, from_store, action, *, migrate):
+    _platform()
+    require(action == "evaluate", "unsupported action")
+    path = Path(from_store).absolute()
+    authority = storage.directory(trust)
+    require(not path.parent.is_relative_to(authority) and not authority.is_relative_to(path.parent),
+            "trust and evidence must be separate")
+    with policy_io.current(authority) as policy:
+        pin = policy_io.digest(canonical(policy))
+
+    root = storage.directory(path.parent)
+    prior, saved, proof = _candidate(path)
+    if not migrate:
+        require(prior is not None, "migration required")
+        if prior["policy"] != pin:
+            raise policy_io.Denied("STALE_RECEIPT")
+    elif prior is not None:
+        require(prior["epoch"] < policy["epoch"], "migration requires a newer epoch")
+    packet = native.read_packet(proof)
+    policy_io.eligible(policy, policy_io.digest(packet))
+    _check_packet(saved, packet)
+
+    with TemporaryDirectory() as tmp:
+        snapshot = Path(tmp).resolve()
+        native.copy_inputs(snapshot, native.CONSUMER_INPUTS)
+        manifest = _fresh_manifest(policy, proof, packet, saved, migrate)
+        receipt = dict(format=policy_io.RECEIPT, action=action, epoch=policy["epoch"], policy=pin,
+                       previous=path.name if migrate else prior["previous"], replay=policy_io.digest(manifest))
+        name = f"receipt-{policy_io.digest(canonical(receipt))}.json"
+        if migrate:
+            storage.commit(root, packet, manifest)
+            storage.publish(root / f"policy-{pin}.json", canonical(policy))
+        else:
+            require(name == path.name, "changed receipt")
+        # The proof worker holds no lock. Rotation during replay invalidates this run.
+        with policy_io.current(authority, prior=policy, packet=policy_io.digest(packet)):
+            require(_candidate(path) == (prior, saved, proof) and native.read_packet(proof) == packet,
+                    "changed evidence")
+            native.check_snapshot(snapshot, native.CONSUMER_INPUTS)
+            model = native.model_policy(snapshot, snapshot / "lean")
+            native.replay.check_quarantine(native.ROOT / "target/quarantine" / model)
+            if migrate:
+                storage.publish(root / name, canonical(receipt))
+            policy_io.eligible(policy, policy_io.digest(packet))
+            return dict(format=policy_io.RECEIPT, operation="migrate" if migrate else "evaluate",
+                        action=action, mode="experimental", epoch=policy["epoch"], policy=pin,
+                        receipt=name, replay=storage.manifest_name(manifest))
+
+
+def _fresh_manifest(policy, proof, packet, saved, migrate):
+    # Only the packet crosses a semantic migration. Rebuild the request from
+    # the consumer's current checkout and require the independently pinned plan.
+    approved = plan()["plans"]
+    _approved(policy, approved)
+    if not migrate:
+        native.check_expected_plan(saved["plans"], canonical(approved))
+    fresh = _replay(proof, canonical(approved), None, None)
+    _check_packet(fresh, packet)
+    manifest = canonical(fresh)
+    require(len(manifest) <= evidence.MAX_RECORD, "oversized replay")
+    if not migrate:
+        require(manifest == canonical(saved), "stored and fresh replay differ")
+    return manifest

@@ -29,12 +29,13 @@ DRIVER_INPUTS = ("tools/native.py", "tools/repository.py", "tools/isolate.py", "
 CONSUMER = (*MODEL_MODULES, "ProofReplay", "CheckPacket")
 SOURCE_MODULES = ("ModelFixtures", "R0", "SourceUnits", "SourceClaims", "SourceReplay")
 ENTRIES = ("credit", "remaining")
-SOURCE_CHECKER = ("tools/verify.py", "tools/verification.py", "tools/source_decision.py", "tools/evidence.py", "tools/r0.py",
+SOURCE_CHECKER = ("tools/trust.py", "tools/verify.py", "tools/verification.py", "tools/source_decision.py", "tools/evidence.py", "tools/r0.py",
                   "contracts/evidence-v1.schema.json", "rust-toolchain.toml")
 SOURCE_CONTRACTS = ("arithmetic-v1.json", "source-cases.json")
 SOURCE_INPUTS = (*SOURCE_CHECKER, "contracts/claims.json", *(f"contracts/{name}" for name in SOURCE_CONTRACTS),
                  *(f"lean/{m}.lean" for m in SOURCE_MODULES),
                  *(f"crates/{PACKAGE}/src/{entry}.rs" for entry in ENTRIES))
+CONSUMER_INPUTS = (*DRIVER_INPUTS, *SOURCE_INPUTS, *(f"lean/{m}.lean" for m in CONSUMER))
 PACKET = ROOT / "target" / "m0-proof-terms.json"
 
 
@@ -551,9 +552,14 @@ def check_interface(root, env, packet, plans):
         saved = root / "evidence" / storage.manifest_name(checked)
         repository.require(saved.read_bytes() == checked, "stored manifest differs from replay")
         supplied.unlink()
+        start = monotonic()
         restored = call("replay", "--from-store", str(saved.relative_to(root)))
+        elapsed = monotonic() - start
         repository.require(restored == checked, "stored and direct cold replay differ")
         print("Stored and direct cold replay agree without the producer or original packet.", flush=True)
+        from tools import trust_checks
+
+        trust_checks.recover(root, call, saved, elapsed)
         repository.require(not packet.exists(), "replay installed or generated a packet")
     finally:
         if supplied.exists():
@@ -686,7 +692,7 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         rust_bin = rust_tools(rust, compiler_only=source_only)
         if source_only:
             root = out / "source"
-            snapshot = [*DRIVER_INPUTS, *SOURCE_INPUTS, *(f"lean/{m}.lean" for m in CONSUMER)]
+            snapshot = CONSUMER_INPUTS
             copy_inputs(root, snapshot)
         else:
             root = stage_sources(out)
@@ -746,7 +752,7 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         data = proof_commands(compiler, root / "lean", out, command)
         # Q14 uses disposable contracts and never returns a replay report.
         trial = out / "trial"
-        copy_inputs(trial, [*DRIVER_INPUTS, *SOURCE_INPUTS, *(f"lean/{m}.lean" for m in CONSUMER)])
+        copy_inputs(trial, CONSUMER_INPUTS)
         build = check_units(trial, run, run("rustc", "-vV", limit=4096).decode("utf-8").strip())
         with TemporaryDirectory(dir=out) as workdir:
             lean_phase(compiler, trial / "lean", Path(workdir), packet=data, bridges=build, experiment=True)

@@ -10,6 +10,8 @@ Rust is the first supported language in the design. Other languages and targets 
 
 The prototype uses one Rust workspace. The [Python CLI and library](docs/decisions/0008-offline-interface.md) share one evaluator. A local driver invokes the pinned Rust front end for source checks and a restricted Lean process for proof replay. The [producer runs separately](docs/decisions/0009-local-evidence.md#producer-isolation-and-attempts). Replay needs no producer, network service, privileged daemon, accelerator or sibling repository. This repository owns its fixtures, trust configuration and release process.
 
+The [local trust policy](docs/decisions/0010-local-trust.md) binds experimental evaluation to a consumer-approved plan, checker, validity window and epoch. Historical evidence can supply proof bytes for a fresh check. Restoring a store never installs its trust data.
+
 The [implementation audit](ROADMAP.md#implementation-audit) distinguishes the current experiment from the design below. In the wider design, organizations supply their own policies and deployment rules. Cargo, editor, CI, registry and remote worker integrations use versioned interfaces. Removing these integrations must leave local replay intact.
 
 ## Limits of verification
