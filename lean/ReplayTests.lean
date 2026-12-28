@@ -27,7 +27,17 @@ run_cmd do
   rejects (← check "M0" (replaceFirst packet.terms[1]!)) "Replay.credit: kernel"
   rejects (← check "M0" (replaceFirst #[.app 0 0])) "invalid proof graph"
   rejects (← check "M0" (replaceFirst #[.bound 0])) "invalid proof graph"
+  rejects (← check "M0" (replaceFirst #[.nat 0, .nat 1])) "invalid proof graph"
+  rejects (← check "M0" (replaceFirst #[.sort 17])) "invalid proof graph"
+  rejects (← check "M0" (text ++ " ")) "unexpected encoding"
+  rejects (← check "M0" (toJson {packet with format := "unknown"}).compress) "unexpected encoding"
   let goal := goals[0]!.2
+  -- A valid proof under an impossible precondition cannot prove the full goal.
+  let weaker := mkLambda `h .default (mkConst ``False)
+    (mkApp2 (mkConst ``False.elim [.zero]) goal (mkBVar 0))
+  let conditional := mkForall `h .default (mkConst ``False) goal
+  let .ok _ ← checkOne `Replay.conditional conditional weaker | throwError "invalid control"
+  rejects (← checkOne `Replay.unconditional goal weaker) "kernel rejected proof"
   let placeholder := mkApp2 (mkConst ``sorryAx [.zero]) goal (mkConst ``Bool.false)
   rejects (← checkOne `Replay.hole goal placeholder) "forbidden axiom sorryAx"
   rejects (← checkOne `Replay.indirect (mkConst ``True) (mkConst ``indirect))

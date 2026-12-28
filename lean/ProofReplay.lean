@@ -16,8 +16,29 @@ def goals : Array (Name × Expr) := #[
 private def decodeLevel (n : Nat) : Except String Level :=
   if n ≤ 16 then .ok (Level.ofNat n) else .error "universe limit"
 
-def decode (nodes : Array Node) : Except String Expr := do
+/-- Child references point backwards. If every node except the final root
+    is referenced, no detached subgraph can escape checking. -/
+private def checkGraph (nodes : Array Node) : Except String Unit := do
   if nodes.isEmpty || nodes.size > 32768 then throw "proof size"
+  let mut depths : Array Nat := #[]
+  let mut used : Std.HashSet Nat := {}
+  for node in nodes do
+    let refs := match node with
+      | .app a b | .lam a b | .forallE a b => [a, b]
+      | .letE t v b => [t, v, b]
+      | .proj _ _ x => [x]
+      | .bound _ | .sort _ | .const .. | .nat _ => []
+    let mut depth := 1
+    for i in refs do
+      let some d := depths[i]? | throw "invalid reference"
+      used := used.insert i
+      depth := max depth (d + 1)
+    if depth > 512 then throw "proof depth"
+    depths := depths.push depth
+  if used.size + 1 != nodes.size then throw "unused proof node"
+
+def decode (nodes : Array Node) : Except String Expr := do
+  checkGraph nodes
   let mut terms : Array Expr := #[]
   for node in nodes do
     let prior := terms
@@ -26,7 +47,9 @@ def decode (nodes : Array Node) : Except String Expr := do
       | some e => .ok e
       | none => .error "invalid reference"
     let e ← match node with
-      | .bound i => do pure (mkBVar i)
+      | .bound i => do
+        if i ≥ 512 then throw "binder index"
+        pure (mkBVar i)
       | .sort u => do pure (mkSort (← decodeLevel u))
       | .const n us => do pure (mkConst n (← us.mapM decodeLevel))
       | .app f x => do pure (mkApp (← ref f) (← ref x))
@@ -46,9 +69,7 @@ def checkOne (name : Name) (type value : Expr) : CommandElabM (Except String (Ar
   let base ← getEnv
   let decl := Declaration.thmDecl { name, type, levelParams := [], value }
   match base.addDeclCore 20000000 2048 decl none with
-  | .error ex =>
-    let msg ← (ex.toMessageData {} |>.toString)
-    return .error s!"kernel: {msg}"
+  | .error _ => return .error "kernel rejected proof"
   | .ok checked =>
     try
       setEnv checked
@@ -61,6 +82,7 @@ def checkOne (name : Name) (type value : Expr) : CommandElabM (Except String (Ar
 
 def check (scope : String) (text : String) : CommandElabM (Except String (Array String)) := do
   if scope != "M0" then return .error "unsupported scope"
+  if text.utf8ByteSize > 1048576 then return .error "packet too large"
   let .ok packet := Json.parse text >>= (fromJson? (α := Packet)) | return .error "malformed packet"
   if packet.format != version || (toJson packet).compress != text then return .error "unexpected encoding"
   if packet.terms.size != goals.size then return .error "wrong root count"
@@ -73,7 +95,8 @@ def check (scope : String) (text : String) : CommandElabM (Except String (Array 
   return .ok report
 
 run_cmd do
-  if (← getEnv).contains `Fixtures.creditClaims then throwError "producer visible"
+  for name in [`Fixtures.creditClaims, `Fixtures.remainingClaims, `Fixtures.badGuard_unsafe] do
+    if (← getEnv).contains name then throwError "producer visible"
   let text ← IO.FS.readFile "proofs.json"
   match ← check "M0" text with
   | .error reason => throwError "{reason}"

@@ -203,7 +203,7 @@ def run_tool(args, *, env, cwd, limit=None, timeout=120):
 
 def read_packet(path):
     """Limit the bytes actually read, including when a cached file changes."""
-    if path.is_symlink() or not path.is_file():
+    if path.resolve() != path or not path.is_file():
         raise ValueError(f"Expected a regular M0 packet at {path}. Run make proofs first.")
     with path.open("rb") as stream:
         data = stream.read(MAX_PACKET + 1)
@@ -263,6 +263,10 @@ def proof_commands(compiler, source, out, command):
         with TemporaryDirectory(dir=out) as work:
             data = lean_phase(compiler, source, Path(work), tests=command == "check")
     # The producer directory and every one of its compiled modules are gone.
+    if command == "check":
+        staged = out / "exchange" / PACKET.name
+        publish_packet(staged, data)
+        data = read_packet(staged)
     with TemporaryDirectory(dir=out) as work:
         lean_phase(compiler, source, Path(work), packet=data, tests=command == "check")
     if command == "proofs":
