@@ -25,14 +25,16 @@ def expression (n : Nat) : Nat → Json → Except String (M0.Expr n)
         (← expression n fuel yes) (← expression n fuel no)
     | _ => throw "unknown constructor or wrong arity"
 
+def maxDepth : Nat := 128
+
 private def body (result : Json) (n : Nat) (names : List String) :
     List Json → Except String (M0.Body n)
-  | [] => do return .result (← expression n 128 result)
+  | [] => do return .result (← expression n maxDepth result)
   | binding :: rest => do
     let [key, value] := (← binding.getArr?).toList | throw "invalid binding"
     let name ← key.getStr?
     if name.isEmpty || names.contains name then throw "ambiguous binding"
-    let initial ← expression n 128 value
+    let initial ← expression n maxDepth value
     let tail ← body result (n + 1) (name :: names) rest
     return .bind initial tail
 

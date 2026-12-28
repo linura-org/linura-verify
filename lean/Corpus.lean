@@ -1,3 +1,4 @@
+import Init.Data.List.FinRange
 import Arithmetic
 import ModelFixtures
 
@@ -14,16 +15,13 @@ def main : IO Unit := do
   let text ← IO.FS.readFile "../contracts/arithmetic-v1.json"
   let (credit, remaining) ← IO.ofExcept (ModelFixtures.load text)
   let mut bytes := ByteArray.empty
-  for a in [:256] do
-    for b in [:256] do
-      if ha : a < 256 then
-        if hb : b < 256 then
-          let x : M0.Byte := ⟨a, ha⟩
-          let y : M0.Byte := ⟨b, hb⟩
-          let sum ← compareModel "credit" credit x y (Fixtures.credit a b)
-          let difference ← compareModel "remaining" remaining x y (Fixtures.remaining a b)
-          bytes := bytes.push sum
-          bytes := bytes.push difference
+  let domain := List.finRange 256
+  for x in domain do
+    for y in domain do
+      let sum ← compareModel "credit" credit x y (Fixtures.credit x.val y.val)
+      let difference ← compareModel "remaining" remaining x y (Fixtures.remaining x.val y.val)
+      bytes := bytes.push sum
+      bytes := bytes.push difference
   let output ← IO.getStdout
   output.write bytes
   output.flush

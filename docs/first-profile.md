@@ -70,6 +70,16 @@ Evaluate bindings in order, including unused ones. Evaluate operands from left t
 
 For example, `(255 + 1) - 1` signals overflow even though the mathematical result fits. In `credit(254, 2)` the unselected sum would overflow, but execution returns 255. These cases distinguish eager operand evaluation from branch selection.
 
+### Executable M0 semantics
+
+The [Lean model](../lean/M0.lean) represents bytes as `Fin 256` and visible slots as `Fin n`. An `Expr n` can refer only to one of the `n` slots in scope. A binding in `Body n` computes its initializer with those slots and continues in `Body (n + 1)`. The lemmas `extend_old` and `extend_new` show where earlier values and the new value can be read.
+
+A `Program` starts in `Body 2`. The two arguments of `run` range over all bytes. There is no parameter for a caller to supply a smaller domain. Structural recursion gives every well-typed tree a result. The result type separates a returned byte from overflow and underflow. The lemmas `add_spec` and `sub_spec` relate the primitive results to natural-number arithmetic. In particular, a successful subtraction must give a value that adds back to the original minuend.
+
+The [fixture adapter](../lean/ModelFixtures.lean) checks both arms before evaluation. It limits expression depth to 128 nodes along a path, counting the leaf. This is a limit on reading development fixtures. The typed evaluator itself uses no fuel. The Python fixture checks continue to own the Rust naming restrictions and witness inventory. JSON parsing and name validation are outside the pure model and do not establish a source claim.
+
+The [closed examples](../lean/M0Tests.lean) exercise failure order, strict comparison, unselected branches and binding scope. The [negative cases](../lean/FixtureTests.lean) require specific validation errors. The [corpus](../lean/Corpus.lean) compares the two validated programs to the [natural-number formulas](../lean/Arithmetic.lean) before emitting bytes for the existing Rust and Python comparison. These checks leave the six obligations per function below open.
+
 ### R0 grammar
 
 The input is one ASCII Rust 2024 library source unit. The selected function name must match the contract. The grammar consumes the entire file. Quoted strings are literal tokens. Braces outside quotes denote repetition.

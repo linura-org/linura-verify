@@ -36,7 +36,7 @@ Before choosing a proof format, export a proof and replay it in a clean environm
 
 | Work item | Deliverable | Exit test |
 | --- | --- | --- |
-| S1.1 | Formal M0 syntax, evaluation, errors and natural-number specification in Lean 4. | The evaluator produces a result for every well-typed expression. Unsupported operations, empty domains and ambiguous bindings fail validation. |
+| S1.1 | [Formal M0 syntax, evaluation, errors and natural-number specification in Lean 4](docs/first-profile.md#executable-m0-semantics). | The evaluator produces a result for every well-typed expression. Unsupported operations, empty domains and ambiguous bindings fail validation. |
 | S1.2 | Machine-checked proofs for both arithmetic functions. | Replay the five model obligations in a clean environment. Exhibit a checked counterexample for a faulty implementation. |
 | S1.3 | Trusted statement reconstruction, axiom audit and offline replay with producer disabled. | Wrong theorem, proof placeholder, unapproved transitive axiom and source-scope request cannot pass. Q01–Q04, Q09 and Q11 apply. |
 

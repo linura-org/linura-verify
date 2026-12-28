@@ -30,4 +30,14 @@ def main : IO Unit := do
   reject (← fixture zero "[]" r#"["x","x"]"#) "ambiguous parameter"
   reject (← fixture zero "[]" "[]") "expected two byte parameters"
   reject (← fixture zero (extra := [("domain", Json.arr #[])])) "unexpected model fields"
-  IO.println "M0 fixture validation rejected all 10 malformed models."
+  -- Count the leaf as level one. Exercise both sides of the adapter limit.
+  let leaf ← IO.ofExcept (Json.parse zero)
+  let mut tree := leaf
+  for _ in [:127] do
+    tree := Json.arr #[.str "add", tree, leaf]
+  let _ ← IO.ofExcept (ModelFixtures.expression 2 ModelFixtures.maxDepth tree)
+  let tooDeep := Json.arr #[.str "add", tree, leaf]
+  match ModelFixtures.expression 2 ModelFixtures.maxDepth tooDeep with
+  | .error "fixture expression exceeds the depth limit" => pure ()
+  | _ => throw (IO.userError "fixture depth limit was not enforced")
+  IO.println "M0 rejected 10 malformed models and checked the depth boundary."
