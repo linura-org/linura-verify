@@ -16,7 +16,7 @@ from time import monotonic
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import repository  # noqa: E402
+from tools import replay, repository  # noqa: E402
 
 HOST = "x86_64-unknown-linux-gnu"
 CORPUS_BYTES = 2 * 256 * 256
@@ -24,6 +24,9 @@ PACKAGE = "arithmetic-fixtures"
 MAX_ARCHIVE = 1024 * 1024 * 1024
 MAX_PACKET = 1024 * 1024
 MODEL_MODULES = ("M0", "M0Claims", "Arithmetic", "ArithmeticModels", "ProofData")
+DRIVER_INPUTS = ("tools/native.py", "tools/repository.py", "tools/isolate.py", "tools/replay.py",
+                 "lean-toolchain", "tools/lean-linux.sha256")
+CONSUMER = (*MODEL_MODULES, "ProofReplay", "CheckPacket")
 PACKET = ROOT / "target" / "m0-proof-terms.json"
 
 
@@ -176,12 +179,13 @@ def check_workspace(metadata, root):
         raise ValueError("Unexpected fixture entry point or disabled tests")
 
 
-def run_tool(args, *, env, cwd, limit=None, timeout=120):
+def run_tool(args, *, env, cwd, limit=None, timeout=120, capture_errors=False):
     """Drain binary stdout under a single deadline and stop the process group on failure."""
     print("+", *args, flush=True)
     deadline = monotonic() + timeout
     output = bytearray()
     with subprocess.Popen(args, cwd=cwd, env=env, start_new_session=True, stdin=subprocess.DEVNULL,
+                          stderr=subprocess.STDOUT if capture_errors else None,
                           stdout=subprocess.PIPE if limit is not None else None) as process:
         try:
             if process.stdout is not None:
@@ -199,7 +203,7 @@ def run_tool(args, *, env, cwd, limit=None, timeout=120):
                         output.extend(block)
             status = process.wait(timeout=max(0, deadline - monotonic()))
             if status:
-                raise subprocess.CalledProcessError(status, args)
+                raise subprocess.CalledProcessError(status, args, output=bytes(output))
         except BaseException:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -217,6 +221,8 @@ def read_packet(path, *, completed=False):
         raise ValueError(f"Expected a regular M0 packet at {path}. Run make proofs first.")
     with path.open("rb") as stream:
         data = stream.read(MAX_PACKET + 1)
+    if completed and not data:
+        raise ValueError("Consumer did not produce a complete replay output")
     if not data or len(data) > MAX_PACKET:
         raise ValueError("Empty or oversized M0 proof packet")
     if not completed:
@@ -243,23 +249,38 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False):
            "HOME": str(work), "LANG": "C.UTF-8"}
     flags = [compiler, "-DwarningAsError=true"]
 
-    def build(module):
+    def stage(module):
         path = source / f"{module}.lean"
         if path.resolve() != path or not path.is_file():
             raise ValueError(f"Expected a regular Lean source: {path}")
         shutil.copyfile(path, work / path.name)
-        run_tool([*flags, "-o", f"{module}.olean", path.name], env=env, cwd=work)
+        return path.name
+
+    def build(module):
+        run_tool([*flags, "-o", f"{module}.olean", stage(module)], env=env, cwd=work)
 
     for module in MODEL_MODULES:
         build(module)
     if packet is not None:
-        (work / "proofs.json").write_bytes(packet)
-        checked = work / "checked.json"
-        if checked.exists() or checked.is_symlink():
-            raise ValueError("Stale replay output")
         build("ProofReplay")
-        if read_packet(checked, completed=True) != packet:
+        entry = stage("CheckPacket")
+        (work / "proofs.json").write_bytes(packet)
+        for name in ("checked.json", "inventory.json"):
+            try:
+                (work / name).touch(exist_ok=False)
+            except FileExistsError as exc:
+                raise ValueError("Stale replay output") from exc
+        try:
+            run_tool([sys.executable, "-I", "-B", ROOT / "tools/isolate.py", compiler, entry],
+                     env=env, cwd=work, limit=65536, capture_errors=True)
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.output or b"")[-1024:].decode("utf-8", "replace")
+            raise ValueError(f"isolated replay failed ({exc.returncode}): {detail!r}") from exc
+        if read_packet(work / "checked.json", completed=True) != packet:
             raise ValueError("Replay output differs from submitted packet")
+        inputs = {name: (ROOT / name).read_bytes() for name in DRIVER_INPUTS}
+        inputs.update({m: (work / f"{m}.lean").read_bytes() for m in CONSUMER})
+        replay.audit(work, packet, replay.identity(inputs), ROOT / "target/quarantine", tests=tests)
         if tests:
             build("ReplayTests")
         return
@@ -293,8 +314,7 @@ def cold_replay(data):
     """Exercise the public verify entry point with only its reviewed inputs."""
     with TemporaryDirectory(prefix="linura-consumer-") as work:
         root = Path(work).resolve()
-        inputs = ["tools/native.py", "tools/repository.py", "lean-toolchain", "tools/lean-linux.sha256"]
-        inputs.extend(f"lean/{module}.lean" for module in (*MODEL_MODULES, "ProofReplay"))
+        inputs = [*DRIVER_INPUTS, *(f"lean/{module}.lean" for module in CONSUMER)]
         for relative in inputs:
             source = ROOT / relative
             if source.resolve() != source or not source.is_file():

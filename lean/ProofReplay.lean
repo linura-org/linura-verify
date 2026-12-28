@@ -84,7 +84,7 @@ def checkOne (name : Name) (type value : Expr) : CommandElabM (Except String (Ar
     finally
       setEnv base
 
-def check (scope : String) (text : String) : CommandElabM (Except String (Array String)) := do
+def check (scope : String) (text : String) : CommandElabM (Except String (Array Json)) := do
   if scope != "M0" then return .error "unsupported scope"
   if text.utf8ByteSize > 1048576 then return .error "packet too large"
   let .ok packet := Json.parse text >>= (fromJson? (α := Packet)) | return .error "malformed packet"
@@ -97,18 +97,16 @@ def check (scope : String) (text : String) : CommandElabM (Except String (Array 
     | .ok proof =>
       match ← checkOne name type proof with
       | .error reason => return .error s!"{name}: {reason}"
-      | .ok axs => report := report.push s!"{name} {axs}"
+      | .ok axs =>
+        -- Each Claims record entails Safe for its own first argument.
+        let negative := type.isAppOfArity ``Not 1
+        let claim := if negative then type.getAppArgs[0]! else type
+        unless (if negative then claim.isAppOfArity ``M0.Safe 1 else claim.isAppOfArity ``M0.Claims 3) do
+          return .error "unknown statement"
+        let some model := claim.getAppArgs[0]!.constName? | return .error "unknown model"
+        report := report.push (Json.mkObj [
+          ("root", toJson name.toString), ("model", toJson model.toString),
+          ("safe", toJson (!negative)), ("axioms", toJson (axs.map Name.toString))])
   return .ok report
-
-run_cmd do
-  for name in [`Fixtures.creditClaims, `Fixtures.remainingClaims, `Fixtures.badGuard_unsafe] do
-    if (← getEnv).contains name then throwError "producer visible"
-  let text ← IO.FS.readFile "proofs.json"
-  match ← check "M0" text with
-  | .error reason => throwError "{reason}"
-  | .ok report =>
-    -- A clean compiler exit alone cannot signal that replay actually ran.
-    IO.FS.writeFile "checked.json" text
-    IO.println s!"M0 kernel replay: {report}"
 
 end ProofReplay

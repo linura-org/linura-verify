@@ -156,7 +156,7 @@ class ReplayTests(unittest.TestCase):
                 work = Path(tmp).resolve()
                 with patch.object(native, "run_tool") as run:
                     def finish(args, **kwargs):
-                        if args[-1] == "ProofReplay.lean" and output is not None:
+                        if args[-1] == "CheckPacket.lean" and output is not None:
                             (work / "checked.json").write_bytes(output)
                     run.side_effect = finish
                     with self.assertRaisesRegex(ValueError, reason):
@@ -193,19 +193,20 @@ class ReplayTests(unittest.TestCase):
             root = Path(tmp).resolve()
             source = root / "lean"
             source.mkdir()
-            modules = (*native.MODEL_MODULES, "ProofReplay")
+            modules = native.CONSUMER
             for module in modules:
                 (source / f"{module}.lean").touch()
             packet = root / "saved"
             packet.write_bytes(b'"fixture"')
 
-            def finish(args, *, env, cwd):
-                if args[-1] == "ProofReplay.lean":
+            def finish(args, *, env, cwd, **options):
+                if args[-1] == "CheckPacket.lean":
                     (cwd / "checked.json").write_bytes((cwd / "proofs.json").read_bytes())
 
             run.side_effect = finish
-            with patch.object(native, "PACKET", packet):
+            with patch.object(native, "PACKET", packet), patch.object(native.replay, "audit") as audit:
                 native.proof_commands("lean", source, root, "verify")
+                audit.assert_called_once()
             self.assertEqual([call.args[0][-1] for call in run.call_args_list],
                              [f"{m}.lean" for m in modules])
             for call in run.call_args_list:
