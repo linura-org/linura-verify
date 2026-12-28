@@ -23,10 +23,9 @@ theorem add_spec (a b : Byte) :
     | .ok v => v.val = a.val + b.val
     | .error .overflow => 256 ≤ a.val + b.val
     | .error .underflow => False := by
-  unfold checkedAdd
-  split
-  · rfl
-  · rename_i h
+  by_cases h : a.val + b.val < 256
+  · rw [checkedAdd, dif_pos h]
+  · rw [checkedAdd, dif_neg h]
     exact Nat.le_of_not_gt h
 
 theorem sub_spec (a b : Byte) :
@@ -34,10 +33,10 @@ theorem sub_spec (a b : Byte) :
     | .ok v => v.val + b.val = a.val
     | .error .underflow => a.val < b.val
     | .error .overflow => False := by
-  unfold checkedSub
-  split
-  · assumption
-  · rename_i h
+  by_cases h : b.val > a.val
+  · rw [checkedSub, if_pos h]
+    exact h
+  · rw [checkedSub, if_neg h]
     exact Nat.sub_add_cancel (Nat.le_of_not_gt h)
 
 /-- The index counts slots visible at the point of use. -/
