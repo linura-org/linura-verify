@@ -170,7 +170,6 @@ def outputs(data, layers, mapping):
     for name, label, value, color in (
         ("stage", "stage", data["stage"], "#2433A5"),
         ("license", "license", "Apache 2.0", "#315B9B"),
-        ("architecture", "architecture", f"{len(layers)} layers", "#315B9B"),
         ("proofs", "formal proofs", "planned", "#52647A"),
         ("production", "production", "unqualified", "#52647A"),
     ):
