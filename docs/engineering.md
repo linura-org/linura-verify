@@ -46,9 +46,11 @@ make proofs
 make verify
 ```
 
-`make proofs` generates and checks the three [M0 proof terms](decisions/0005-model-replay.md) before atomically replacing `target/m0-proof-terms.json`. A failure leaves any older packet intact. `make verify` reads that saved file and rebuilds the consumer in an empty directory. It does not compile `ArithmeticProofs.lean` or `ProofExport.lean`, use Cargo, or fetch dependencies. A missing or invalid packet fails the command. To repeat the experiment on a second prepared checkout of the same revision, copy only the JSON packet into its `target` directory.
+`make proofs` generates and checks the three [M0 proof terms](decisions/0005-model-replay.md) before atomically replacing `target/m0-proof-terms.json`. A failure leaves any older packet intact. `make verify` reads that saved file and rebuilds the consumer in an empty directory. It checks the pinned Lean archive and compiler version, then replays the supplied bytes. A missing, changed or invalid packet never triggers regeneration. A different proof can pass only if it proves the same local goals under the same policy. To repeat the experiment on a second prepared checkout of the same revision, copy only the JSON packet into its `target` directory.
 
-`make check` exercises export, a temporary file handoff, fresh replay and rejection tests without using or updating the saved packet. Successful replay concerns only the two model records and the separate refutation. The checker does not accept a Rust source request. The [decision record](decisions/0005-model-replay.md) describes the trusted inputs and experimental limits.
+`make check` leaves the saved packet untouched. It exports a temporary packet, checks all three terms and runs the rejection tests. It then deletes the build, including the extracted compiler. A second run calls `python3 -I -B tools/repository.py verify` in a fresh directory with only the driver scripts, Lean pin and archive digest, reviewed model and consumer modules, and the packet. It reuses the verified archive cache and needs no Rust files, Python examples or producer modules. The outer command allows 600 seconds for this cold replay.
+
+Each run reports the transitive axioms for each root. The two claim records cover domain, totality, safety, functional correctness and absence of effects. The third root refutes safety for the deliberately faulty guard. These results apply to M0 only. See the [decision record](decisions/0005-model-replay.md) for limits and remaining qualification work.
 
 ## Status and evidence
 

@@ -219,7 +219,9 @@ def read_packet(path, *, completed=False):
         data = stream.read(MAX_PACKET + 1)
     if not data or len(data) > MAX_PACKET:
         raise ValueError("Empty or oversized M0 proof packet")
-    data.decode("utf-8", errors="strict")
+    if not completed:
+        data.decode("utf-8", errors="strict")
+        repository.scan_json(data, max_depth=16, max_string=1024, ascii_only=False, max_digits=78)
     return data
 
 

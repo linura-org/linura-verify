@@ -28,6 +28,47 @@ def unique_object(pairs):
     return result
 
 
+def scan_json(data, *, max_depth, max_string, ascii_only, max_digits=None):
+    """Bound nesting and tokens before decoding. The format decoder still owns syntax.
+    With max_digits, only natural numbers are allowed outside strings and delimiters.
+    """
+    depth = 0
+    quoted = escaped = False
+    length = 0
+    digits = 0
+    for byte in data:
+        if ascii_only:
+            require(32 <= byte <= 126, "non-printable byte")
+        if not quoted and max_digits is not None:
+            if 48 <= byte <= 57:
+                digits += 1
+                require(digits <= max_digits, "integer too long")
+            else:
+                require(byte in b'[]{}":,', "unexpected token outside a string")
+                digits = 0
+        if escaped:
+            if ascii_only:
+                require(byte in b'"\\', "noncanonical escape")
+            else:
+                length += 1
+                require(length <= max_string, "string too long")
+            escaped = False
+        elif byte == 34:
+            quoted = not quoted
+            length = 0
+        elif quoted:
+            escaped = byte == 92
+            length += 1
+            require(length <= max_string, "string too long")
+        elif byte in b"[{":
+            depth += 1
+            require(depth <= max_depth, "too deep")
+        elif byte in b"]}":
+            depth -= 1
+            require(depth >= 0, "unexpected closing delimiter")
+    require(not quoted and depth == 0, "unterminated JSON")
+
+
 def read_json(path, *, integer_only=False):
     def reject_number(token):
         raise ValueError(f"{path}: expected a JSON integer, got {token}")

@@ -96,14 +96,42 @@ class ReplayTests(unittest.TestCase):
                 path.write_bytes(bytes(size))
                 with self.assertRaisesRegex(ValueError, "oversized"):
                     native.read_packet(path)
-            native.publish_packet(path, b"first")
-            native.publish_packet(path, b"second")
-            self.assertEqual(native.read_packet(path), b"second")
-            path.write_bytes(b"x" * native.MAX_PACKET)
+            native.publish_packet(path, b'"first"')
+            native.publish_packet(path, b'"second"')
+            self.assertEqual(native.read_packet(path), b'"second"')
+            path.write_bytes(b"[" + b"0," * ((native.MAX_PACKET - 4) // 2) + b"10]")
             self.assertEqual(len(native.read_packet(path)), native.MAX_PACKET)
             path.write_bytes(b"\xff")
             with self.assertRaises(UnicodeDecodeError):
                 native.read_packet(path)
+
+    def test_packet_token_limits_before_lean(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp).resolve() / "packet"
+            for good, bad in (
+                (b"[" * 16 + b"]" * 16, b"[" * 17 + b"]" * 17),
+                (b"1" * 78, b"1" * 79),
+                (b'"' + b"x" * 1024 + b'"', b'"' + b"x" * 1025 + b'"'),
+                (b'"' + b'\\"' * 512 + b'"', b'"' + b'\\"' * 513 + b'"'),
+                (b'"[1e20]"', b"[1e20]"),
+                (b"[]", b"["),
+            ):
+                with self.subTest(bad=bad[:20]):
+                    path.write_bytes(good)
+                    self.assertEqual(native.read_packet(path), good)
+                    path.write_bytes(bad)
+                    with self.assertRaises(ValueError):
+                        native.read_packet(path)
+
+    def test_interrupted_publication_preserves_last_packet(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp).resolve() / "packet"
+            path.write_bytes(b'"prior"')
+            with patch.object(Path, "replace", side_effect=OSError("interrupted")):
+                with self.assertRaisesRegex(OSError, "interrupted"):
+                    native.publish_packet(path, b'"new"')
+            self.assertEqual(native.read_packet(path), b'"prior"')
+            self.assertEqual(list(path.parent.iterdir()), [path])
 
     @unittest.skipUnless(os.name == "posix", "packet path checks need POSIX links and FIFOs")
     def test_reject_redirected_or_nonregular_packets(self):
@@ -145,6 +173,21 @@ class ReplayTests(unittest.TestCase):
                 native.check("verify")
             replay.assert_not_called()
 
+    def test_saved_packet_is_rechecked_without_regeneration(self):
+        with TemporaryDirectory() as tmp, patch.object(native, "lean_phase") as phase:
+            root = Path(tmp).resolve()
+            path = root / "packet"
+            phase.side_effect = [b'"export"', None, ValueError("rejected")]
+            with patch.object(native, "PACKET", path):
+                native.proof_commands("lean", root, root, "proofs")
+                self.assertEqual(path.read_bytes(), b'"export"')
+                self.assertEqual(phase.call_args.kwargs["packet"], path.read_bytes())
+                path.write_bytes(b'"changed"')
+                with self.assertRaisesRegex(ValueError, "rejected"):
+                    native.proof_commands("lean", root, root, "verify")
+                self.assertEqual(phase.call_args.kwargs["packet"], b'"changed"')
+                self.assertEqual(phase.call_count, 3)
+
     def test_standalone_replay_excludes_producer_and_test_modules(self):
         with TemporaryDirectory() as tmp, patch.object(native, "run_tool") as run:
             root = Path(tmp).resolve()
@@ -154,10 +197,12 @@ class ReplayTests(unittest.TestCase):
             for module in modules:
                 (source / f"{module}.lean").touch()
             packet = root / "saved"
-            packet.write_bytes(b"fixture")
+            packet.write_bytes(b'"fixture"')
+
             def finish(args, *, env, cwd):
                 if args[-1] == "ProofReplay.lean":
                     (cwd / "checked.json").write_bytes((cwd / "proofs.json").read_bytes())
+
             run.side_effect = finish
             with patch.object(native, "PACKET", packet):
                 native.proof_commands("lean", source, root, "verify")
