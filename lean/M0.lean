@@ -63,6 +63,13 @@ def Expr.eval {n : Nat} (env : Env n) : Expr n → Outcome
     let y ← eval env b
     if x.val > y.val then eval env yes else eval env no
 
+/-- Once both operands return, the other arm needs no safety premise. -/
+theorem Expr.eval_ifGt_ok {n : Nat} {env : Env n} {a b : Expr n} {x y : Byte}
+    (ha : a.eval env = .ok x) (hb : b.eval env = .ok y) (yes no : Expr n) :
+    (Expr.ifGt a b yes no).eval env =
+      (if x.val > y.val then yes.eval env else no.eval env) := by
+  rw [Expr.eval, ha, hb]
+
 /-- Append one slot without renumbering existing bindings. -/
 def extend {n : Nat} (env : Env n) (v : Byte) : Env (n + 1) :=
   fun i => if h : i.val < n then env ⟨i.val, h⟩ else v
@@ -84,6 +91,16 @@ def Body.eval : {n : Nat} → Body n → Env n → Outcome
   | _, .bind initial rest, env => do
     let v ← initial.eval env
     eval rest (extend env v)
+
+theorem Body.eval_bind_ok {n : Nat} {env : Env n} {initial : Expr n} {v : Byte}
+    (h : initial.eval env = .ok v) (rest : Body (n + 1)) :
+    (Body.bind initial rest).eval env = rest.eval (extend env v) := by
+  rw [Body.eval, h]
+
+theorem Body.eval_bind_error {n : Nat} {env : Env n} {initial : Expr n} {fault : Fault}
+    (h : initial.eval env = .error fault) (rest : Body (n + 1)) :
+    (Body.bind initial rest).eval env = .error fault := by
+  rw [Body.eval, h]
 
 /-- All pairs of bytes are inputs. No predicate can remove an input. -/
 abbrev Program := Body 2
