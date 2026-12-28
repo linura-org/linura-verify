@@ -211,7 +211,8 @@ def replay(compiler, env, root, out):
     clean.mkdir()
     packet.replace(clean / "proofs.json")
     clean_env = dict(env, LEAN_PATH=str(clean), HOME=str(clean), TMPDIR=str(clean))
-    for module in ("M0", "M0Claims", "Arithmetic", "ArithmeticModels", "ProofData", "ProofReplay"):
+    for module in ("M0", "M0Claims", "Arithmetic", "ArithmeticModels", "ProofData",
+                   "ProofReplay", "ReplayTests"):
         path = f"{module}.lean"
         shutil.copyfile(source / path, clean / path)
         run_tool([*flags, "-o", f"{module}.olean", path], env=clean_env, cwd=clean)

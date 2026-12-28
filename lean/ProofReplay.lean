@@ -20,7 +20,10 @@ def decode (nodes : Array Node) : Except String Expr := do
   if nodes.isEmpty || nodes.size > 32768 then throw "proof size"
   let mut terms : Array Expr := #[]
   for node in nodes do
-    let ref (i : Nat) := terms[i]?.toExcept "invalid reference"
+    let ref (i : Nat) : Except String Expr :=
+      match terms[i]? with
+      | some e => .ok e
+      | none => .error "invalid reference"
     let e ← match node with
       | .bound i => do pure (mkBVar i)
       | .sort u => do pure (mkSort (← universe u))

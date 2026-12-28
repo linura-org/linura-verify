@@ -11,7 +11,9 @@ structure Graph where
   index : Std.HashMap Expr Nat := {}
 
 private def level (u : Level) : Except String Nat :=
-  u.toNat.toExcept "expected a closed universe"
+  match u.toNat with
+  | some n => .ok n
+  | none => .error "expected a closed universe"
 
 private partial def emit (env : Environment) (owner : ModuleIdx) (e : Expr) :
     StateT Graph (Except String) Nat := do
