@@ -16,6 +16,10 @@ Maintainers should isolate the affected input, suspend reliance on the affected 
 
 Repository scripts and editor tasks execute code from the checkout. Review them before running work from an unfamiliar source. Pull request checks use disposable hosted runners with read-only repository permissions. Do not supply release credentials, private evidence, privileged runners or production access to these jobs.
 
+## Experimental proof packets
+
+Use `make verify` only with [development packets](docs/decisions/0005-model-replay.md) from a reviewed checkout. The decoder has size and graph limits but no hostile-input sandbox. Keep the checkout, local model definitions, compiler archive digest and axiom policy under consumer control. Do not install producer modules, plugins or scripts in the consumer environment.
+
 ## Build threat model
 
 The [S0.3 build](docs/engineering.md#offline-build) executes repository code. Its inputs are the reviewed checkout, pinned compilers, host tools and public fixtures. Protect the developer account, CI credentials, source bytes and build results. Run unreviewed changes only on disposable hosts without secrets. Do not pass user-supplied Rust or Lean programs to this build.

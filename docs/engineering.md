@@ -37,9 +37,22 @@ For a cold run, use a clean checkout and a fresh Rust installation and an empty 
 
 See the [build decision](decisions/0004-offline-build.md) and [threat model](../SECURITY.md#build-threat-model). The expected reproducible result is the corpus. Machine code, intermediate files and host tools may differ.
 
+## Offline model replay
+
+After `make bootstrap`, disconnect and run the following from the repository root.
+
+```sh
+make proofs
+make verify
+```
+
+`make proofs` generates and checks the three [M0 proof terms](decisions/0005-model-replay.md) before atomically replacing `target/m0-proof-terms.json`. A failure leaves any older packet intact. `make verify` reads that saved file and rebuilds the consumer in an empty directory. It does not compile `ArithmeticProofs.lean` or `ProofExport.lean`, use Cargo, or fetch dependencies. A missing or invalid packet fails the command. To repeat the experiment on a second prepared checkout of the same revision, copy only the JSON packet into its `target` directory.
+
+`make check` exercises export, a temporary file handoff, fresh replay and rejection tests without using or updating the saved packet. Successful replay concerns only the two model records and the separate refutation. The checker does not accept a Rust source request. The [decision record](decisions/0005-model-replay.md) describes the trusted inputs and experimental limits.
+
 ## Status and evidence
 
-[STATUS.md](../STATUS.md) reports the design inventory, including the status of independent replay and the scope of current checks. It is reproducible from the registry and design tables. The CI badge links to the workflow on `main`. A branch's check results belong to its PR. A missing workflow result carries no assurance.
+[STATUS.md](../STATUS.md) reports the design inventory, including experimental replay coverage and outstanding qualification work. It is reproducible from the registry and design tables. The CI badge links to the workflow on `main`. A branch's check results belong to its PR. A missing workflow result carries no assurance.
 
 The registry records the dependencies among proposed claims. The trust entries identify assumptions to audit. They grant no authority. Its design-only format rejects proof or release promotions. The evidence format in S0 must bind a claim to the exact artifact, configuration, semantics, dependencies, checker, policy and reviewed proof before any such promotion.
 
