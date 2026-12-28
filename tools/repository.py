@@ -12,7 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CI = "https://github.com/linura-org/linura-verify/actions/workflows/ci.yml"
-COMMANDS = ("doctor", "docs", "test", "design", "bootstrap", "check", "status")
+COMMANDS = ("doctor", "docs", "test", "design", "bootstrap", "check", "status", "proofs", "verify")
 
 
 def require(condition, message):
@@ -36,9 +36,11 @@ def read_json(path, *, integer_only=False):
     return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object, **options)
 
 
-def doctor():
+def doctor(*, replay_only=False):
     print(f"Python {sys.version.split()[0]} ({sys.executable})", flush=True)
     require(sys.version_info >= (3, 10), "Python 3.10 or newer is required")
+    if replay_only:
+        return  # The consumer checks its own inputs and needs no producer checkout.
     for path in ("README.md", "contracts/claims.json", "examples/check_design.py",
                  "tests/test_repository.py", "tests/test_arithmetic.py", "contracts/arithmetic-v1.json",
                  "tests/test_evidence.py", "tests/evidence.py", "contracts/evidence-v1.schema.json",
@@ -264,12 +266,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=COMMANDS)
     command = parser.parse_args().command
-    doctor()
+    doctor(replay_only=command == "verify")
     if command in ("design", "check", "docs", "status"):
         check_docs(write=command == "status")
     if command in ("design", "check", "test"):
         run_tests()
-    if command in ("check", "bootstrap"):
+    if command in ("check", "bootstrap", "proofs", "verify"):
         subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tools/native.py"), command],
                        check=True, cwd=ROOT)
 

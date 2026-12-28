@@ -84,6 +84,61 @@ class BuildTests(unittest.TestCase):
                 native.check_workspace({"packages": [changed]}, ROOT)
 
 
+class ReplayTests(unittest.TestCase):
+    def test_packet_bounds_and_publication(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp).resolve() / "target" / "packet"
+            with self.assertRaisesRegex(ValueError, "regular M0"):
+                native.read_packet(path)
+            for size in (0, native.MAX_PACKET + 1):
+                path.parent.mkdir(exist_ok=True)
+                path.write_bytes(bytes(size))
+                with self.assertRaisesRegex(ValueError, "oversized"):
+                    native.read_packet(path)
+            native.publish_packet(path, b"first")
+            native.publish_packet(path, b"second")
+            self.assertEqual(native.read_packet(path), b"second")
+
+    def test_standalone_replay_excludes_producer_and_test_modules(self):
+        with TemporaryDirectory() as tmp, patch.object(native, "run_tool") as run:
+            root = Path(tmp).resolve()
+            source = root / "lean"
+            source.mkdir()
+            modules = (*native.MODEL_MODULES, "ProofReplay")
+            for module in modules:
+                (source / f"{module}.lean").touch()
+            packet = root / "saved"
+            packet.write_bytes(b"fixture")
+            with patch.object(native, "PACKET", packet):
+                native.proof_commands("lean", source, root, "verify")
+            self.assertEqual([call.args[0][-1] for call in run.call_args_list],
+                             [f"{m}.lean" for m in modules])
+            for call in run.call_args_list:
+                self.assertEqual(call.kwargs["env"]["LEAN_PATH"], str(call.kwargs["cwd"]))
+
+    def test_producer_is_gone_before_replay_and_failure_prevents_publication(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            packet = root / "saved"
+            packet.write_bytes(b"prior")
+            producer = None
+
+            def phase(compiler, source, work, *, packet=None, tests=False):
+                nonlocal producer
+                if packet is None:
+                    producer = work
+                    (work / "ArithmeticProofs.olean").touch()
+                    return b"candidate"
+                self.assertEqual(packet, b"candidate")
+                self.assertFalse(producer.exists())
+                raise ValueError("rejected")
+
+            with patch.object(native, "PACKET", packet), patch.object(native, "lean_phase", phase):
+                with self.assertRaisesRegex(ValueError, "rejected"):
+                    native.proof_commands("lean", root, root, "proofs")
+            self.assertEqual(packet.read_bytes(), b"prior")
+
+
 class InstallationTests(unittest.TestCase):
     def test_verified_copy(self):
         with TemporaryDirectory() as tmp:

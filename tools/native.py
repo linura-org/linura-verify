@@ -1,4 +1,4 @@
-"""Build the S0.3 fixtures. Only the explicit bootstrap command may download tools."""
+"""Build the arithmetic fixtures and replay their Lean proofs. Only the explicit bootstrap command may download tools."""
 
 from hashlib import sha256
 import json
@@ -23,6 +23,9 @@ HOST = "x86_64-unknown-linux-gnu"
 CORPUS_BYTES = 2 * 256 * 256
 PACKAGE = "arithmetic-fixtures"
 MAX_ARCHIVE = 1024 * 1024 * 1024
+MAX_PACKET = 1024 * 1024
+MODEL_MODULES = ("M0", "M0Claims", "Arithmetic", "ArithmeticModels", "ProofData")
+PACKET = ROOT / "target" / "m0-proof-terms.json"
 
 
 def pins():
@@ -198,36 +201,87 @@ def run_tool(args, *, env, cwd, limit=None, timeout=120):
     return bytes(output)
 
 
-def replay(compiler, env, root, out):
-    """Pass only the proof data into a fresh build of the consumer modules."""
-    source = root / "lean"
+def read_packet(path):
+    """Limit the bytes actually read, including when a cached file changes."""
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Expected a regular M0 packet at {path}. Run make proofs first.")
+    with path.open("rb") as stream:
+        data = stream.read(MAX_PACKET + 1)
+    if not data or len(data) > MAX_PACKET:
+        raise ValueError("Empty or oversized M0 proof packet")
+    return data
+
+
+def publish_packet(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.parent.resolve() != path.parent or path.is_symlink():
+        raise ValueError("Refusing a redirected M0 packet path")
+    with TemporaryDirectory(dir=path.parent) as work:
+        tmp = Path(work) / "packet"
+        tmp.write_bytes(data)
+        tmp.replace(path)
+    print(f"Wrote {len(data)} proof bytes to {path}", flush=True)
+
+
+def lean_phase(compiler, source, work, *, packet=None, tests=False):
+    """Only the approved modules and the term packet enter the consumer."""
+    env = {"PATH": "/usr/bin:/bin", "LEAN_PATH": str(work), "TMPDIR": str(work),
+           "HOME": str(work), "LANG": "C.UTF-8"}
     flags = [compiler, "-DwarningAsError=true"]
-    run_tool([*flags, "-o", out / "ProofData.olean", "ProofData.lean"], env=env, cwd=source)
-    run_tool([*flags, "ProofExport.lean"], env=env, cwd=source)
-    packet = source / "proofs.json"
-    if packet.is_symlink() or not packet.is_file() or not 0 < packet.stat().st_size <= 2**20:
-        raise ValueError("Missing or oversized M0 proof packet")
-    clean = out / "consumer"
-    clean.mkdir()
-    packet.replace(clean / "proofs.json")
-    clean_env = dict(env, LEAN_PATH=str(clean), HOME=str(clean), TMPDIR=str(clean))
-    for module in ("M0", "M0Claims", "Arithmetic", "ArithmeticModels", "ProofData",
-                   "ProofReplay", "ReplayTests"):
-        path = f"{module}.lean"
-        shutil.copyfile(source / path, clean / path)
-        run_tool([*flags, "-o", f"{module}.olean", path], env=clean_env, cwd=clean)
+
+    def build(module):
+        path = source / f"{module}.lean"
+        if path.resolve() != path or not path.is_file():
+            raise ValueError(f"Expected a regular Lean source: {path}")
+        shutil.copyfile(path, work / path.name)
+        run_tool([*flags, "-o", f"{module}.olean", path.name], env=env, cwd=work)
+
+    for module in MODEL_MODULES:
+        build(module)
+    if packet is not None:
+        (work / "proofs.json").write_bytes(packet)
+        build("ProofReplay")
+        if tests:
+            build("ReplayTests")
+        return
+
+    build("ArithmeticProofs")
+    if tests:
+        build("M0Tests")
+        build("ModelFixtures")
+        run_tool([*flags, "--run", "FixtureTests.lean"], env=env, cwd=source)
+        check_corpus("Lean", run_tool([*flags, "--run", "Corpus.lean"], env=env,
+                                      cwd=source, limit=CORPUS_BYTES))
+    build("ProofExport")
+    return read_packet(work / "proofs.json")
 
 
-def check():
+def proof_commands(compiler, source, out, command):
+    if command == "verify":
+        data = read_packet(PACKET)
+    else:
+        with TemporaryDirectory(dir=out) as work:
+            data = lean_phase(compiler, source, Path(work), tests=command == "check")
+    # The producer directory and every one of its compiled modules are gone.
+    with TemporaryDirectory(dir=out) as work:
+        lean_phase(compiler, source, Path(work), packet=data, tests=command == "check")
+    if command == "proofs":
+        publish_packet(PACKET, data)
+
+
+def check(command="check"):
     rust, lean, digest, archive = pins()
-    rust_bin = rust_tools(rust)
     with TemporaryDirectory(prefix="linura-verify-") as work:
         out = Path(work).resolve()
-        root = stage_sources(out)
         compiler = extract_lean(out, lean, digest, archive)
+        if command in ("proofs", "verify"):
+            proof_commands(compiler, ROOT / "lean", out, command)
+            return
+        rust_bin = rust_tools(rust)
+        root = stage_sources(out)
         env = {"PATH": f"{rust_bin}:/usr/bin:/bin", "HOME": work, "TMPDIR": work,
                "CARGO_HOME": str(out / "cargo"), "CARGO_TARGET_DIR": str(out / "target"),
-               "CARGO_NET_OFFLINE": "true", "LEAN_PATH": work, "LANG": "C.UTF-8"}
+               "CARGO_NET_OFFLINE": "true", "LANG": "C.UTF-8"}
 
         def run(*args, limit=None, cwd=root):
             return run_tool(args, env=env, cwd=cwd, limit=limit)
@@ -250,14 +304,7 @@ def check():
             binary = out / "target" / profile / PACKAGE
             check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
 
-        for module in ("Arithmetic", "M0", "M0Claims", "ArithmeticModels",
-                       "ArithmeticProofs", "M0Tests", "ModelFixtures"):
-            run(compiler, "-DwarningAsError=true", "-o", out / f"{module}.olean",
-                f"{module}.lean", cwd=root / "lean")
-        run(compiler, "-DwarningAsError=true", "--run", "FixtureTests.lean", cwd=root / "lean")
-        check_corpus("Lean", run(compiler, "-DwarningAsError=true", "--run", "Corpus.lean",
-                                 cwd=root / "lean", limit=CORPUS_BYTES))
-        replay(compiler, env, root, out)
+        proof_commands(compiler, root / "lean", out, command)
 
 
 if __name__ == "__main__":
@@ -266,9 +313,9 @@ if __name__ == "__main__":
             raise ValueError("The initial toolchain target is Linux x86-64. Use WSL2 on Windows.")
         if sys.argv[1:] == ["bootstrap"]:
             bootstrap()
-        elif sys.argv[1:] == ["check"]:
-            check()
+        elif sys.argv[1:] in (["check"], ["proofs"], ["verify"]):
+            check(sys.argv[1])
         else:
-            raise ValueError("Expected bootstrap or check")
+            raise ValueError("Expected bootstrap, check, proofs or verify")
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         sys.exit(f"Native build failed: {exc}")
