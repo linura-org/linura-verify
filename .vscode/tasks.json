@@ -44,6 +44,14 @@
       "problemMatcher": []
     },
     {
+      "label": "Linura Verify: Check R0 source against saved proofs",
+      "type": "process",
+      "command": "python3",
+      "args": ["-I", "-B", "tools/repository.py", "verify-source"],
+      "windows": {"command": "py", "args": ["-3", "-I", "-B", "tools/repository.py", "verify-source"]},
+      "problemMatcher": []
+    },
+    {
       "label": "Linura Verify: Export and check M0 proofs",
       "type": "process",
       "command": "python3",

@@ -1,6 +1,6 @@
 # Working on Linura Verify
 
-Start with [the design](ARCHITECTURE.md) and the relevant [roadmap item](ROADMAP.md). The current build compares Rust, Lean and Python examples and checks repository consistency. A passing run makes no formal claim about Rust.
+Start with [the design](ARCHITECTURE.md) and the relevant [roadmap item](ROADMAP.md). The current build compares Rust, Lean and Python examples and checks repository consistency. The experimental R0 bridge covers only the two exact reviewed files under the documented source interpretation. Keep standalone M0 replay independent.
 
 ## Before editing
 

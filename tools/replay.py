@@ -1,11 +1,11 @@
-"""Consumer-owned M0 report checks. No report loaded from a producer or a prior run."""
+"""Consumer-owned replay report checks. No report loaded from a producer or a prior run."""
 
 from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.repository import require, unique_object
+from tools.repository import require, scan_json, unique_object
 
 ROOTS = (("Replay.credit", "Fixtures.creditModel", True),
          ("Replay.remaining", "Fixtures.remainingModel", True),
@@ -15,6 +15,10 @@ ROOTS = (("Replay.credit", "Fixtures.creditModel", True),
 def identity(inputs):
     return sha256(json.dumps({key: sha256(value).hexdigest() for key, value in inputs.items()},
                              sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+
+
+def allowed_axioms(axioms):
+    return axioms in ([], ["propext"])
 
 
 def reconcile(rows, packet, policy, store):
@@ -28,7 +32,7 @@ def reconcile(rows, packet, policy, store):
                 "malformed replay finding")
         root, model, safe = row["root"], row["model"], row["safe"]
         require(type(root) is str and type(model) is str and type(safe) is bool
-                and row["axioms"] in ([], ["propext"]), "invalid replay finding")
+                and allowed_axioms(row["axioms"]), "invalid replay finding")
         if seen.setdefault(model, safe) != safe:
             conflicts.add(model)
         observed.append((root, model, safe))
@@ -50,11 +54,16 @@ def reconcile(rows, packet, policy, store):
     return {model: "PROVED" if safe else "REFUTED" for model, safe in seen.items()}
 
 
-def audit(work, packet, policy, store, *, tests=False):
+def read_inventory(work):
     with (work / "inventory.json").open("rb") as stream:
         raw = stream.read(8193)
     require(0 < len(raw) <= 8192, "missing or oversized inventory")
-    rows = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+    scan_json(raw, max_depth=8, max_string=256, ascii_only=True)
+    return json.loads(raw.decode("ascii"), object_pairs_hook=unique_object)
+
+
+def audit(work, packet, policy, store, *, tests=False):
+    rows = read_inventory(work)
     safety = reconcile(rows, packet, policy, store)
     if tests:
         # Inject a disagreement *after* checking. Never add a false theorem or a test axiom.

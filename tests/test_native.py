@@ -1,6 +1,7 @@
 """Build contract checks that run even on a Python-only host."""
 
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -40,6 +41,108 @@ class BuildTests(unittest.TestCase):
                     with self.subTest(text=text), self.assertRaisesRegex(ValueError, reason):
                         (source / fixture).write_text(text, encoding="ascii")
                         native.stage_sources(Path(tmp) / "work")
+
+    def test_source_consumer_needs_metadata_and_stable_bytes(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            native.copy_inputs(root, native.SOURCE_INPUTS)
+            with self.assertRaisesRegex(ValueError, "missing R0 metadata"):
+                native.check_units(root, lambda *args: None, "fixture")
+
+            def compiler(*args):
+                self.assertIn("overflow-checks=yes", args)
+                self.assertIn("--edition=2024", args)
+                self.assertIn(native.HOST, args)
+                args[-1].write_bytes(b"metadata")
+                args[-3].write_bytes(b"changed")
+
+            with self.assertRaisesRegex(ValueError, "source changed"):
+                native.check_units(root, compiler, "fixture")
+
+    def test_standalone_replay_refuses_changed_scope_before_rustc(self):
+        with TemporaryDirectory() as tmp, patch.object(native, "run_tool") as run:
+            root = Path(tmp).resolve()
+            native.copy_inputs(root, native.SOURCE_INPUTS)
+            path = root / "contracts/arithmetic-v1.json"
+            contract = json.loads(path.read_bytes())
+            for patch_data in ({"layers": dict(contract["layers"], L4="outside")},
+                               {"registry_revision": True}, {"profile": "unknown"},
+                               {"models": []}, {"extra": 0}):
+                path.write_text(json.dumps(dict(contract, **patch_data)), encoding="ascii")
+                with self.subTest(fields=patch_data.keys()), self.assertRaises(ValueError):
+                    native.check_units(root, run, "test")
+            run.assert_not_called()
+
+    def test_source_limit_applies_before_copy_and_drift_blocks_the_report(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            unit = "crates/arithmetic-fixtures/src/remaining.rs"
+            native.copy_inputs(root, [unit])
+            native.check_snapshot(root, [unit])
+            (root / unit).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "input changed"):
+                native.check_snapshot(root, [unit])
+            (root / unit).write_bytes(b" " * 65537)
+            with patch.object(native, "ROOT", root), self.assertRaisesRegex(ValueError, "INCONCLUSIVE"):
+                native.copy_inputs(root / "staged", [unit])
+            self.assertFalse((root / "staged" / unit).exists())
+
+    def test_source_inventory_is_complete_scoped_and_bound_to_rustc(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            native.copy_inputs(root, native.SOURCE_INPUTS)
+            build = native.check_units(root, lambda *args: args[-1].write_bytes(b"metadata"), "test")
+            work = root / "lean"
+            (work / "arithmetic-v1.json").write_bytes((root / "contracts/arithmetic-v1.json").read_bytes())
+            rows = []
+            for name in native.ENTRIES:
+                unit = f"{name}.rs"
+                (work / unit).write_bytes((root / "crates" / native.PACKAGE / "src" / unit).read_bytes())
+                rows.append(dict(root=f"Replay.{name}Bridge", model=f"Fixtures.{name}Model",
+                                 spec=f"Fixtures.{name}", witnesses=f"Fixtures.{name}Cases",
+                                 axioms=["propext"]))
+
+            def report(value, inputs=build, policy="policy"):
+                (work / "inventory.json").write_text(json.dumps(value), encoding="ascii")
+                return native.source_report(work, b"packet", policy, inputs)
+
+            baseline = report(rows)
+            self.assertEqual(baseline["scope"], "R0")
+            self.assertEqual(baseline["packet"], sha256(b"packet").hexdigest())
+            self.assertNotEqual(baseline["subject"], report(rows, policy="other")["subject"])
+            for change in (dict(rust="other"), dict(flags=["overflow-checks=no"])):
+                self.assertNotEqual(baseline["subject"], report(rows, dict(build, **change))["subject"])
+            for bad in ([], rows[::-1], rows[:1], rows * 2, [rows[0], rows[0]],
+                        [dict(rows[0], spec=rows[1]["spec"]), rows[1]],
+                        [dict(rows[0], axioms=["sorryAx"]), rows[1]],
+                        [dict(rows[0], extra=True), rows[1]]):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    report(bad)
+            (work / "remaining.rs").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "differs from rustc"):
+                report(rows)
+
+    def test_source_replay_cannot_fall_back_to_model_only(self):
+        with patch.object(native, "lean_phase") as phase:
+            with self.assertRaisesRegex(ValueError, "scope"):
+                native.proof_commands("lean", ROOT, ROOT, "verify-source")
+            phase.assert_not_called()
+
+    def test_consumers_are_separate_from_production(self):
+        calls = []
+
+        def command(args, *, cwd, **kwargs):
+            calls.append(args[-1])
+            self.assertFalse((cwd / "Cargo.toml").exists())
+            self.assertFalse((cwd / "lean/ProofExport.lean").exists())
+            self.assertFalse((cwd / "lean/ArithmeticProofs.lean").exists())
+            self.assertEqual((cwd / "target" / native.PACKET.name).read_bytes(), b"fixture")
+            for relative in native.SOURCE_INPUTS:
+                self.assertEqual((cwd / relative).exists(), args[-1] == "verify-source")
+
+        with patch.object(native, "run_tool", side_effect=command):
+            native.cold_replay(b"fixture")
+        self.assertEqual(calls, ["verify", "verify-source"])
 
     def test_documented_digest(self):
         # Derive the byte stream independently of both driver code and Python fixtures.
@@ -219,7 +322,7 @@ class ReplayTests(unittest.TestCase):
             packet.write_bytes(b"prior")
             producer = None
 
-            def phase(compiler, source, work, *, packet=None, tests=False):
+            def phase(compiler, source, work, *, packet=None, tests=False, bridges=False):
                 nonlocal producer
                 if packet is None:
                     producer = work
@@ -276,6 +379,17 @@ class InstallationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "checksum mismatch"):
                     native.bootstrap()
                 self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_source_only_toolchain_does_not_require_cargo(self):
+        with TemporaryDirectory() as tmp, patch.object(native.shutil, "which", return_value="rustup"):
+            rustc = Path(tmp) / "rustc"
+            rustc.touch(mode=0o755)
+            results = [f"1.0.0-{native.HOST}", str(rustc)]
+            with patch.object(native.subprocess, "check_output", side_effect=results * 2), patch.object(
+                    native.os, "access", return_value=True):
+                self.assertEqual(native.rust_tools("1.0.0", compiler_only=True), rustc.parent)
+                with self.assertRaisesRegex(ValueError, "Missing cargo"):
+                    native.rust_tools("1.0.0")
 
     def test_missing_rust_does_not_trigger_install(self):
         with patch.object(native.shutil, "which", return_value="/bin/rustup"):

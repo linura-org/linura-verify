@@ -1,8 +1,9 @@
-"""Development checks for arithmetic/v1 fixtures. No Rust parsing or proof replay."""
+"""Development checks for arithmetic/v1 fixtures and the R0 parser."""
 
 from copy import deepcopy
 from itertools import product
 from pathlib import Path
+import random
 import re
 import sys
 import unittest
@@ -11,18 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from examples import check_design  # noqa: E402
 from tools import repository as repo  # noqa: E402
+from tools.r0 import EXCLUDED_NAMES, LAYERS, check_source  # noqa: E402
 
 ARITY = {"byte": 1, "slot": 1, "add": 2, "sub": 2, "if_gt": 4}
-
-# Rust 2024 strict and reserved words that otherwise match R0's ASCII rule,
-# plus the type name excluded by this profile. Weak keywords stay contextual.
-EXCLUDED_NAMES = frozenset("""
-    abstract as async await become box break const continue crate do dyn else enum
-    extern false final fn for gen if impl in let loop macro match mod move mut
-    override priv pub ref return self static struct super trait true try type
-    typeof u8 unsafe unsized use virtual where while yield
-""".split())
-
 
 def validate(expr, size):
     """Check the entire tree, including unselected branches, before evaluation."""
@@ -163,10 +155,7 @@ class ArithmeticContractTests(unittest.TestCase):
         rows = re.findall(r"^\| (L\d+) \| (\w+) \|", self.doc, re.M)
         self.assertEqual(len(rows), 10)
         self.assertEqual(dict(rows), self.contract["layers"])
-        self.assertEqual([dict(rows)[f"L{i}"] for i in range(1, 11)], [
-            "required", "excluded", "excluded", "required", "excluded",
-            "assumed", "excluded", "outside", "outside", "outside",
-        ])
+        self.assertEqual(dict(rows), LAYERS)
 
     def test_reference_source_bindings(self):
         blocks = re.findall(r"^```rust\n(.*?)^```", self.doc, re.M | re.S)
@@ -176,6 +165,25 @@ class ArithmeticContractTests(unittest.TestCase):
             self.assertIn(expected, blocks)
             unit = ROOT / "crates/arithmetic-fixtures/src" / f"{name}.rs"
             self.assertEqual(unit.read_bytes(), expected.encode("ascii"))
+            check_source(unit.read_bytes(), name, model)
+
+    def test_generated_source_round_trips(self):
+        rng = random.Random(1743)
+
+        def expr(size, depth):
+            if not depth or rng.randrange(4) == 0:
+                return rng.choice([["slot", rng.randrange(size)], ["byte", rng.randrange(256)]])
+            op = rng.choice(["add", "sub", "if_gt"])
+            return [op, *(expr(size, depth - 1) for _ in range(ARITY[op]))]
+
+        for _ in range(200):
+            size = rng.randrange(2, 7)
+            model = dict(parameters=["x", "y"],
+                         bindings=[[f"z{i}", expr(i, 2)] for i in range(2, size)],
+                         result=["if_gt", *(expr(size, 3) for _ in range(4))],
+                         witnesses={"then": [0, 0, 0], "else": [1, 1, 1]})
+            raw = reference_source("test", model).encode("ascii")
+            check_source(raw, "test", model)
 
     def test_both_guards_have_witnesses(self):
         for name, model in self.models.items():
