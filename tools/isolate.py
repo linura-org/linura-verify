@@ -16,8 +16,9 @@ def checked(value):
     return value
 
 
+MODULE = "compiled/ArithmeticProofs.olean"
 OUTPUTS = {
-    "ArithmeticProofs.lean": ("ArithmeticProofs.olean",),
+    "ArithmeticProofs.lean": (),
     "ProofExport.lean": ("proofs.json",),
     "M0Tests.lean": (),
     "CheckPacket.lean": ("checked.json", "inventory.json"),
@@ -25,9 +26,9 @@ OUTPUTS = {
 }
 
 
-def restrict_files(distribution, work, outputs):
+def restrict_files(distribution, work, outputs, *, compiling=False):
     # Linux x86-64 Landlock ABI 3 handles the first 15 filesystem rights,
-    # including REFER and TRUNCATE. No directory receives create rights.
+    # including REFER and TRUNCATE.
     libc = c.CDLL(None, use_errno=True)
     create, add, restrict = 444, 445, 446
     if checked(libc.syscall(create, 0, 0, 1)) < 3:
@@ -56,6 +57,13 @@ def restrict_files(distribution, work, outputs):
         allow("/etc/ld.so.cache", read)
         allow("/dev/urandom", read)
         allow("/dev/null", read | write)
+        if compiling:
+            # Lean writes <output>.tmp.<pid>, then renames it in place. Grant
+            # data writes only on that inode, never on the whole directory.
+            temporary = work / f"{MODULE}.tmp.{os.getpid()}"
+            temporary.touch(exist_ok=False)
+            allow(temporary, read | write | truncate)
+            allow(temporary.parent, (1 << 5) | (1 << 8))  # REMOVE_FILE | MAKE_REG
         for name in outputs:
             allow(work / name, read | write | truncate)
         checked(libc.syscall(restrict, rules, 0))
@@ -63,7 +71,7 @@ def restrict_files(distribution, work, outputs):
         os.close(rules)
 
 
-def restrict_syscalls():
+def restrict_syscalls(*, compiling=False):
     """Allow ordinary computation and threads. Deny sockets, process creation and tracing."""
     lib = c.CDLL("libseccomp.so.2", use_errno=True)
     lib.seccomp_init.restype = c.c_void_p
@@ -95,6 +103,8 @@ def restrict_syscalls():
             sigaltstack stat statfs statx sysinfo time uname write writev
         """.split():
             rule(name)
+        if compiling:
+            rule("rename")
         # glibc falls back to clone when clone3 is unavailable. Require CLONE_THREAD.
         rule("clone3", deny | errno.ENOSYS)
         rule("clone", test=Compare(0, 7, 0x10000, 0x10000))
@@ -116,8 +126,9 @@ def main():
         if hard != resource.RLIM_INFINITY:
             limit = min(limit, hard)
         resource.setrlimit(kind, (limit, limit))
-    restrict_files(compiler.parents[1], work, OUTPUTS[entry])
-    restrict_syscalls()
+    compiling = entry == "ArithmeticProofs.lean"
+    restrict_files(compiler.parents[1], work, OUTPUTS[entry], compiling=compiling)
+    restrict_syscalls(compiling=compiling)
     for probe in (lambda: os.open(work.parent, os.O_RDONLY),
                   lambda: os.open(entry, os.O_WRONLY),
                   lambda: os.open("new-file", os.O_WRONLY | os.O_CREAT),
@@ -134,7 +145,7 @@ def main():
             pass
         else:
             raise RuntimeError("replay input is writable")
-    args = ["-o", "ArithmeticProofs.olean"] if entry == "ArithmeticProofs.lean" else []
+    args = ["-o", MODULE] if compiling else []
     os.execv(compiler, [str(compiler), "-j1", "-DwarningAsError=true", *args, entry])
 
 

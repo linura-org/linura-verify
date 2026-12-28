@@ -440,8 +440,19 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
         check_corpus("Lean", run_tool([*flags, "--run", "Corpus.lean"], env=env,
                                       cwd=source, limit=CORPUS_BYTES))
     # No unrestricted process imports producer declarations, even during tests.
-    (work / "ArithmeticProofs.olean").touch(exist_ok=False)
-    isolated(stage("ArithmeticProofs"))
+    compiled = work / "compiled"
+    compiled.mkdir()
+    try:
+        isolated(stage("ArithmeticProofs"))
+    except subprocess.CalledProcessError as exc:
+        diagnostic = (exc.output or b"").decode("utf-8", "replace").splitlines()
+        reason = next((s for s in diagnostic if "error" in s.lower()), "producer did not complete")
+        raise ValueError(f"isolated proof compilation failed: {reason[:240]!r}") from exc
+    module = compiled / "ArithmeticProofs.olean"
+    repository.require(list(compiled.iterdir()) == [module] and module.is_file() and not module.is_symlink()
+                       and 0 < module.stat().st_size <= MAX_PACKET, "unexpected producer output")
+    module.rename(work / module.name)
+    compiled.rmdir()
     if tests:
         isolated(stage("M0Tests"))
     (work / "proofs.json").touch(exist_ok=False)
