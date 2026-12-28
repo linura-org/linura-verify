@@ -17,6 +17,9 @@ def replay (name : Name) (source : String) (unit model spec witnesses : Name)
     (mkApp2 refl (mkConst ``String) text) (mkApp2 refl (mkConst ``M0.Program) program)
   let args := #[text, mkConst unit, program, mkConst spec, mkConst witnesses]
   let goal := mkAppN (mkConst ``R0.Verified) args
+  -- A model theorem alone cannot supply source progress or preservation.
+  let .error "kernel rejected proof" ← ProofReplay.checkOne `Replay.noBridge goal proof
+    | return .error "model proof was not rejected at source scope"
   let term := mkApp2 (mkAppN (mkConst ``R0.compose) args) mapping proof
   ProofReplay.checkOne name goal term
 

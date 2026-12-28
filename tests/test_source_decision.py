@@ -32,8 +32,11 @@ class SourceDecisionTests(unittest.TestCase):
     def plan(self):
         return decision.plan(self.root, self.build, "subject", "checker", native.HOST, native.ENTRIES)
 
+    def complete(self, plans, packet, report, checker):
+        return decision.complete(self.root, plans, packet, report, checker, native.HOST, native.ENTRIES)
+
     def test_complete_graph(self):
-        results = decision.complete(self.plans, b"packet", self.report, "checker")
+        results = self.complete(self.plans, b"packet", self.report, "checker")
         for entry in native.ENTRIES:
             plan = self.plans[entry]
             row = results[entry]
@@ -45,21 +48,59 @@ class SourceDecisionTests(unittest.TestCase):
             self.assertEqual(row["decision"]["audit"], decision.ref("audit", row["audit"]))
 
     def test_new_clause_replans_and_blocks_old_proof_report(self):
-        self.values["remaining"].insert(1, [1, 1, 0])
+        self.values["remaining"] = ([[1, 1, 0]] if self.values["remaining"] != [[1, 1, 0]]
+                                    else [[0, 0, 0]])
         self.path.write_bytes(evidence.canonical(self.values))
         new = self.plan()
         for field in ("request", "graph", "statements"):
             self.assertNotEqual(new["remaining"][field], self.plans["remaining"][field])
         with self.assertRaises(ValueError):
-            decision.complete(new, b"packet", self.report, "checker")
+            self.complete(new, b"packet", self.report, "checker")
 
     def test_untrusted_scope_or_partial_evidence(self):
         for change in (dict(scope="M0"), dict(roots=[]), dict(roots=self.report["roots"][::-1]),
                        dict(packet="other"), dict(subject="other")):
             with self.subTest(change=change), self.assertRaises(ValueError):
-                decision.complete(self.plans, b"packet", dict(self.report, **change), "checker")
+                self.complete(self.plans, b"packet", dict(self.report, **change), "checker")
         with self.assertRaises(ValueError):
-            decision.complete(self.plans, b"packet", self.report, "another checker")
+            self.complete(self.plans, b"packet", self.report, "another checker")
+
+    def test_reconstructs_exact_target_configuration(self):
+        for change in (dict(flags=["--target", "other"]), dict(rust="different"),
+                       dict(flags=["--target", native.HOST, "-C", "overflow-checks=no"])):
+            report = dict(self.report, build=dict(self.build, **change))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.complete(self.plans, b"packet", report, "checker")
+
+    def test_mixed_targets_even_with_updated_links(self):
+        altered = deepcopy(self.plans)
+        for entry, p in altered.items():
+            p["request"]["targets"][0]["target"] = "other"
+            p["graph"]["request"] = decision.ref("request", p["request"])
+            for node in p["graph"]["nodes"]:
+                node["target"] = "other"
+            evidence.check_plan(p["request"], p["graph"])
+        with self.assertRaisesRegex(ValueError, "stale"):
+            self.complete(altered, b"packet", self.report, "checker")
+
+    def test_bounded_case_bytes_and_revision(self):
+        for raw in (b" " * 4097, b"[[[[]]]]", b'{"revision":1,"revision":1}',
+                    evidence.canonical(dict(self.values, revision=True)),
+                    evidence.canonical(dict(self.values, revision=2)),
+                    evidence.canonical(dict(self.values, policy="accept"))):
+            self.path.write_bytes(raw)
+            with self.assertRaises(ValueError):
+                self.plan()
+        self.path.write_bytes(evidence.canonical(self.values).ljust(4096))
+        self.plan()
+
+    def test_worker_cannot_substitute_cases_or_formulas(self):
+        for patch in (dict(cases=[]), dict(axioms=["sorryAx"]), dict(spec="Fixtures.credit"),
+                      dict(model="Fixtures.creditModel"), dict(witnesses="Fixtures.creditCases")):
+            report = deepcopy(self.report)
+            report["roots"][1].update(patch)
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                self.complete(self.plans, b"packet", report, "checker")
 
     def test_invalid_cases(self):
         for rows in ([], [[1, 2]], [[0, 1, True]], [[1.0, 2, 3]], [[1, -1, 0]], [[1, 0, 256]],
@@ -79,4 +120,4 @@ class SourceDecisionTests(unittest.TestCase):
             if mutation == "substitute":
                 nodes[0] = plans["credit"]["graph"]["nodes"][0]
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
-                decision.complete(plans, b"packet", self.report, "checker")
+                self.complete(plans, b"packet", self.report, "checker")

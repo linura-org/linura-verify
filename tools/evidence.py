@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+
 from tools.replay import summarize
 from tools.repository import read_json, require, scan_json, unique_object
 
@@ -176,7 +177,7 @@ def check_finding(row, result):
 
 
 def check_chain(request, graph, bundle, decision):
-    """Compare a submitted bundle and report to fixture inputs supplied separately."""
+    """Check metadata against independent inputs. Never infer proof validity from a report."""
     records = request, graph, bundle, decision
     kinds = "request", "graph", "bundle", "decision"
     identities = {}

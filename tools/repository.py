@@ -70,11 +70,15 @@ def scan_json(data, *, max_depth, max_string, ascii_only, max_digits=None):
 
 
 def read_json(path, *, integer_only=False):
+    return parse_json(path.read_text(encoding="utf-8"), path, integer_only=integer_only)
+
+
+def parse_json(text, path, *, integer_only=False):
     def reject_number(token):
         raise ValueError(f"{path}: expected a JSON integer, got {token}")
 
     options = dict(parse_float=reject_number, parse_constant=reject_number) if integer_only else {}
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object, **options)
+    return json.loads(text, object_pairs_hook=unique_object, **options)
 
 
 def doctor(*, replay_only=False):

@@ -1,9 +1,8 @@
 """Experimental R0 metadata for the local arithmetic consumer. No report import."""
 
 from hashlib import sha256
-import json
 
-from tools import evidence, replay, repository
+from tools import evidence, r0, replay, repository
 from tools.evidence import canonical, reference
 from tools.repository import require
 
@@ -11,12 +10,17 @@ from tools.repository import require
 FIELDS = {"D": "domain", "T": "total", "S": "safe", "F": "functional", "E": "effectFree"}
 
 
-def cases(path, entries):
+def case_bytes(path):
     with path.open("rb") as stream:
         data = stream.read(4097)
     require(0 < len(data) <= 4096, "case file size")
+    return data
+
+
+def cases(path, entries):
+    data = case_bytes(path)
     repository.scan_json(data, max_depth=3, max_string=32, ascii_only=False)
-    value = repository.read_json(path, integer_only=True)
+    value = repository.parse_json(data.decode("utf-8"), path, integer_only=True)
     require(type(value) is dict and set(value) == {"revision", *entries}
             and type(value["revision"]) is int and value["revision"] == 1, "unexpected case revision or keys")
     for entry in entries:
@@ -45,6 +49,8 @@ def plan(root, build, subject, checker, target, entries):
             "unrecognized registry or metadata schema")
     contract = repository.read_json(root / "contracts/arithmetic-v1.json", integer_only=True)
     clauses = cases(root / "contracts/source-cases.json", entries)
+    require(set(entries) == set(registry["functions"]) == set(build["mappings"]), "wrong build entries")
+    require(build["flags"] == r0.compiler_flags(target), "wrong target configuration")
     plans = {}
     for entry in entries:
         mapping = build["mappings"][entry]
@@ -84,21 +90,27 @@ def plan(root, build, subject, checker, target, entries):
     return plans
 
 
-def complete(plans, packet, report, checker):
-    """Called only after BOTH inventories, staged files and packet have been rechecked."""
+def check_root(row, entry, clauses):
+    expected = dict(root=f"Replay.{entry}Bridge", model=f"Fixtures.{entry}Model",
+                    spec=f"Fixtures.{entry}", witnesses=f"Fixtures.{entry}Cases", cases=clauses)
+    require(type(row) is dict and replay.allowed_axioms(row.get("axioms"))
+            and canonical(row) == canonical(dict(expected, axioms=row["axioms"])),
+            "unexpected R0 proof inventory")
+
+
+def complete(root_dir, plans, packet, report, checker, target, entries):
+    """Reconstruct the original plans from the fresh replay before projecting its roots."""
     require(report["packet"] == sha256(packet).hexdigest(), "R0 proof packet changed during replay")
-    require(report["scope"] == "R0" and len(report["roots"]) == len(plans) > 0, "wrong replay scope")
+    require(report["scope"] == "R0" and len(report["roots"]) == len(entries) > 0, "wrong replay scope")
+    actual = plan(root_dir, report["build"], report["subject"], checker, target, entries)
+    require(canonical(actual) == canonical(plans), "stale R0 plan")
     candidate = dict(payload=reference("proof", packet), checker=ref("checker", checker),
                      origin=ref("origin", "local M0 packet with consumer R0 composition"))
     results = {}
-    for entry, root in zip(plans, report["roots"], strict=True):
-        current = plans[entry]
+    for entry, root in zip(entries, report["roots"], strict=True):
+        current = actual[entry]
         request, graph = current["request"], current["graph"]
-        require(request["semantics"] == ref("semantics", dict(subject=report["subject"]))
-                and request["trust"] == ref("trust", dict(checker=checker, axioms=["propext"]))
-                and request["entry"] == entry and root["root"] == f"Replay.{entry}Bridge"
-                and request["mapping"] == ref("mapping", report["build"]["mappings"][entry])
-                and root["cases"] == current["statements"]["F"]["cases"], "stale R0 plan")
+        check_root(root, entry, current["statements"]["F"]["cases"])
         links = dict(request=ref("request", request), graph=ref("graph", graph))
         submissions, findings = [], []
         for node in graph["nodes"]:

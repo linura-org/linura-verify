@@ -138,13 +138,18 @@ class BuildTests(unittest.TestCase):
             self.assertFalse((cwd / "Cargo.toml").exists())
             self.assertFalse((cwd / "lean/ProofExport.lean").exists())
             self.assertFalse((cwd / "lean/ArithmeticProofs.lean").exists())
-            self.assertEqual((cwd / "target" / native.PACKET.name).read_bytes(), b"fixture")
+            packet = cwd / "target" / native.PACKET.name
+            if args[-1] == "plan-source":
+                self.assertFalse(packet.exists())
+            else:
+                self.assertEqual(packet.read_bytes(), b"fixture")
             for relative in native.SOURCE_INPUTS:
-                self.assertEqual((cwd / relative).exists(), args[-1] == "verify-source")
+                self.assertEqual((cwd / relative).exists(), args[-1] != "verify")
+            return b"R0 plan {}\n" + (b"R0 evaluations {}\n" if args[-1] == "verify-source" else b"")
 
         with patch.object(native, "run_tool", side_effect=command):
             native.cold_replay(b"fixture")
-        self.assertEqual(calls, ["verify", "verify-source"])
+        self.assertEqual(calls, ["verify", "plan-source", "verify-source"])
 
     def test_documented_digest(self):
         # Derive the byte stream independently of both driver code and Python fixtures.

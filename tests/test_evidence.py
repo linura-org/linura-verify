@@ -1,17 +1,16 @@
 """Byte vectors and adverse cases for S0.2. Findings in these tests are simulated."""
 
 from copy import deepcopy
-import unittest
-
 from pathlib import Path
 import sys
+import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 VECTORS = ROOT / "contracts/vectors/v1"
-from tools.evidence import (MAX_COUNT, MAX_OBJECT, MAX_RECORD, MAX_TOTAL, SCHEMA,
-                      canonical, check_chain, check_inventory, check_plan, decode,
-                      reference, references, scan)
+from tools.evidence import (MAX_COUNT, MAX_OBJECT, MAX_RECORD, MAX_TOTAL, SCHEMA,  # noqa: E402
+                            canonical, check_chain, check_inventory, check_plan, decode,
+                            reference, references, scan)
 
 
 def encode_by_hand(value):
