@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Linura Verify evidence metadata v1 (design)",
+  "oneOf": [
+    {"$ref": "#/$defs/request"},
+    {"$ref": "#/$defs/graph"},
+    {"$ref": "#/$defs/bundle"},
+    {"$ref": "#/$defs/decision"}
+  ],
+  "$defs": {
+    "ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "revision", "bytes", "sha256"],
+      "properties": {
+        "kind": {"enum": ["request", "graph", "bundle", "decision", "model", "source", "mapping", "configuration", "contract", "semantics", "policy", "trust", "coverage", "statement", "checker", "origin", "proof", "witness", "audit"]},
+        "revision": {"const": 1},
+        "bytes": {"type": "integer", "minimum": 1, "maximum": 16777216},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64}
+      }
+    },
+    "target": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "maxLength": 64},
+    "claim": {"enum": ["B", "D", "E", "F", "S", "T"]},
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "configuration"],
+      "properties": {
+        "target": {"$ref": "#/$defs/target"},
+        "configuration": {"$ref": "#/$defs/ref"}
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "revision", "profile", "entry", "action", "mode", "model", "contract", "semantics", "policy", "trust", "targets"],
+      "properties": {
+        "kind": {"const": "request"},
+        "revision": {"const": 1},
+        "profile": {"enum": ["M0", "R0"]},
+        "entry": {"enum": ["credit", "remaining"]},
+        "action": {"const": "evaluate"},
+        "mode": {"const": "experimental"},
+        "model": {"$ref": "#/$defs/ref"},
+        "source": {"$ref": "#/$defs/ref"},
+        "mapping": {"$ref": "#/$defs/ref"},
+        "contract": {"$ref": "#/$defs/ref"},
+        "semantics": {"$ref": "#/$defs/ref"},
+        "policy": {"$ref": "#/$defs/ref"},
+        "trust": {"$ref": "#/$defs/ref"},
+        "targets": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/$defs/binding"}}
+      },
+      "oneOf": [
+        {"properties": {"profile": {"const": "M0"}, "source": false, "mapping": false}},
+        {"properties": {"profile": {"const": "R0"}}, "required": ["source", "mapping"]}
+      ]
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "claim", "statement", "requires", "assumptions"],
+      "properties": {
+        "target": {"$ref": "#/$defs/target"},
+        "claim": {"$ref": "#/$defs/claim"},
+        "statement": {"$ref": "#/$defs/ref"},
+        "requires": {"type": "array", "maxItems": 5, "items": {"$ref": "#/$defs/claim"}},
+        "assumptions": {"type": "array", "minItems": 1, "maxItems": 5, "items": {"enum": ["frontend", "host", "kernel", "model", "resources"]}}
+      }
+    },
+    "graph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "revision", "request", "coverage", "nodes"],
+      "properties": {
+        "kind": {"const": "graph"},
+        "revision": {"const": 1},
+        "request": {"$ref": "#/$defs/ref"},
+        "coverage": {"$ref": "#/$defs/ref"},
+        "nodes": {"type": "array", "minItems": 1, "maxItems": 96, "items": {"$ref": "#/$defs/node"}}
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["payload", "checker", "origin"],
+      "properties": {
+        "payload": {"$ref": "#/$defs/ref"},
+        "checker": {"$ref": "#/$defs/ref"},
+        "origin": {"$ref": "#/$defs/ref"}
+      }
+    },
+    "submission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "claim", "candidates"],
+      "properties": {
+        "target": {"$ref": "#/$defs/target"},
+        "claim": {"$ref": "#/$defs/claim"},
+        "candidates": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/candidate"}}
+      }
+    },
+    "bundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "revision", "request", "graph", "submissions"],
+      "properties": {
+        "kind": {"const": "bundle"},
+        "revision": {"const": 1},
+        "request": {"$ref": "#/$defs/ref"},
+        "graph": {"$ref": "#/$defs/ref"},
+        "submissions": {"type": "array", "minItems": 1, "maxItems": 96, "items": {"$ref": "#/$defs/submission"}}
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "claim", "reasons"],
+      "properties": {
+        "target": {"$ref": "#/$defs/target"},
+        "claim": {"$ref": "#/$defs/claim"},
+        "reasons": {"type": "array", "minItems": 1, "maxItems": 9, "items": {"enum": ["CHECKED", "COUNTEREXAMPLE", "INVALID_EVIDENCE", "MISSING_BRIDGE", "OPEN_GOAL", "PROOF_AND_REFUTATION", "TIMEOUT", "UNSUPPORTED_FEATURE", "UNRESOLVED_PREMISE"]}}
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "revision", "request", "graph", "bundle", "audit", "findings", "issues", "disposition"],
+      "properties": {
+        "kind": {"const": "decision"},
+        "revision": {"const": 1},
+        "request": {"$ref": "#/$defs/ref"},
+        "graph": {"$ref": "#/$defs/ref"},
+        "bundle": {"$ref": "#/$defs/ref"},
+        "audit": {"$ref": "#/$defs/ref"},
+        "findings": {"type": "array", "minItems": 1, "maxItems": 96, "items": {"$ref": "#/$defs/finding"}},
+        "issues": {"type": "array", "maxItems": 4, "items": {"enum": ["POLICY_VIOLATION", "REVOKED_CHECKER", "STALE_TRUST", "UNSUPPORTED_SCOPE"]}},
+        "disposition": {"enum": ["ACCEPTED", "INCONCLUSIVE", "INVALID", "REFUTED", "UNSUPPORTED"]}
+      }
+    }
+  }
+}

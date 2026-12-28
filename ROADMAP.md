@@ -27,7 +27,7 @@ The first implementation tasks are S0.1 through S2.3 in the order below. Work on
 | Work item | Deliverable | Exit test |
 | --- | --- | --- |
 | S0.1 | Define the [arithmetic model (M0) and supported Rust grammar (R0)](docs/first-profile.md#model-and-source-claims), the claims for each and the assumptions they depend on. Document coverage and exclusions for all ten layers. | A reviewer can derive the [six proof obligations](docs/first-profile.md#obligations-for-the-example) from the contracts alone. |
-| S0.2 | Request, bundle, graph and decision schemas. Canonical encoding, content identities, limits and status codes. | Independent encoders agree on canonical test vectors. Include malformed, unsupported, incomplete and conflicting inputs. Reject ambiguous encodings and unknown critical revisions. |
+| S0.2 | [Request, bundle, graph and decision schemas](docs/evidence-format.md). Canonical encoding, content identities, limits and status codes. | Independent encoders agree on canonical test vectors. Include malformed, unsupported, incomplete and conflicting inputs. Reject ambiguous encodings and unknown critical revisions. |
 | S0.3 | Standalone Rust workspace, offline fixtures, toolchain pins and threat model. Extend the existing checks to cover the build. | Reproduce the Rust and Lean build in a clean checkout with only the recorded dependencies. Run the corpus offline without AI, credentials or sibling repositories. |
 
 Before choosing a proof format, export a proof and replay it in a clean environment. Document supported versions, licensing, rejected alternatives and the components that still require trust.
