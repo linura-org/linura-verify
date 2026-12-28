@@ -1,8 +1,8 @@
 # Qualification and operations
 
-**Proposed release policy** · [Roadmap](../ROADMAP.md) · [Decision contract](admission.md)
+A release qualifies a specific combination of verification profile, checker, toolchain, environment and target. The published support matrix records those combinations. None has qualified yet.
 
-Qualify an exact combination of profile, checker, toolchain, operating environment and supported target. Maintain a public support matrix. A successful arithmetic demonstration does not qualify a general Rust compiler, a device or a service. No combination is currently qualified.
+The [roadmap](../ROADMAP.md#first-release) assigns the checks below to release stages. The [admission contract](admission.md) defines how the checker uses a qualification decision.
 
 ## 1. Maturity and release evidence
 

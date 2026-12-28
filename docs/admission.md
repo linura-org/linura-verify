@@ -1,8 +1,10 @@
 # Admission and replay contract
 
-**Design revision 0** · [Architecture](../ARCHITECTURE.md) · [Example](first-profile.md)
+Draft revision 0
 
-This specifies decision semantics. Wire schemas and proof encodings are deliverables of the [roadmap](../ROADMAP.md). A consumer must be able to replay a result independently of the worker, its cache and its logs.
+The checker must reach a decision using the submitted evidence and the consumer’s own inputs. Replay must work without the original worker, its cache or its logs. The [roadmap](../ROADMAP.md#first-release) covers the wire format and proof encoding.
+
+The [arithmetic example](first-profile.md#decision-walkthrough) applies these rules to a source verification request.
 
 ## 1. Decision inputs
 
@@ -66,7 +68,7 @@ Contradictory checked results for the same proposition require quarantine and a 
 
 A proof attempt is distinct from a submitted bundle. Failure to find a proof within a budget leaves an open goal. Submitting a malformed proof is invalid. A confirmed counterexample is evidence about the exact statement, independent of how much search budget remains.
 
-A consumer must match a decision to the intended action at use time. Verify the current policy and trust epoch, exact artifact, target configuration and any time-sensitive premises again. If a relevant input changed, obtain a fresh decision. Protect the interval to use with the [runtime controls](../ARCHITECTURE.md#8-runtime-boundary). A stale receipt cannot authorize an action. A model or source decision never authorizes a binary rollout.
+A consumer must match a decision to the intended action at use time. Verify the current policy and trust epoch, exact artifact, target configuration and any time-sensitive premises again. If a relevant input changed, obtain a fresh decision. Protect the interval to use with the [runtime controls](../ARCHITECTURE.md#runtime-assumptions). A stale receipt cannot authorize an action. A model or source decision never authorizes a binary rollout.
 
 | Change after successful replay | Required behavior |
 | --- | --- |

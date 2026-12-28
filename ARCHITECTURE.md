@@ -1,36 +1,32 @@
 # Architecture
 
-**Proposed design** · [Admission rules](docs/admission.md) · [Delivery plan](ROADMAP.md)
+Linura Verify separates proof generation from proof checking. A producer supplies evidence. The person running the checker supplies the source or artifact to check (the *subject*), the contract it must satisfy and a policy that specifies which assumptions are acceptable. The checker reconstructs the required claims and replays the evidence offline.
 
-A team receiving a component should be able to answer four questions offline. Which exact artifact was checked? What behavior was required? Which evidence establishes it? Which assumptions still have to hold? These answers are the product boundary.
+A proof may be valid for a model while the corresponding source claim is still open. The [arithmetic example](docs/first-profile.md) shows this distinction. The [admission contract](docs/admission.md) defines the result for each case.
 
-## 1. Scope and independence
+## Scope and dependencies
 
-The first language is Rust. The reusable part is the protocol for specifications, subjects, claims, evidence, trust and replay. Each language, execution target and proof backend supplies its own versioned semantics and conformance suite. A shared protocol does not imply shared semantics.
+Rust is the first supported language in the design. Other languages and targets can reuse the evidence format and replay protocol. Each needs its own semantics, translation rules and conformance tests.
 
-- The reference distribution builds, tests, replays and upgrades in isolation. Its fixtures, trust configuration and release process live here. No sibling checkout, shared identity, privileged daemon, network service or accelerator is required.
-- A local CLI and library share one evaluator. Optional Cargo, editor, CI, remote worker and registry adapters use versioned interfaces. Removing all adapters must leave offline replay intact.
-- A consuming organization owns its policies. Domain rules enter as specifications and profiles. No authorization, orchestration, agent runtime or deployment logic belonging to a consumer belongs in the core.
-- Start with one Rust workspace, one process for trusted evaluation and separate constrained worker processes. Split packages by trust and dependency direction when that boundary is useful. Avoid a mandatory distributed control plane.
+The initial design uses one Rust workspace. The CLI and library share one evaluator in a trusted process. Proof search runs in isolated worker processes. The checker has no runtime dependency on a worker, network service, privileged daemon, accelerator or sibling repository. This repository owns its fixtures, trust configuration and release process.
 
-### Layer coverage
+Organizations supply their own policies and deployment rules. Cargo, editor, CI, registry and remote worker integrations use versioned interfaces. Removing these integrations must leave local replay intact.
 
-The [ten verification layers](README.md#what-we-should-build) classify claims. They are not ten consecutive release gates. The same program may need several proofs at once. For example, an unsafe concurrent queue needs a memory model, an argument about its public API and a proof that concurrent operations preserve the queue's contract.
+## Limits of verification
 
-For each requested subject, entry point and configuration, reconstruct a coverage record for L1–L10. Record the following independently of producer suggestions.
-
-| Field | Rule |
+| Objective | Feasibility |
 | --- | --- |
-| Applicability | Identify the requested property or reachable feature that requires the layer. Justify exclusions with a checked scope boundary or a feature restriction. Unknown reachability leaves a gap. |
-| Obligations | Identify every required proposition, dependency, bridge and the observation it preserves. Shared obligations have one identity and may support multiple layers. |
-| Assumptions | Identify each premise, its owner, allowed use, validity interval and how the caller discharges or explicitly trusts it. |
-| Result | Link checked evidence or record a specific reason the obligation remains open, unsupported, invalid or refuted. Report exclusions separately from successes. |
+| Automatically verify every possible property of every arbitrary Rust program | Mathematically impossible |
+| Design a Rust subset in which every accepted program carries proofs of required properties | Possible |
+| Build an end-to-end verified production system under explicit assumptions | Possible in principle, extremely challenging at scale |
 
-No producer may mark an obligation inapplicable. A recognized assumption may condition a theorem but cannot count as proof of a mandatory conclusion. The [layer roadmap](ROADMAP.md#layer-roadmap) associates each layer with a concrete failure test.
+The halting problem prevents a universal, always-terminating, sound and complete automatic verifier for arbitrary programs. Increasing the token budget cannot eliminate that limitation.
 
-For the first source profile, L1 supplies byte semantics and the source mapping. L4 supplies the saturation contract. The grammar excludes references, unsafe code, concurrency and persistent effects. The checker must establish those exclusions for this input. The result assumes adequate execution resources and makes no L6 bound or L8–L10 execution claim. Adding a foreign call puts the function outside this profile even if sample outputs stay the same.
+However, we can require that programs carry sufficient evidence before they are accepted.
 
-## 2. What acceptance means
+The checker can return `INCONCLUSIVE` for a correct program. A missing proof leaves a question open. Refuting the claim requires a validated counterexample under the same assumptions.
+
+## Claims and assumptions
 
 For a subject `s`, semantics `M`, assumptions `A` and property `P`, the basic safety claim is
 
@@ -46,7 +42,7 @@ A **profile** fixes the supported constructs, semantics, mandatory claims, permi
 
 A **claim** is a typed proposition about one subject. The consumer reconstructs its statement from approved inputs. The individual theorem, its dependencies, and the justification connecting it to the requested subject must all check. A theorem about a model is useful even when that connection remains open. Report it at model scope.
 
-## 3. Data flow and trust boundaries
+## Data flow and trust boundaries
 
 ```mermaid
 flowchart TD
@@ -71,11 +67,45 @@ flowchart TD
 | Policy and reporting | Compare evidence with the consumer's policy, scope, trust snapshot and target. | Return a structured result with per-claim reasons. |
 | Deployment | Bind artifact identity and check observable environmental predicates. | Withhold activation or follow the consumer's safe response on drift. |
 
-### AI-assisted development
+### Trusted computing base
 
-**AI proposes implementations and proofs. A deterministic verification system decides whether those proofs are valid.**
+For each claim list everything whose incorrect behavior could make a false claim pass. Include parsers, obligation generation, model definitions, bridge validators, proof kernels, configuration and policy evaluation, and the platform that executes them. Record translation, libraries, solver, compiler, linker, runtime, OS and hardware assumptions where relevant. Classify each dependency as proved, independently checked, explicitly trusted, or outside the claim with a justification. An unchecked dependency that affects the claim cannot be placed outside it.
 
-The [development loop](README.md#where-ai-changes-everything) is an optional way to produce inputs to the checker. The diagram above shows the independent decision path. Protect the reviewed specification, policy, approved dependencies and checker from changes by the producer. Give a worker a frozen request, an isolated working copy and a budget. It returns a candidate patch, proposed proofs and diagnostics. A worker's confidence, token count or successful prior run has no bearing on validity.
+The initial model profile trusts the reviewed domain and model, a pinned Lean kernel with a declared foundational axiom set, statement reconstruction and the replay host. Source claims add a source semantics and correspondence check. An ordinary compiler introduces a further trust dependency for executable use. A reproducible build establishes artifact identity, never semantic equivalence by itself.
+
+Minimize this base by separating search from checking, replaying declarations in a clean environment and replacing trusted translations with checked refinements. Multiple tools agreeing is useful diagnostic evidence. Shared front ends and common semantic mistakes can make them agree incorrectly.
+
+## Specifications and change control
+
+Maintain stable requirement IDs linked to a controlled specification revision, positive and negative examples, owner, review record, formal clauses and produced obligations. Specify preconditions, return values, permitted mutations, exceptional exits and progress. For systems include allowed traces, external calls, persistence ordering, failure injection points and recovery.
+
+Before proof search, check satisfiability where decidable, require witnesses for mandatory cases, and test a deliberately wrong implementation. A witness establishes nonemptiness only. Review missing behaviors separately. For example, a contract constraining only successful responses can admit a service that always returns an error.
+
+Treat contract edits separately from proof repairs. Flag narrowed preconditions, enlarged allowed outcomes, added axioms, erased obligations, smaller bounds, new trusted dependencies and changed build coverage. Require explicit review of these changes. Where feasible prove that prior client assumptions still suffice and that new guarantees imply the old ones. Otherwise issue a new contract revision and invalidate affected decisions. The reviewer must approve any change to the target separately from the proof.
+
+## AI-assisted development
+
+A developer can use AI to draft specifications and Rust code, find loop invariants and lemmas, repair proofs, analyze counterexamples or update proofs after a refactor. Human reviewers approve the specification. Only the consumer's checker decides whether the submitted evidence proves the approved claims.
+
+This diagram follows a change from requirements through deployment. The first release stops at the verified Rust source. The compilation and runtime steps are [longer-term work](ROADMAP.md#embedded-system-case-study).
+
+```mermaid
+flowchart TD
+    A["Human requirements"] --> B["Formal specification"]
+    B --> C["AI-generated Rust"]
+    C --> D["Proof obligations"]
+    D --> E["AI proof search"]
+    E --> F["Deterministic proof checker"]
+    F -->|Rejected| E
+    F -->|Accepted| G["Verified Rust implementation"]
+    G --> H["Verified compilation or translation validation"]
+    H --> I["Executable and verification evidence"]
+    I --> J["Runtime assumption monitoring"]
+```
+
+The retry arrow covers a failed proof attempt under a fixed goal. If the search runs out of time, the goal stays open. A confirmed counterexample ends the search for that implementation. A code change creates a new verification request.
+
+The worker receives a fixed request, an isolated working copy and a resource budget. It can return patches, proof candidates and diagnostics. It has no write access to the approved specification, policy, dependencies or checker.
 
 | Proposal or finding | Next action | What can be reused |
 | --- | --- | --- |
@@ -90,41 +120,45 @@ Separate a failed search attempt from a submitted invalid bundle. A tactic can f
 
 Bound attempts, elapsed time, CPU, memory, emitted bytes and optional inference spend per request, including retries across workers. Record budget consumption and parent attempt IDs separately from the checker's semantic inputs. Keep sensitive prompts and source local by default. A producer outage can delay search but cannot prevent replay of a complete self-contained bundle.
 
-### Trusted computing base
+## Verification layers
 
-For each claim list everything whose incorrect behavior could make a false claim pass. Include parsers, obligation generation, model definitions, bridge validators, proof kernels, configuration and policy evaluation, and the platform that executes them. Record translation, libraries, solver, compiler, linker, runtime, OS and hardware assumptions where relevant. Classify each dependency as proved, independently checked, explicitly trusted, or outside the claim with a justification. An unchecked dependency that affects the claim cannot be placed outside it.
+A layer identifies a kind of claim. An unsafe concurrent queue, for instance, needs proofs about memory access, the safe interface it exposes and the behavior of concurrent operations. The [roadmap](ROADMAP.md#layer-roadmap) gives each layer a first implementation target and a failure case.
 
-The initial model profile trusts the reviewed domain and model, a pinned Lean kernel with a declared foundational axiom set, statement reconstruction and the replay host. Source claims add a source semantics and correspondence check. An ordinary compiler introduces a further trust dependency for executable use. A reproducible build establishes artifact identity, never semantic equivalence by itself.
+| Layer | Verification objective | Required details |
+| --- | --- | --- |
+| L1 · Language semantics | Define how each supported Rust construct executes. | Edition, target layout, feature resolution, conditional compilation, macro expansion, generated files, monomorphization and panic strategy. |
+| L2 · Memory safety | Establish that references and memory accesses remain valid throughout execution. | Ownership, moves, borrowing, lifetimes, drop order, initialization, valid values, allocation identity and trusted library contracts. |
+| L3 · Unsafe Rust | Show that every permitted client of a safe API preserves the invariants of its unsafe implementation. | Pointer provenance, aliasing, alignment, layout, deallocation and cleanup on failure. Foreign calls also require ABI, ownership transfer, callback and unwinding rules. |
+| L4 · Functional correctness | Prove the implementation satisfies the contract for every admitted input. | Bit widths, overflow, casts, division, indexing, panics, termination and effects. Floating point needs explicit rounding, exceptional value and target rules. |
+| L5 · Concurrency | Prove race freedom, synchronization, atomicity and the requested progress guarantees. | Memory ordering, interference, cancellation, linearization points, fairness and scheduling. A race-free program can still deadlock. |
+| L6 · Resource correctness | Bound memory use, stack depth, allocations, work and execution time where supported. | Cost units, allocator, contention, preemption and platform assumptions. A latency percentile cannot establish a worst-case deadline. |
+| L7 · Temporal correctness | Prove state transitions, rollback, crash consistency and recovery. | Durable writes, torn records, restarts, duplicate messages, reordering, partitions and clocks. Safety and progress need separate arguments. |
+| L8 · Compiler correctness | Show that each transformation preserves the behavior required by the specification. | Source and intermediate semantics, optimizations, errors and the observations each pass preserves. |
+| L9 · Binary correctness | Connect the verified source to the machine code that will run. | Object files, linker, relocation, loaded image, entry state, instruction set and runtime dependencies. |
+| L10 · Environmental correctness | Establish the conditions under which the system claim holds. | Hardware, OS, drivers, external calls, side effects and observable events. Identify every assumption that remains trusted. |
 
-Minimize this base by separating search from checking, replaying declarations in a clean environment and replacing trusted translations with checked refinements. Multiple tools agreeing is useful diagnostic evidence. Shared front ends and common semantic mistakes can make them agree incorrectly.
+### Layer coverage
 
-## 4. Specifications and change control
+For each subject, entry point and configuration, the checker determines which layers apply. It derives the following fields from the approved request.
 
-Maintain stable requirement IDs linked to a controlled specification revision, positive and negative examples, owner, review record, formal clauses and produced obligations. Specify preconditions, return values, permitted mutations, exceptional exits and progress. For systems include allowed traces, external calls, persistence ordering, failure injection points and recovery.
-
-Before proof search, check satisfiability where decidable, require witnesses for mandatory cases, and test a deliberately wrong implementation. A witness establishes nonemptiness only. Review missing behaviors separately. For example, a contract constraining only successful responses can admit a service that always returns an error.
-
-Treat contract edits separately from proof repairs. Flag narrowed preconditions, enlarged allowed outcomes, added axioms, erased obligations, smaller bounds, new trusted dependencies and changed build coverage. Require explicit review of these changes. Where feasible prove that prior client assumptions still suffice and that new guarantees imply the old ones. Otherwise issue a new contract revision and invalidate affected decisions. AI can propose specifications, examples, invariants or proof terms. It has no right to approve a weakened target.
-
-## 5. Rust semantics and expansion
-
-The first [closed profile](docs/first-profile.md) uses a tiny language with precise arithmetic and no ambient effects. Expand one semantic feature at a time. Every extension needs a syntax and behavior definition, a mapping from actual inputs, proof rules, negative examples, diagnostic spans, independent replay and performance measurements.
-
-| Area | What a profile must settle before admitting it |
+| Field | Rule |
 | --- | --- |
-| Language and configuration | Edition, target layout, feature resolution, conditional code, macro expansion, generated files, monomorphization and panic strategy. |
-| Safe memory management | Moves, borrows, lifetimes, drops, initialization, valid values and allocation identity. Model the trusted library boundary. |
-| Unsafe Rust | Pointer provenance, aliasing, alignment, layout and deallocation. Prove safe API invariants over every allowed client, including failure paths. |
-| Functional behavior | Bit widths, overflow, casts, division, indexing, panics, unwinding, termination and effects. Floating point needs separate rounding, exceptional value and target rules. |
-| Concurrency and async | Memory model, synchronization, permitted reorderings, interference, cancellation, linearization points, fairness and liveness. Race freedom alone leaves deadlocks possible. |
-| Resources and time | Cost units, allocator, stack, work bounds, contention, preemption and platform contract. A measured latency percentile cannot establish a worst-case deadline. |
-| Persistence and distribution | Durable writes, torn records, crash points, restart, duplication, reordering, partitions and clock assumptions. Prove safety and progress separately. |
-| FFI and external calls | ABI, ownership transfer, callbacks, unwinding, return and side-effect contracts. Check each implementation or expose the explicit external assumption. |
-| Compiler and target | Source, intermediate forms, object code, linked image, loader, ISA, devices, memory ordering and permitted external events. |
+| Applicability | Identify the requested property or reachable feature that requires the layer. Justify exclusions with a checked scope boundary or a feature restriction. Unknown reachability leaves a gap. |
+| Obligations | Identify every required proposition, dependency, bridge and the observation it preserves. Shared obligations have one identity and may support multiple layers. |
+| Assumptions | Identify each premise, its owner, allowed use, validity interval and how the caller discharges or explicitly trusts it. |
+| Result | Link checked evidence or record a specific reason the obligation remains open, unsupported, invalid or refuted. Report exclusions separately from successes. |
+
+No producer may mark an obligation inapplicable. A theorem may depend on approved assumptions. The checker cannot accept a required conclusion as an assumption.
+
+For the first source profile, L1 supplies byte semantics and the source mapping. L4 supplies the saturation and subtraction contracts. The grammar excludes references, unsafe code, concurrency and persistent effects. The checker must establish those exclusions for this input. The result assumes adequate execution resources and makes no L6 bound or L8–L10 execution claim. Adding a foreign call puts the function outside this profile even if sample outputs stay the same.
+
+### Extending the Rust subset
+
+The [first profile](docs/first-profile.md) covers a small arithmetic language. Each new feature needs a syntax and behavior definition, a mapping from actual inputs, proof rules, negative examples, source locations for diagnostics, independent replay and performance measurements.
 
 Use a typed representation for claims and interfaces. Preserve backend-specific terms and semantics alongside it. Rust MIR is a possible extraction point. A parser or MIR exporter gets no automatic authority to define what the original Rust meant. Resolve unsupported macros, build scripts, native libraries, dynamic dispatch or dependencies conservatively. A changed feature combination is a distinct subject unless a checked family theorem covers it.
 
-## 6. Composition across components and layers
+## Compilation and composition
 
 Compose a component only when its caller establishes its preconditions, its guarantees imply the caller's needs and the two agree about effects, resource ownership and failure modes. Bind every imported fact to its exact contract. Use an explicit induction, invariant or assume-guarantee proof for recursive components. Cyclic references alone cannot discharge one another.
 
@@ -139,11 +173,11 @@ Define the projection, initial states, observable events and treatment of undefi
 
 For an end-to-end claim cover the application, dependencies, runtime, compilation, linking, loaded image, execution platform and external contracts. Separate proof of a device model from evidence that deployed hardware conforms to it. Any residual assumption remains in the final statement. An open link restricts what can be claimed.
 
-## 7. Extensibility and operating modes
+## Interfaces and extensions
 
 A backend advertises a versioned manifest of language features, theorem shapes, evidence kinds, dependencies, limits and required checker. An adapter emits a subject map, candidate evidence and diagnostics. Only a separately qualified checker may extend replay. Profile changes requiring a new checker receive the same review as changes to the trusted base.
 
-Recommended commands below describe intended interfaces. No command is implemented by this design.
+The CLI and library will expose the same operations. These names are provisional.
 
 | Interface | Inputs | Output |
 | --- | --- | --- |
@@ -154,9 +188,9 @@ Recommended commands below describe intended interfaces. No command is implement
 | `diff` | Two plans or decisions | Changed statements, new assumptions, invalidated dependents |
 | `qualify` | Profile, toolchain, environment matrix, test corpus | Reproducible release qualification report |
 
-CI and library calls consume the same machine-readable results. Never parse a progress message as a decision. The default installation keeps sources local. Optional remote workers receive only authorized input slices and have no access to release credentials. Keep CPU-only checks first-class even as device profiles are added.
+CI and library calls consume the same machine-readable results. Never parse a progress message as a decision. The default installation keeps sources local. Optional remote workers receive only authorized input slices and have no access to release credentials. Device profiles must preserve CPU-only replay for existing proofs.
 
-## 8. Runtime boundary
+## Runtime assumptions
 
 Classify each environmental assumption as statically discharged, observable with a stated freshness bound, or explicitly trusted and unobservable. Record who enforces it, when and with what response. Where a condition can change between check and use, require an atomic guard, a stable lease or a proof covering the entire interval. A point-in-time observation cannot establish future behavior.
 

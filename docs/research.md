@@ -1,16 +1,16 @@
 # Research and tool choices
 
-These are candidates for experiments. The normative requirements are the [architecture](../ARCHITECTURE.md) and [admission contract](admission.md). No dependency on a particular producer or on another application project follows from inclusion here.
+The proposed first experiment uses Lean 4 to check two arithmetic proofs. The other tools listed here are candidates for later experiments. Each integration must meet the same [architecture](../ARCHITECTURE.md) and [replay requirements](admission.md).
 
-## Initial decisions
+## Proof checking and extraction
 
-**Start with one proof kernel.** Lean 4 is the proposed first checker for the small arithmetic model. Establish clean replay, statement identity and an audited set of assumptions before adding backends. Compare the [Lean external kernel interfaces](https://lean-lang.org/doc/reference/latest/External-Kernels/) and [lean4checker](https://reservoir.lean-lang.org/%40leanprover/lean4checker). Rechecking declarations in the same kernel and using an independent kernel provide different degrees of independence. Neither checks whether a Rust translation was faithful.
+Before adding another backend, establish clean replay in Lean, confirm that the checker sees the expected statement and audit the assumptions. Compare the [Lean external kernel interfaces](https://lean-lang.org/doc/reference/latest/External-Kernels/) and [lean4checker](https://reservoir.lean-lang.org/%40leanprover/lean4checker). Rechecking declarations in the same kernel and using an independent kernel provide different degrees of independence. Neither checks whether a Rust translation was faithful.
 
 **Keep extraction separate from proof.** A compact mapping for a restricted grammar lets us specify the correspondence obligation precisely. Compare an existing MIR-based path as the supported language grows. Include [Rust's undefined behavior rules](https://doc.rust-lang.org/reference/behavior-considered-undefined.html) and the behavior of [Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html) when defining the target and trust assumptions.
 
 **Choose methods by the claim.** An efficient tool is valuable even when its result is only diagnostic. Preserve that evidence and its precise limits. Do not silently promote it when importing it into a proof assistant.
 
-## Applied research map
+## Candidate tools and experiments
 
 | Work | Technique to evaluate | Integration experiment and boundary |
 | --- | --- | --- |

@@ -1,10 +1,10 @@
-# First proof profile · checked unsigned arithmetic
+# Verifying byte arithmetic
 
-**Proposed example** · [Admission rules](admission.md) · [Qualification](qualification.md)
+Both examples use the same Rust subset. Addition tests how the implementation handles overflow. Subtraction reveals whether the translation reversed the arguments.
 
-A small example makes the distinction between a complete proof inside a limited scope and an incomplete proof about a large system observable. This document specifies a future proof. The accompanying [Python check](../examples/check_design.py) only exercises the design.
+The Rust functions below are examples for the proposed verifier. The [Python script](../examples/check_design.py) checks their arithmetic models and illustrates the [admission rules](admission.md). Formal proofs are planned.
 
-## Consumer requirement
+## Saturating addition
 
 A meter stores an unsigned byte. Adding another unsigned byte must saturate at 255. Every input pair must terminate normally. The operation has no external effects and must never overflow, including in a build with overflow checks enabled.
 
@@ -30,9 +30,9 @@ The specification uses natural numbers. For every `u, a` in `0..=255`, the sole 
 | 255, 0 | 255 | Zero increment at saturation |
 | 255, 255 | 255 | Largest mathematical sum |
 
-## A second contract that detects reversed inputs
+## Clamped subtraction
 
-Saturation is commutative. A translator can accidentally exchange the two inputs and still pass every saturation test. The second example uses `max(0, balance − debit)` over mathematical integers. It checks that the same source correspondence machinery also handles argument order.
+Saturating addition is commutative. A translator can accidentally exchange the two inputs and still pass every saturation test. The second example uses `max(0, balance − debit)` over mathematical integers. It checks that the same source correspondence machinery also handles argument order.
 
 ```rust
 pub fn remaining(balance: u8, debit: u8) -> u8 {
@@ -44,15 +44,15 @@ pub fn remaining(balance: u8, debit: u8) -> u8 {
 }
 ```
 
-This is a separate source unit. On `(5, 2)` the expected result is 3. Swapping the inputs gives 0. For each pair the guard selects zero exactly when subtraction would underflow. The other path computes the mathematical difference within byte range. Use analogous D, T, S, F, E and B obligations below, with F specialized to this second specification. An incorrect binding must fail its structural mapping check even when the function happens to be commutative.
+This is a separate source unit. On `(5, 2)` the expected result is 3. Swapping the inputs gives 0. For each pair the guard selects zero exactly when subtraction would underflow. The other path computes the mathematical difference within byte range. The same six obligations apply to both examples. Only the formula for the return value changes. An incorrect binding must fail its structural mapping check even when the function happens to be commutative.
 
-## Two separately qualified scopes
+## Model and source claims
 
 **M0 · model.** The subject is a canonical, typed expression tree with one function and two byte parameters. Its evaluator returns a byte or a distinguished arithmetic error. Evaluation is strict left to right. Only the selected conditional branch runs. Structural recursion proves termination. No heap, calls or ambient state exist in this model.
 
 **R0 · Rust source.** The subject is one exact source unit in the approved grammar and configuration, with a checked mapping to M0 and explicit Rust semantic assumptions. A successful M0 proof alone cannot satisfy R0. The first Rust claim ends at source semantics. Binary execution is outside both profiles.
 
-### Proposed R0 boundary
+### Rust subset for R0
 
 - Rust 2024, one free public function with two `u8` inputs and a `u8` return, a finite list of immutable annotated byte bindings and a final expression. Fixed-width unsigned decimal literals use the `u8` suffix. Input bytes are ASCII, whitespace is explicit, names are unique and no shadowing is allowed.
 - Expressions consist of variables, literals, parentheses, addition, subtraction and conditional expressions. A condition is a strict greater-than comparison of bytes. Both branches return a byte. Checked arithmetic failure is an observable error. R0 requires overflow checks to be enabled. Valid proofs must exclude arithmetic failure on all reachable paths. A wrapping configuration requires a separate interpretation.
