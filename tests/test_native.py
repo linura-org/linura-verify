@@ -160,8 +160,10 @@ class BuildTests(unittest.TestCase):
         plan = {"remaining": {"request": {"contract": "original"}}}
         revised = {"remaining": {"request": {"contract": "changed"}, "statements": {"F": {"cases": changed}}}}
         with (patch.object(native, "run_tool", side_effect=command), patch("builtins.print"),
+              patch.object(native, "check_interface") as interface,
               patch.object(native, "check_source_output", side_effect=[plan, plan, revised])):
             native.cold_replay(b"fixture")
+            interface.assert_called_once()
         self.assertEqual(calls, ["verify", "plan-source", "verify-source", "verify-source"])
 
     def test_documented_digest(self):

@@ -47,7 +47,9 @@ def checked_models(contract, entries):
 
 
 class SourceError(ValueError):
-    def __init__(self, reason, start, *, kind="INVALID"):
+    def __init__(self, reason, start, *, kind="INVALID", entry=None):
+        self.reason = reason
+        self.entry = entry
         self.kind = kind
         self.offset = start
         super().__init__(f"{kind} at byte {start}: {reason}")

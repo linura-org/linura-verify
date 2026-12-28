@@ -26,6 +26,8 @@ python3 examples/check_design.py
 
 The [example](docs/first-profile.md) tries all 65,536 byte pairs. Look for the reversed input counts. Swapping the arguments changes **zero** results for addition and **65,280** for clamped subtraction. The script also tests incomplete evidence across two build targets. It runs Python models only.
 
+For the two reviewed Rust functions, the [offline interface](docs/decisions/0008-offline-interface.md) can plan the checks, replay a local proof packet, explain a result and compare two runs. Use `python3 -I -B tools/verify.py --help` to see the commands.
+
 ## AI-assisted development
 
 **AI proposes implementations and proofs. A deterministic verification system decides whether those proofs are valid.**

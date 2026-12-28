@@ -56,7 +56,7 @@ A source result requires proof that the model corresponds to the submitted Rust 
 
 | Work item | Deliverable | Exit test |
 | --- | --- | --- |
-| S3.1 | Shared library and CLI for planning, proof import, replay, explanations, comparison and qualification. | Human and machine reports agree. Unknown statuses, malformed output and interrupted runs block acceptance. |
+| S3.1 | [Shared library and CLI](docs/decisions/0008-offline-interface.md) for planning, proof import, replay, explanations, comparison and qualification. | Human and machine reports agree. Unknown statuses, malformed output and interrupted runs block acceptance. |
 | S3.2 | Isolated producers, bounded decoding, atomic evidence store, dependency invalidation and cold replay. | Q07, Q08, Q13, Q14, Q18 and Q19 pass. Replay works after deleting the producer and caches. |
 | S3.3 | Version negotiation, migrations, local trust policy, revocation and recovery tooling. | Q12, Q16 and Q20 pass. An older backup or manifest cannot restore withdrawn trust. |
 

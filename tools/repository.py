@@ -90,6 +90,7 @@ def doctor(*, replay_only=False):
                  "tests/test_repository.py", "tests/test_arithmetic.py", "contracts/arithmetic-v1.json",
                  "tests/test_evidence.py", "tools/evidence.py", "tools/source_decision.py", "tests/test_source_decision.py",
                  "contracts/source-cases.json", "contracts/evidence-v1.schema.json",
+                 "tools/verification.py", "tools/verify.py", "tests/test_interface.py",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
                  "rust-toolchain.toml", "lean-toolchain", "tools/lean-linux.sha256",
                  "lean/Arithmetic.lean", "lean/Corpus.lean", "lean/M0.lean",
@@ -212,7 +213,7 @@ def outputs(data, layers, mapping):
         "both arithmetic functions. The build compares Rust, Lean and Python over every byte pair. "
         "[Offline replay](docs/engineering.md#offline-model-replay) is experimental. "
         "[Source correspondence](docs/decisions/0006-source-correspondence.md) covers the two exact R0 examples. "
-        "[Decisions](docs/decisions/0007-source-decisions.md) apply only to experimental evaluation. Production qualification remains open.", "",
+        "[Offline decisions](docs/decisions/0008-offline-interface.md) apply only to experimental evaluation. Production qualification remains open.", "",
         f"[CI on main]({CI}?query=branch%3Amain) · [Local checks](CONTRIBUTING.md#local-checks) · "
         "[Roadmap](ROADMAP.md) · [Registry](contracts/claims.json)", "",
         "## Planned claims", "",
