@@ -1,4 +1,4 @@
-import RecordIdentity
+import ObjectResolution
 
 open Lean Admission
 
@@ -20,6 +20,11 @@ run_cmd do
       ``Admission.RecordIdentity.identify, ``Admission.RecordIdentity.frameExact,
       ``Admission.RecordIdentity.identifyExact, ``Admission.RecordIdentity.check,
       ``Admission.RecordIdentity.checkExact, ``Admission.RecordIdentity.derivedLinks,
+      ``Admission.RecordIdentity.frameForExact,
+      ``Admission.ObjectResolution.required, ``Admission.ObjectResolution.resolves,
+      ``Admission.ObjectResolution.check, ``Admission.ObjectResolution.checkExact,
+      ``Admission.ObjectResolution.declared, ``Admission.ObjectResolution.resolved,
+      ``Admission.ObjectResolution.uniqueBinding,
       ``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
       ``Admission.referenceBinding, ``Admission.requiredGoal, ``Admission.checkedCandidate,
       ``Admission.rowFacts, ``Admission.coverage, ``Admission.evidenceBound, ``Admission.premise,
@@ -83,12 +88,27 @@ private structure HashInput where
   digest : List Nat
   deriving FromJson
 
+private structure ObjectInput where
+  ref : ContentRef
+  raw : Array Nat
+  header : List Nat
+  digest : List Nat
+  deriving FromJson
+
+private structure ResolutionCase where
+  caseId : Nat
+  requestId : Nat
+  objectIds : List Nat
+  deriving FromJson
+
 private structure Suite where
   batches : Array Batch
   blobs : Array (Array Nat)
   checks : Array RecordCase
   requests : Array RequestCase
   hashes : Array HashInput
+  objects : Array ObjectInput
+  resolutions : Array ResolutionCase
   deriving FromJson
 
 private def blob (suite : Suite) (index : Nat) : IO (Array Nat) := do
@@ -110,6 +130,29 @@ private def checkIdentityLimits : IO Unit := do
   for raw in [#[], #[256], Array.replicate (Admission.Reference.maxRecord + 1) 0] do
     if (RecordIdentity.identify (fun _ => digits) .request raw).isSome then
       throw (IO.userError "accepted invalid record bytes")
+
+open ObjectResolution in
+private def checkObjectLimits : IO Unit := do
+  if !(decide (fits 4092 4194304 62914560)) || decide (fits 4093 0 0) ||
+      decide (fits 4 4194304 62914561) then
+    throw (IO.userError "wrong direct inventory limits")
+  -- Even with an uninformative digest, reject conflicting lengths.
+  let digest := List.replicate 64 48
+  let a : Binding := ⟨⟨"proof", 1, 1, digest⟩, #[0]⟩
+  let b : Binding := ⟨⟨"proof", 1, 2, digest⟩, #[0, 255]⟩
+  let hash : RecordIdentity.Digest := fun _ => digest
+  if !(decide (resolves hash [a.ref, a.ref] 4 [a])) ||
+      !(decide (resolves hash [b.ref] 4 [b])) ||
+      decide (resolves hash [a.ref, b.ref] 4 [a, b]) ||
+      decide (resolves hash [a.ref] 67108864 [a]) ||
+      decide (resolves (fun _ => []) [a.ref] 4 [a]) then
+    throw (IO.userError "ambiguous direct inventory")
+  let empty : Binding := ⟨⟨"proof", 1, 0, digest⟩, #[]⟩
+  let invalid : List Binding := [empty, { a with raw := #[256] }, { a with raw := #[0, 1] },
+    { a with ref := { a.ref with revision := 2 } }]
+  for x in invalid do
+    if decide (matchesRef hash x) then
+      throw (IO.userError "accepted invalid object bytes")
 
 private structure Probe where
   caseId : Nat
@@ -139,6 +182,7 @@ def main : IO Unit := do
   let records ← IO.FS.readFile "records.json"
   let suite ← IO.ofExcept (Json.parse records >>= (fromJson? (α := Suite)))
   checkIdentityLimits
+  checkObjectLimits
   let answers ← suite.hashes.mapM fun item => do
     let raw ← blob suite item.rawId
     return (item.header ++ raw.toList, item.digest)
@@ -168,4 +212,17 @@ def main : IO Unit := do
     let raw ← blob suite item.rawId
     let ref := RecordIdentity.identify hash item.kind raw
     let result := Json.mkObj [("caseId", toJson i), ("reference", toJson ref)]
+    IO.println result.compress
+
+  let externalAnswers := suite.objects.map fun x => (x.header ++ x.raw.toList, x.digest)
+  let resolveHash := lookupDigest (answers ++ externalAnswers)
+  for trial in suite.resolutions do
+    let some req := suite.requests[trial.requestId]? | throw (IO.userError "unknown request")
+    let some (item, b, packet) := inputs[req.recordId]? | throw (IO.userError "unknown record")
+    let raw ← blob suite req.rawId
+    let bindings ← trial.objectIds.mapM fun i => do
+      let some x := suite.objects[i]? | throw (IO.userError "unknown external object")
+      return ObjectResolution.Binding.mk x.ref x.raw
+    let ref := ObjectResolution.check resolveHash b item.context req.intent raw item.wire packet bindings
+    let result := Json.mkObj [("caseId", toJson trial.caseId), ("reference", toJson ref)]
     IO.println result.compress

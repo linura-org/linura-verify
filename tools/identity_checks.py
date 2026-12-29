@@ -30,9 +30,13 @@ def hashes(blobs, rows, requests, store_bytes):
     for kind, index in sorted(keys):
         data = bytes(blobs[index])
         require(0 < len(data) <= evidence.MAX_RECORD, "invalid hash fixture size")
-        header = f"linura-verify\0{kind}\0{1}\0{len(data)}\0".encode("ascii")
-        digest = sha256(header + data).hexdigest().encode("ascii")
-        yield dict(kind=kind, rawId=index, header=list(header), digest=list(digest))
+        yield dict(kind=kind, rawId=index, **answer(kind, data))
+
+
+def answer(kind, data):
+    header = f"linura-verify\0{kind}\0{1}\0{len(data)}\0".encode("ascii")
+    digest = sha256(header + data).hexdigest().encode("ascii")
+    return dict(header=list(header), digest=list(digest))
 
 
 def probes(suite):

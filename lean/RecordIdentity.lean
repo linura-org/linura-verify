@@ -18,28 +18,38 @@ def Kind.label : Kind → String
 
 abbrev Digest := Bytes → Bytes
 
-def usable (raw : Array Nat) : Prop :=
-  0 < raw.size ∧ raw.size ≤ maxRecord ∧ raw.toList.all (fun n => decide (n < 256)) = true
+def usableWithin (bound : Nat) (raw : Array Nat) : Prop :=
+  0 < raw.size ∧ raw.size ≤ bound ∧ raw.toList.all (fun n => decide (n < 256)) = true
 
-instance (raw : Array Nat) : Decidable (usable raw) := by
-  unfold usable
+instance (bound : Nat) (raw : Array Nat) : Decidable (usableWithin bound raw) := by
+  unfold usableWithin
   infer_instance
 
--- The revision is the ASCII digit 1. Count the entire record, including LF.
-def header (k : Kind) (size : Nat) : Bytes :=
-  ascii "linura-verify" ++ [0] ++ ascii k.label ++ [0, 49, 0] ++ digitsOf 8 size ++ [0]
+abbrev usable := usableWithin maxRecord
 
-def frame (k : Kind) (raw : Array Nat) : Bytes :=
-  header k raw.size ++ raw.toList
+-- The revision is the ASCII digit 1. Count the entire record, including LF.
+def headerFor (kind : String) (size : Nat) : Bytes :=
+  ascii "linura-verify" ++ [0] ++ ascii kind ++ [0, 49, 0] ++ digitsOf 8 size ++ [0]
+
+def frameFor (kind : String) (raw : Array Nat) : Bytes :=
+  headerFor kind raw.size ++ raw.toList
+
+def header (k : Kind) := headerFor k.label
+def frame (k : Kind) := frameFor k.label
+
+theorem frameForExact (kind : String) (raw : Array Nat) (small : raw.size < 10 ^ 8) :
+    (digitsOf 8 raw.size).foldl accumulate 0 = raw.size ∧
+    (frameFor kind raw).take (headerFor kind raw.size).length = headerFor kind raw.size ∧
+    (frameFor kind raw).drop (headerFor kind raw.size).length = raw.toList := by
+  unfold frameFor
+  rw [List.take_left, List.drop_left]
+  exact ⟨(digitFacts 8 raw.size small).2.2, rfl, rfl⟩
 
 theorem frameExact (k : Kind) (raw : Array Nat) (ok : usable raw) :
     (digitsOf 8 raw.size).foldl accumulate 0 = raw.size ∧
     (frame k raw).take (header k raw.size).length = header k raw.size ∧
     (frame k raw).drop (header k raw.size).length = raw.toList := by
-  have small : raw.size < 10 ^ 8 := Nat.lt_of_le_of_lt ok.2.1 (by decide)
-  unfold frame
-  rw [List.take_left, List.drop_left]
-  exact ⟨(digitFacts 8 raw.size small).2.2, rfl, rfl⟩
+  exact frameForExact k.label raw (Nat.lt_of_le_of_lt ok.2.1 (by decide))
 
 def identify (hash : Digest) (k : Kind) (raw : Array Nat) : Option ContentRef :=
   if usable raw then

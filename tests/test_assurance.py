@@ -1,4 +1,4 @@
-"""J1–J7 comparisons are development checks, never evidence for replay."""
+"""J1–J8 comparisons are development checks, never evidence for replay."""
 
 from collections import Counter
 from copy import deepcopy
@@ -9,7 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import assurance, evidence, identity_checks, native, reference_checks  # noqa: E402
+from tools import assurance, evidence, identity_checks, native, object_checks, reference_checks  # noqa: E402
 
 
 def differences(case):
@@ -199,6 +199,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertFalse(any("Admission" in path or "assurance" in path for path in native.CONSUMER_INPUTS))
         self.assertTrue({"lean/Reference.lean", "lean/RecordBinding.lean", "lean/RequestBinding.lean",
                          "lean/RecordIdentity.lean", "tools/identity_checks.py",
+                         "lean/ObjectResolution.lean", "tools/object_checks.py",
                          "tools/reference_checks.py"}.isdisjoint(native.CONSUMER_INPUTS))
 
 
@@ -334,6 +335,48 @@ class RecordChecks(unittest.TestCase):
                 self.assertIn((key, bytes(data)), seen)
         for _, trial, _ in self.trials:
             self.assertIn(("request", bytes(trial["raw"])), seen)
+
+    def test_resolution_uses_each_direct_object_once(self):
+        probes = list(object_checks.probes(self.records, self.trials))
+        by_name = {name: (data, expected) for name, data, expected in probes}
+        self.assertEqual(len(by_name), len(probes))
+        self.assertEqual({name: len(data[1]) for name, (data, ref) in by_name.items() if ref},
+                         {"roots-63": 19, "reordered": 19, "roots-63-credit": 19, "model": 16,
+                          "model-credit": 16, "both": 20, "wide": 34, "eight": 26})
+        (_, full), decision = by_name["roots-63"]
+        self.assertEqual(by_name["reordered"][1], decision)
+        for i, (ref, raw) in enumerate(full):
+            self.assertEqual(evidence.reference(ref["kind"], raw), ref)
+            label = f"{i}-{ref['kind']}"
+            self.assertEqual(by_name[f"missing-{label}"][0][1], full[:i] + full[i + 1:])
+            _, altered = by_name[f"changed-{label}"][0]
+            self.assertEqual(altered[i][0], ref)
+            self.assertEqual(len(altered[i][1]), len(raw))
+            self.assertNotEqual(altered[i][1], raw)
+        for label in ("undeclared", "duplicate", "conflict", "truncated", "revision", "wrong-kind",
+                      "both-missing-configuration", "wide-missing-configuration", "eight-missing-proof",
+                      "revoked", "digest-request", "v1"):
+            self.assertIsNone(by_name[label][1])
+        for label in ("revoked", "digest-request"):
+            self.assertEqual(by_name[label][0][1], full)
+
+    def test_resolution_transport_preserves_bindings_and_hashes_actual_bytes(self):
+        probes = list(object_checks.probes(self.records, self.trials))
+        suite = {}
+        object_checks.extend(suite, probes)
+        self.assertEqual(set(suite), {"objects", "resolutions"})
+        objects = suite["objects"]
+        for item in objects:
+            self.assertEqual(set(item), {"raw", "ref", "header", "digest"})
+            raw, kind = bytes(item["raw"]), item["ref"]["kind"]
+            self.assertEqual(bytes(item["digest"]).decode("ascii"), evidence.reference(kind, raw)["sha256"])
+            self.assertEqual(bytes(item["header"]).split(bytes([0])),
+                             [b"linura-verify", kind.encode(), b"1", str(len(raw)).encode(), b""])
+        for i, (trial, (_, (request, supplied), _)) in enumerate(zip(suite["resolutions"], probes, strict=True)):
+            self.assertEqual(set(trial), {"caseId", "requestId", "objectIds"})
+            self.assertEqual((trial["caseId"], trial["requestId"]), (i, request))
+            recovered = [(objects[j]["ref"], bytes(objects[j]["raw"])) for j in trial["objectIds"]]
+            self.assertEqual(recovered, [(reference_checks.literal(ref), raw) for ref, raw in supplied])
 
     def test_valid_request_can_disagree_with_an_accepted_packet(self):
         for label in ("declared-request", "missing-bridge", "roots-63-retargeted", "both-configuration-swap"):
