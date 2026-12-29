@@ -6,8 +6,8 @@ open Lean Elab Command
 
 /-- Definitional equality must justify both the exact spelling and the
     lowered tree. The checked input term supplies all five M0 obligations. -/
-def composeProof (name : Name) (source : String) (unit model spec witnesses : Expr)
-    (proof expected : Expr) : CommandElabM (Except String (Array Name)) := do
+def checkAndProject (name : Name) (source : String) (unit model spec witnesses : Expr)
+    (proof expected : Expr) : CommandElabM (Except String (Array Name × Expr)) := do
   let text := mkStrLit source
   let refl := mkConst ``Eq.refl [Level.succ Level.zero]
   let mapping := mkApp5 (mkConst ``R0.bridge) text unit model
@@ -18,15 +18,20 @@ def composeProof (name : Name) (source : String) (unit model spec witnesses : Ex
   let .error "kernel rejected proof" ← ProofReplay.checkOne `Replay.noBridge goal proof
     | return .error "model proof was not rejected at source scope"
   let term := mkApp2 (mkAppN (mkConst ``R0.compose) args) mapping proof
-  let checked ← ProofReplay.checkOne name goal term
-  let .ok axs := checked | return checked
-  -- Reuse the actual term, never a declaration assumed from earlier replay.
-  let projected := mkApp (mkAppN (mkConst ``R0.observable) args) term
-  match ← ProofReplay.checkOne (.str name "observable") expected projected with
-  | .error reason => return .error s!"caller guarantee: {reason}"
-  | .ok used =>
-    unless used.all (fun ax => axs.contains ax) do
-      return .error "caller guarantee added an axiom"
-    return .ok axs
+  match ← ProofReplay.checkOne name goal term with
+  | .error reason => return .error reason
+  | .ok axs =>
+    -- Reuse the actual term, never a declaration assumed from earlier replay.
+    let projected := mkApp (mkAppN (mkConst ``R0.observable) args) term
+    match ← ProofReplay.checkOne (.str name "observable") expected projected with
+    | .error reason => return .error s!"caller guarantee: {reason}"
+    | .ok used =>
+      unless used.all (fun ax => axs.contains ax) do
+        return .error "caller guarantee added an axiom"
+      return .ok (axs, projected)
+
+def composeProof (name : Name) (source : String) (unit model spec witnesses : Expr)
+    (proof expected : Expr) : CommandElabM (Except String (Array Name)) := do
+  return (← checkAndProject name source unit model spec witnesses proof expected).map Prod.fst
 
 end SourceReplay

@@ -22,10 +22,12 @@ def thresholdEntry : Entry :=
   ⟨thresholdUnit, thresholdUnit.body.lower, threshold, ⟨⟨255, 254, 255⟩, ⟨255, 255, 0⟩⟩⟩
 
 open Fixtures in
-def entries : List Entry := [
-  ⟨Sources.credit, creditModel, credit, creditCases⟩,
-  ⟨Sources.remaining, remainingModel, remaining, remainingCases⟩,
-  thresholdEntry]
+def creditEntry : Entry := ⟨Sources.credit, creditModel, credit, creditCases⟩
+
+open Fixtures in
+def remainingEntry : Entry := ⟨Sources.remaining, remainingModel, remaining, remainingCases⟩
+
+def entries : List Entry := [creditEntry, remainingEntry, thresholdEntry]
 
 /-- The kernel checks the index bound when the consumer constructs a goal. -/
 def atIndex (i : Nat) (h : decide (i < entries.length) = true) : Entry :=
