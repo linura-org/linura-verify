@@ -1,4 +1,4 @@
-"""J1–J6 comparisons are development checks, never evidence for replay."""
+"""J1–J7 comparisons are development checks, never evidence for replay."""
 
 from collections import Counter
 from copy import deepcopy
@@ -9,7 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import assurance, evidence, native, reference_checks  # noqa: E402
+from tools import assurance, evidence, identity_checks, native, reference_checks  # noqa: E402
 
 
 def differences(case):
@@ -198,6 +198,7 @@ class AdmissionTests(unittest.TestCase):
     def test_assurance_files_do_not_enter_public_replay(self):
         self.assertFalse(any("Admission" in path or "assurance" in path for path in native.CONSUMER_INPUTS))
         self.assertTrue({"lean/Reference.lean", "lean/RecordBinding.lean", "lean/RequestBinding.lean",
+                         "lean/RecordIdentity.lean", "tools/identity_checks.py",
                          "tools/reference_checks.py"}.isdisjoint(native.CONSUMER_INPUTS))
 
 
@@ -214,7 +215,8 @@ class RecordChecks(unittest.TestCase):
     def test_acceptance_and_limits(self):
         self.assertEqual({name for name, (_, ok) in self.checks.items() if ok},
                          {"model", "roots-63", "both", "wide", "eight", "declared-request",
-                          "model-credit", "roots-63-credit", "missing-bridge"})
+                          "model-credit", "roots-63-credit", "missing-bridge",
+                          "digest-request", "digest-graph", "digest-bundle"})
         for name, count in (("model", 5), ("roots-63", 6), ("both", 12), ("wide", 96), ("eight", 6)):
             case, _ = self.checks[name]
             rows = case["batch"]["rows"]
@@ -275,26 +277,70 @@ class RecordChecks(unittest.TestCase):
             self.assertEqual(evidence.decode(raw["bundle"])["graph"], decision["graph"])
 
     def test_request_profiles_and_names(self):
-        accepted = {name for name, (_, result) in self.requests.items() if result["accepted"]}
+        accepted = {name for name, (_, result) in self.requests.items() if result["identity"] is not None}
         self.assertEqual(accepted, {"model", "roots-63", "both", "wide", "eight",
                                     "model-credit", "roots-63-credit"})
         pairs = set()
         for name in accepted:
-            trial, _ = self.requests[name]
+            trial, result = self.requests[name]
+            self.assertTrue(result["accepted"])
             request = evidence.decode(bytes(trial["raw"]))
             pairs.add((request["profile"], request["entry"]))
             self.assertEqual(assurance.request_intent(request), trial["intent"])
             record = self.records[trial["recordId"]][1]
+            raw = bytes(record["packet"]["decision"])
+            self.assertEqual(result["identity"], reference_checks.literal(evidence.reference("decision", raw)))
             self.assertEqual(reference_checks.literal(evidence.record_ref("request", request)),
                              record["batch"]["expected"]["request"])
         self.assertEqual(pairs, {(p, f) for p in ("M0", "R0") for f in evidence.REGISTRY["functions"]})
+
+    def test_repeated_stale_digests_are_isolated_at_identity_check(self):
+        self.assertEqual({name for name, (_, r) in self.requests.items()
+                          if r["accepted"] and r["identity"] is None},
+                         {"digest-request", "digest-graph", "digest-bundle"})
+        for role in ("request", "graph", "bundle"):
+            trial, result = self.requests[f"digest-{role}"]
+            _, case, ok = self.records[trial["recordId"]]
+            self.assertTrue(ok and result["matched"])
+            self.assertFalse(differences(case["batch"]))
+            packet = dict(case["packet"], request=trial["raw"])
+            for key, expected in case["batch"]["expected"].items():
+                actual = reference_checks.literal(evidence.reference(key, bytes(packet[key])))
+                delta = {field for field in actual if actual[field] != expected[field]}
+                self.assertEqual(delta, {"sha256"} if key == role else set())
+            with self.assertRaisesRegex(ValueError, "stale link"):
+                evidence.check_chain(*(evidence.decode(bytes(packet[k]))
+                                       for k in ("request", "graph", "bundle", "decision")))
+
+    def test_hash_inputs_match_bytes_roles_and_published_vectors(self):
+        suite = assurance.transport(self.records, self.trials)
+        seen = set()
+        for _, item, expected in identity_checks.probes(suite):
+            self.assertEqual(set(item), {"rawId", "header", "kind", "digest"})
+            data = bytes(suite["blobs"][item["rawId"]])
+            key = item["kind"], data
+            self.assertNotIn(key, seen)
+            seen.add(key)
+            self.assertEqual(bytes(item["header"]).split(bytes([0])),
+                             [b"linura-verify", item["kind"].encode(), b"1", str(len(data)).encode(), b""])
+            self.assertEqual(bytes(item["digest"]).decode(), expected["sha256"])
+        for kind in ("request", "graph", "bundle", "decision"):
+            vector = (ROOT / "contracts/vectors/v1" / f"{kind}.json").read_bytes()
+            self.assertIn((kind, vector), seen)
+            for size in (1, 9, 10, 99, 100, 999, 1000):
+                self.assertIn((kind, bytes(i % 256 for i in range(size))), seen)
+        for _, case, _ in self.records:
+            for key, data in case["packet"].items():
+                self.assertIn((key, bytes(data)), seen)
+        for _, trial, _ in self.trials:
+            self.assertIn(("request", bytes(trial["raw"])), seen)
 
     def test_valid_request_can_disagree_with_an_accepted_packet(self):
         for label in ("declared-request", "missing-bridge", "roots-63-retargeted", "both-configuration-swap"):
             trial, result = self.requests[label]
             _, case, ok = self.records[trial["recordId"]]
             self.assertTrue(ok)
-            self.assertEqual(result, dict(valid=True, matched=False, accepted=False))
+            self.assertEqual(result, dict(valid=True, matched=False, accepted=False, identity=None))
             raw = bytes(trial["raw"])
             request = evidence.decode(raw)
             expected = case["batch"]["expected"]["request"]
@@ -313,13 +359,13 @@ class RecordChecks(unittest.TestCase):
         for label in ("prefix", "dash", "digit", "underscore"):
             for direction in ("ascending", "descending"):
                 _, result = self.requests[f"both-{label}-{direction}"]
-                self.assertEqual(result, dict(valid=direction == "ascending", matched=False, accepted=False))
+                self.assertEqual(result, dict(valid=direction == "ascending", matched=False, accepted=False, identity=None))
         for label in ("both-repeated", "both-duplicate-name", "both-reversed"):
             self.assertFalse(self.requests[label][1]["valid"])
 
     def test_transport_preserves_every_batch_and_hides_results(self):
-        data = json.loads(assurance.transport(self.records, self.trials))
-        self.assertEqual(set(data), {"batches", "checks", "requests", "blobs"})
+        data = json.loads(evidence.canonical(assurance.transport(self.records, self.trials)))
+        self.assertEqual(set(data), {"batches", "checks", "requests", "blobs", "hashes"})
         self.assertLess(len(data["batches"]), len(self.records))
         blobs = data["blobs"]
         self.assertEqual(len(set(map(bytes, blobs))), len(blobs))
@@ -340,7 +386,7 @@ class RecordChecks(unittest.TestCase):
         lines = [evidence.canonical(dict(caseId=i, recordId=trial["recordId"], **expected))
                  for i, (_, trial, expected) in enumerate(checks)]
         assurance.compare_requests(checks, lines)
-        for field in ("caseId", "recordId", "valid", "matched", "accepted"):
+        for field in ("caseId", "recordId", "valid", "matched", "accepted", "identity"):
             changed = json.loads(lines[0])
             changed[field] = 1 if field.endswith("Id") else not changed[field]
             with self.assertRaises(ValueError):

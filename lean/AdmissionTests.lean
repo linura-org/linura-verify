@@ -1,4 +1,4 @@
-import RequestBinding
+import RecordIdentity
 
 open Lean Admission
 
@@ -17,6 +17,9 @@ run_cmd do
       ``Admission.RequestBinding.acceptsAll, ``Admission.RequestBinding.requestExact,
       ``Admission.RequestBinding.allExact, ``Admission.RequestBinding.uniqueRecords,
       ``Admission.RequestBinding.namedCoverage,
+      ``Admission.RecordIdentity.identify, ``Admission.RecordIdentity.frameExact,
+      ``Admission.RecordIdentity.identifyExact, ``Admission.RecordIdentity.check,
+      ``Admission.RecordIdentity.checkExact, ``Admission.RecordIdentity.derivedLinks,
       ``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
       ``Admission.referenceBinding, ``Admission.requiredGoal, ``Admission.checkedCandidate,
       ``Admission.rowFacts, ``Admission.coverage, ``Admission.evidenceBound, ``Admission.premise,
@@ -73,16 +76,40 @@ private structure RequestCase where
   rawId : Nat
   deriving FromJson
 
+private structure HashInput where
+  kind : RecordIdentity.Kind
+  rawId : Nat
+  header : List Nat
+  digest : List Nat
+  deriving FromJson
+
 private structure Suite where
   batches : Array Batch
   blobs : Array (Array Nat)
   checks : Array RecordCase
   requests : Array RequestCase
+  hashes : Array HashInput
   deriving FromJson
 
 private def blob (suite : Suite) (index : Nat) : IO (Array Nat) := do
   let some raw := suite.blobs[index]? | throw (IO.userError "unknown record bytes")
   return raw
+
+-- The development adapter supplies SHA-256 answers for exact byte strings.
+-- Never select a digest using only a record index, kind or declared size.
+private def lookupDigest (answers : Array (List Nat × List Nat)) (input : List Nat) : List Nat :=
+  match answers.find? (fun row => RecordBinding.same row.1 input) with
+  | some row => row.2
+  | none => []
+
+private def checkIdentityLimits : IO Unit := do
+  let digits := List.replicate 64 48
+  for bad in [[], digits.tail, 48 :: digits, List.replicate 64 65] do
+    if (RecordIdentity.identify (fun _ => bad) .decision #[10]).isSome then
+      throw (IO.userError "accepted missing or malformed digest")
+  for raw in [#[], #[256], Array.replicate (Admission.Reference.maxRecord + 1) 0] do
+    if (RecordIdentity.identify (fun _ => digits) .request raw).isSome then
+      throw (IO.userError "accepted invalid record bytes")
 
 private structure Probe where
   caseId : Nat
@@ -111,6 +138,11 @@ def main : IO Unit := do
     IO.println result.compress
   let records ← IO.FS.readFile "records.json"
   let suite ← IO.ofExcept (Json.parse records >>= (fromJson? (α := Suite)))
+  checkIdentityLimits
+  let answers ← suite.hashes.mapM fun item => do
+    let raw ← blob suite item.rawId
+    return (item.header ++ raw.toList, item.digest)
+  let hash := lookupDigest answers
   let inputs ← suite.checks.mapM fun item => do
     let some b := suite.batches[item.batchId]? | throw (IO.userError "unknown batch")
     let graph ← blob suite item.graphId
@@ -125,8 +157,15 @@ def main : IO Unit := do
     let some (item, b, packet) := inputs[trial.recordId]? | throw (IO.userError "unknown record")
     let raw ← blob suite trial.rawId
     let accepted := Admission.RequestBinding.acceptsAll b item.context trial.intent raw item.wire packet
+    let identity := RecordIdentity.check hash b item.context trial.intent raw item.wire packet
     let result := Json.mkObj [("caseId", toJson trial.caseId), ("recordId", toJson item.caseId),
       ("valid", toJson (Admission.RequestBinding.validRequest trial.intent)),
       ("matched", toJson (Admission.RequestBinding.requestOK b item.context trial.intent raw)),
-      ("accepted", toJson accepted)]
+      ("accepted", toJson accepted), ("identity", toJson identity)]
+    IO.println result.compress
+  for i in [:suite.hashes.size] do
+    let some item := suite.hashes[i]? | throw (IO.userError "unknown hash input")
+    let raw ← blob suite item.rawId
+    let ref := RecordIdentity.identify hash item.kind raw
+    let result := Json.mkObj [("caseId", toJson i), ("reference", toJson ref)]
     IO.println result.compress

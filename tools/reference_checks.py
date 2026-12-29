@@ -88,8 +88,8 @@ def literal(ref):
     return dict(ref, sha256=list(ref["sha256"].encode("ascii")))
 
 
-def compare(probes, lines):
-    require(len(lines) == len(probes), "incomplete J3 output")
+def compare(probes, lines, *, stage="J3"):
+    require(len(lines) == len(probes), f"incomplete {stage} output")
     for index, ((name, _, expected), line) in enumerate(zip(probes, lines, strict=True)):
         actual = json.loads(line, object_pairs_hook=unique_object)
         if expected is not None:
