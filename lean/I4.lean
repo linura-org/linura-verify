@@ -83,16 +83,36 @@ theorem includeInputs {outer inner : Domain} (h : contains outer inner = true)
 /-- For every original input the new contract must apply, and every
     permitted return must meet the original postcondition. Both profiles
     require termination, success and no effects. -/
-def Implies (offered required : Domain) (result expected : Band) : Prop :=
+def Includes (offered required : Domain) (result expected : Band) : Prop :=
   ∀ xs, accepts required xs = true → accepts offered xs = true ∧
     ∀ y, inside result y = true → inside expected y = true
+
+abbrev Execution := List Nat → Except M0.Fault Nat → List String → Prop
+
+def Guarantees (f : Execution) (domain : Domain) (result : Band) : Prop :=
+  ∀ xs, accepts domain xs = true →
+    (∃ r t, f xs r t) ∧ ∀ r t, f xs r t → ∃ y, inside result y = true ∧ r = .ok y ∧ t = []
+
+def Implies (a b : Domain) (r s : Band) : Prop :=
+  Includes a b r s ∧ ∀ f, Guarantees f a r → Guarantees f b s
+
+theorem transfer {a b : Domain} {r s : Band} (edge : Includes a b r s) :
+    ∀ f, Guarantees f a r → Guarantees f b s := by
+  intro f offered xs legal
+  obtain ⟨allowed, outputs⟩ := edge xs legal
+  obtain ⟨progress, valid⟩ := offered xs allowed
+  refine ⟨progress, ?_⟩
+  intro outcome events ran
+  obtain ⟨y, mem, value, silent⟩ := valid outcome events ran
+  exact ⟨y, outputs y mem, value, silent⟩
 
 def sufficient (a b : Domain) (r s : Band) := contains a b && covers s r
 
 theorem strengthen (a b : Domain) (r s : Band) (h : sufficient a b r s = true) :
     Implies a b r s := by
   rw [sufficient, Bool.and_eq_true] at h
-  exact fun xs mem => ⟨includeInputs h.1 xs mem, includeValue h.2⟩
+  have edge : Includes a b r s := fun xs mem => ⟨includeInputs h.1 xs mem, includeValue h.2⟩
+  exact ⟨edge, transfer edge⟩
 
 def violates (a b : Domain) (r s : Band) (xs : List Nat) (y : Nat) :=
   (accepts b xs && inside r y) && !(accepts a xs && inside s y)
@@ -101,7 +121,7 @@ theorem refute (a b : Domain) (r s : Band) (xs : List Nat) (y : Nat)
     (h : violates a b r s xs y = true) : ¬ Implies a b r s := by
   intro edge
   rw [violates, Bool.and_eq_true, Bool.and_eq_true] at h
-  have both := edge xs h.1.1
+  have both := edge.1 xs h.1.1
   have impossible := h.2
   rw [both.1, both.2 y h.1.2] at impossible
   cases impossible

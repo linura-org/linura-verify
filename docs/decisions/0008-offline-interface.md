@@ -26,7 +26,7 @@ Use `--expect-plan` when review and replay happen at different times. Keep the r
 
 ## Reviewing a guarantee
 
-I3 extends the diagnostic output of `explain` and `diff`. Both commands still accept only internally consistent R0 plan or replay snapshots for the two supported entries on the pinned target. They read each input once. Neither runs the checker. The JSON field `diagnostic_only` is always true.
+I3 extends the diagnostic output of `explain` and `diff`. For I3, both commands accept internally consistent R0 plan or replay snapshots for the two supported entries on the pinned target. They read each input once. Neither runs the checker. The JSON field `diagnostic_only` is always true.
 
 For each entry, `explain` connects the [requested guarantee](../../ARCHITECTURE.md#reviewing-the-top-level-theorem) to the root, specification, source-to-model direction, target configuration and exact input references. Each claim names its statement reference, theorem field, prerequisites, assumptions and recorded reasons. The local readings of [the two formulas](../../lean/Arithmetic.lean) describe the intended requirements. They cannot authenticate a historical definition with the same name.
 
@@ -43,7 +43,7 @@ The domain is the full byte square. Cases and branch witnesses supplement the un
 
 For two replays, `assumption_changes` pairs the recorded descriptions with the claims that use each premise. `axiom_changes` lists additions and removals for that root. Both are `null` when either inventory is unavailable. An empty object means both inventories were present and agreed. A changed policy reference still requires review even when the descriptions are unavailable. The existing `invalidated` list reports statement identity changes, which can be broader than the claims using a changed premise.
 
-Implication remains `unproved`. A different proof packet, fewer axioms or a smaller set of required examples cannot establish that a replacement preserves or strengthens the guarantee. Review the actual definitions and replay under the intended policy. The CLI and library belong to the [checker inventory](../../tools/native.py), so upgrading them changes checker and subject identities. Review the new plan before [policy migration](0010-local-trust.md#migration-and-evaluation).
+For R0 snapshots, implication remains `unproved`. Use [I4](0022-checked-comparisons.md) to compare explicit multi-target contracts with fresh kernel checks. A different proof packet, fewer axioms or a smaller set of required examples cannot establish that a replacement preserves or strengthens the guarantee. Review the actual definitions and replay under the intended policy. The CLI and library belong to the [checker inventory](../../tools/native.py), so upgrading them changes checker and subject identities. Review the new plan before [policy migration](0010-local-trust.md#migration-and-evaluation).
 
 ## Call the library
 
@@ -63,7 +63,7 @@ The library returns the same objects emitted by `--json`. It raises on unsuccess
 
 ## Process and data boundaries
 
-The CLI writes one report to standard output. Use `--json` after the command name for compact, sorted JSON terminated by LF. Tool traces go to standard error. Never combine the streams for machine input. Command reports use the local envelope with format `linura-verify.local/v1` and an explicit operation. Plan and replay reports contain the existing [metadata records](../evidence-format.md) for both entries. Policy and receipt files have [separate format identifiers](0010-local-trust.md). Files larger than 1 MiB, duplicate fields, unknown revisions, truncated records and inconsistent links fail inspection.
+The CLI writes one report to standard output. Use `--json` after the command name for compact, sorted JSON terminated by LF. Tool traces go to standard error. Never combine the streams for machine input. R0 command reports use the local envelope with format `linura-verify.local/v1` and an explicit operation. Plan and replay reports contain the existing [metadata records](../evidence-format.md) for both entries. Policy and receipt files have [separate format identifiers](0010-local-trust.md). Files larger than 1 MiB, duplicate fields, unknown revisions, truncated records and inconsistent links fail inspection.
 
 | Exit | Meaning |
 | --- | --- |

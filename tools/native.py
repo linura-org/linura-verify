@@ -604,6 +604,8 @@ def check_interface(root, env, packet, plans):
     for args in (("explain", "replay.json"), ("diff", "plan.json", "replay.json")):
         expected = getattr(verification, args[0])(*(root / name for name in args[1:]))
         repository.require(call(*args) == evidence.canonical(expected), "CLI and library reports differ")
+    from tools import i4
+    i4.check_interface(root, call)
     print("Offline CLI matched the library and replayed an explicit packet against the saved plan.", flush=True)
     copy_inputs(root, ("ARCHITECTURE.md", "ROADMAP.md", "docs/qualification.md"))
     try:

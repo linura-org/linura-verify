@@ -1,4 +1,4 @@
-"""Offline R0 operations. Only replay invokes the consumer on a proof packet."""
+"""Offline R0 operations and diagnostic contract review."""
 
 from hashlib import sha256
 import json
@@ -15,6 +15,7 @@ from tools.repository import require
 from tools.source_decision import ref
 
 FORMAT = "linura-verify.local/v1"
+MATRIX_FORMAT = "linura-verify.guarantees/v1"
 STATUS = {"INVALID": 2, "REFUTED": 3, "UNSUPPORTED": 4, "INCONCLUSIVE": 5, "ACCEPTED": 0}
 
 
@@ -169,7 +170,20 @@ def _validate_snapshot(report):
 
 def inspect_snapshot(path):
     """Read a diagnostic snapshot for inspection or comparison, never as proof."""
-    return validate_snapshot(policy_io.read_record(path, evidence.MAX_RECORD, "report"))
+    return validate_snapshot(_read_report(path))
+
+
+def _read_report(path):
+    return policy_io.read_record(path, evidence.MAX_RECORD, "report")
+
+
+def _matrix_driver(report):
+    require(report.get("format") == MATRIX_FORMAT, "unknown review format")
+    try:
+        from tools import i4
+    except ImportError as exc:
+        raise native.MissingPrerequisite("I4 review modules are unavailable") from exc
+    return i4
 
 
 def _plan_id(plans):
@@ -198,8 +212,11 @@ def _guarantee(item):
 
 
 def explain(path):
-    """Trace each recorded source guarantee to its obligations without replaying evidence."""
-    snapshot = inspect_snapshot(path)
+    """Inspect recorded R0 guarantees or a multi-target contract revision without replay."""
+    snapshot = _read_report(path)
+    if snapshot.get("format") != FORMAT:
+        return _matrix_driver(snapshot).explain(snapshot)
+    validate_snapshot(snapshot)
     entries = {}
     for entry, item in snapshot["plans"].items():
         rows = []
@@ -249,9 +266,18 @@ def _change_kind(a, b, results, assumptions, axioms):
     return "evidence_only" if all(results) else "recording"
 
 
-def diff(before, after):
-    """Compare recorded scope, premises and evidence without proving implication."""
-    left, right = inspect_snapshot(before), inspect_snapshot(after)
+def diff(before, after, *, check_implication=False):
+    """Compare R0 snapshots or two contract matrices. Only matrices support fresh implication checks."""
+    left, right = _read_report(before), _read_report(after)
+    require(left.get("format") == right.get("format"), "incompatible report formats")
+    if left.get("format") != FORMAT:
+        i4 = _matrix_driver(left)
+        if check_implication:
+            _platform()
+        return i4.compare(left, right, checked=check_implication)
+    require(not check_implication, "historical R0 snapshots cannot prove implication")
+    validate_snapshot(left)
+    validate_snapshot(right)
     entries = {}
     for entry in native.ENTRIES:
         a, b = (snapshot["plans"][entry] for snapshot in (left, right))

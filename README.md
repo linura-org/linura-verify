@@ -22,6 +22,8 @@ Use `--profile a5` to inspect [mixed scalar signatures](docs/decisions/0020-scal
 
 The full offline check also [lowers scalar calls](docs/decisions/0021-scalar-lowering.md) and verifies that the typed stack program preserves results and arithmetic faults.
 
+Compare [contract revisions across targets](docs/decisions/0022-checked-comparisons.md) with `python3 -I -B tools/verify.py diff profiles/i4/before.json profiles/i4/after.json`. Add `--check-implication` for fresh Lean checks in both directions.
+
 ## Run the example
 
 The example requires Python 3.10 or later. Run it from the repository root.
