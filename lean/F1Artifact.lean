@@ -5,11 +5,22 @@ import Arithmetic
 namespace F1
 open M0
 
+/-- Slots are natural numbers, including beyond the byte range. Use the
+    source decimal renderer for each digit so the kernel can reduce the
+    spelling without invoking a runtime number formatter. -/
+private def digits : Nat → Nat → String
+  | 0, _ => ""
+  | fuel + 1, n =>
+    let last := R0.decimal ⟨n % 10, Nat.lt_trans (Nat.mod_lt n (by decide : 0 < 10)) (by decide)⟩
+    if n < 10 then last else digits fuel (n / 10) ++ last
+
+def slotText (n : Nat) := digits (n + 1) n
+
 /-- Postfix instruction stream. Sequencing is concatenation and nested
     branches have explicit delimiters. Only checked operators are emitted. -/
 def Code.render {n} : {i j : Nat} → Code n i j → String
   | _, _, .push v => "push " ++ R0.decimal v ++ "\n"
-  | _, _, .load i => "load " ++ toString i.val ++ "\n"
+  | _, _, .load i => "load " ++ slotText i.val ++ "\n"
   | _, _, .op .add => "add.checked\n"
   | _, _, .op .sub => "sub.checked\n"
   | _, _, .op .wrap => "add.wrap\n"

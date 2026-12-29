@@ -16,11 +16,17 @@ run_cmd do
     let args := #[mkStrLit row.source, image, f, spec, target]
     let goal := mkAppN (mkConst ``Certified) args
     let binding := mkApp2 (mkConst ``Eq.refl [Level.succ Level.zero]) (mkConst ``String) image
+    let expected := mkApp3 (mkConst ``Eq [Level.succ Level.zero]) (mkConst ``String)
+      (mkApp (mkConst ``artifact) target) image
+    match ← ProofReplay.checkOne `Replay.image expected binding with
+    | .ok _ => pure ()
+    | .error reason => throwError "F1 image {e.unit.name}: {reason}"
     let bridge := mkApp (mkConst ``preserves) f
     let partialProof := mkApp2 (mkAppN (mkConst ``certify) args) row.proof binding
     let root := Name.str `Replay (e.unit.name ++ "F1")
-    let .ok axs ← ProofReplay.checkOne root goal (mkApp partialProof bridge)
-      | throwError "F1 target proof failed: {e.unit.name}"
+    let axs ← match ← ProofReplay.checkOne root goal (mkApp partialProof bridge) with
+      | .ok used => pure used
+      | .error reason => throwError "F1 target {e.unit.name}: {reason}"
     let .error "kernel rejected proof" ← ProofReplay.checkOne root goal partialProof
       | throwError "F1 incomplete proof passed"
     results := results.push (Json.mkObj [("source", row.report), ("axioms", toJson (axs.map Name.toString))])

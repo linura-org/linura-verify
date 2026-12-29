@@ -59,6 +59,7 @@ def exercise(work, stage, build, isolated, execute, models, corpus, packet, rows
         a1.compare(models, corpus, actual)
         artifacts = images(work, models)
 
+    build("F1Tests")
     with phase("f1.replay", checker=checker, entries=len(models)):
         image = artifacts["credit"]
         changed = image.replace(b"add.checked\n", b"add.wrap\n", 1)
@@ -66,12 +67,11 @@ def exercise(work, stage, build, isolated, execute, models, corpus, packet, rows
         path = work / "credit.f1"
         try:
             path.write_bytes(changed)
-            a1.replay_packet(work, isolated, "F1Replay.lean", packet, "F1 target proof failed: credit")
+            a1.replay_packet(work, isolated, "F1Replay.lean", packet, "F1 image credit: kernel rejected proof")
         finally:
             path.write_bytes(image)
         report = a1.replay_packet(work, isolated, "F1Replay.lean", packet)
         outcomes = findings(report, rows)
-    build("F1Tests")
     require(images(work, models) == artifacts, "changed F1 artifacts")
     for key, original in inputs.items():
         path = native.ROOT / key
