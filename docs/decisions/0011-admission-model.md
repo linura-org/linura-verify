@@ -20,15 +20,33 @@ The rank is the position of a claim in a proposed dependency order. A bad orderi
 
 A graph can have a correct digest in a decision and an incorrect declared length. On the complete six-goal fixture, increasing the length by one byte leaves the digest untouched. Python rejects the stale link. The original adapter discarded the length, so Lean saw the same input twice.
 
-The [adapter](../../tools/assurance.py) now carries the kind, revision, byte count and digest of each [content reference](../evidence-format.md#content-references) used in the comparison. The adapter preserves digest equality by assigning each distinct digest its own number within a case. It retains the other fields literally. The consumer computes one reference per request, graph and bundle. Lean checks the request reference in three places, the graph reference in two and the bundle reference in the decision. Checker approval compares full references. Revocation continues to match digests, so a length change cannot lift a denial.
+The [adapter](../../tools/assurance.py) now carries the kind, revision, byte count and digest of each [content reference](../evidence-format.md#content-references) used in the comparison. The original J2 adapter assigned each distinct digest a number within a case. J3 keeps the literal digest for byte comparison. The consumer computes one reference per request, graph and bundle. Lean checks the request reference in three places, the graph reference in two and the bundle reference in the decision. Checker approval compares full references. Revocation continues to match digests, so a length change cannot lift a denial.
 
 For each of the six links the corpus changes one field at a time. It recomputes references to the changed record downstream. Wrong kinds and revisions fail schema validation. Wrong lengths and digests fail link comparison. The [regressions](../../tests/test_assurance.py) check that exactly one field on one edge differs after projection.
 
 Twenty further controls start from a complete typed batch. They change a statement, checker approval or one of the three references in a simulated checker observation, leaving the other side of the comparison fixed. These controls test Lean alone. The metadata findings contain positional outcomes and cannot independently attest to what a kernel checked. Matching the origin reference also leaves authentication of the origin to the consumer.
 
+## J3 bounded reference decoding
+
+The [Lean decoder](../../lean/Reference.lean) reads one embedded reference from a byte array. The caller identifies the enclosing field. The largest legal encoding is 130 bytes, including an eight-digit size, the 13-character kind `configuration` and a 64-digit digest. The final LF belongs to the enclosing record. Request, graph and bundle links have the smaller [metadata limit](../evidence-format.md#bytes-and-limits). A payload can name either a proof or a witness.
+
+The decoder checks the array size before extracting a candidate. It checks the field role, revision, positive size, size limit and lowercase hex digits, then compares every input byte with the canonical encoding. A candidate extracted from noncanonical text cannot pass by normalizing it.
+
+| Lean result | Consequence |
+| --- | --- |
+| `decodeSound` | Every successful decode respects the width and field constraints and reproduces the exact input bytes. |
+| `malformed` | A slice with no permitted canonical interpretation returns no reference. |
+| `wireBinding` | Acceptance requires the J2 verdict and canonical bytes for all six links to the three consumer records. |
+
+The [comparison cases](../../tools/reference_checks.py) replace one reference inside a complete fixture and pass the record to the existing Python decoder. Lean receives the same slice and field role without the expected answer. Cases cover all 18 embedded kinds, both size limits, every proper prefix of a maximum-width reference, all 256 values at a digest position, duplicate fields and noncanonical spellings. A decision has no incoming link in v1.
+
+The admission tests separately compare the typed and byte-checked verdicts. On a complete batch, truncating any link or changing its declared size must leave the typed verdict accepted and make the byte-checked verdict invalid.
+
+The caller still supplies the slice boundaries and role. The proof concerns successful decoding. It does not prove that extraction succeeds on every legal input, decode entire records, recompute digests or bound memory used by the test transport. The public checker continues to use Python.
+
 ## Comparing implementations
 
-Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count and the separate J2 substitution count before the Rust corpus results.
+Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, the J2 substitutions and J3 reference results before the Rust corpus results.
 
 The [adapter](../../tools/assurance.py) starts from the [four published records](../../contracts/vectors/README.md). It reconstructs expected links from canonical bytes and obtains required dependencies from the registry. It assigns equal identifiers the same natural number within each case. The [adapter tests](../../tests/test_assurance.py) check that the assignment preserves both equality and inequality. The Lean program receives the typed inputs without the expected verdict.
 
@@ -40,4 +58,4 @@ Compare the disposition, global issues and per-row reason sets on completed deci
 
 The proof assumes that the consumer chose the right subject, target configurations, registry, mandatory bridge, assumptions and statements. It treats the checker and payload identifiers as opaque and assumes that the supplied outcomes came from checking those candidates. In particular, a fabricated `CHECKED` input cannot serve as a proof in public replay.
 
-The byte decoder, identity computation and symbol assignment, positional pairing, resource checks, mapping of issues to flags, freshness checks and Python implementation remain outside the refinement proof. Both sides share some inputs and the tests use simulated outcomes. An independent kernel and a proof connecting the decoder and executable checker to this model remain future work. The build driver is part of the existing checker identity, so review new plans and [migrate prior evidence](0010-local-trust.md#migration-and-evaluation) before policy-bound use.
+Whole-record decoding, identity computation, symbol assignment, positional pairing, resource checks, mapping of issues to flags, freshness checks and Python implementation remain outside the refinement proof. Both sides share some inputs and the tests use simulated outcomes. An independent kernel and a proof connecting the decoder and executable checker to this model remain future work. The build driver is part of the existing checker identity, so review new plans and [migrate prior evidence](0010-local-trust.md#migration-and-evaluation) before policy-bound use.

@@ -1,10 +1,12 @@
-import Admission
+import Reference
 
 open Lean Admission
 
 -- Audit the transitive proof dependencies of the named results at build time.
 run_cmd do
-  for name in [``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
+  for name in [``Admission.Reference.decodeSound, ``Admission.Reference.malformed,
+      ``Admission.Reference.wireBinding,
+      ``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
       ``Admission.referenceBinding, ``Admission.requiredGoal, ``Admission.checkedCandidate,
       ``Admission.rowFacts, ``Admission.coverage, ``Admission.evidenceBound, ``Admission.premise,
       ``Admission.allEligible, ``Admission.noConflict, ``Admission.transitive, ``Admission.acyclic] do
@@ -21,6 +23,13 @@ private def label : Verdict → String
 private structure Sample where
   caseId : Nat
   batch : Batch
+  wire : Admission.Reference.WireLinks
+  deriving FromJson
+
+private structure Probe where
+  caseId : Nat
+  role : String
+  raw : Array Nat
   deriving FromJson
 
 -- Only generated development inputs enter this process. No proof import.
@@ -31,7 +40,14 @@ def main : IO Unit := do
     let b := sample.batch
     let result := Json.mkObj [
       ("caseId", toJson sample.caseId),
+      ("wireDisposition", toJson (label (Admission.Reference.evaluateWire b sample.wire))),
       ("disposition", toJson (label (Admission.evaluate b))),
       ("issues", toJson b.issues),
       ("reasons", toJson (b.rows.map fun r => (Admission.reasons b r).eraseDups))]
+    IO.println result.compress
+  let input ← IO.FS.readFile "references.json"
+  let probes ← IO.ofExcept (Json.parse input >>= (fromJson? (α := Array Probe)))
+  for probe in probes do
+    let decoded := Admission.Reference.decode probe.role probe.raw
+    let result := Json.mkObj [("caseId", toJson probe.caseId), ("reference", toJson decoded)]
     IO.println result.compress

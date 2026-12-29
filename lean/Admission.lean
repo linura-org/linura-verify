@@ -15,13 +15,13 @@ inductive Code where
   | MISSING_BRIDGE | OPEN_GOAL | PROOF_AND_REFUTATION
   deriving DecidableEq, FromJson, ToJson
 
--- A digest is an equality symbol. Neither length nor revision is interned.
+-- Keep the literal digest for comparison with the decoded reference.
 structure ContentRef where
   kind : String
   revision : Nat
   bytes : Nat
-  sha256 : Nat
-  deriving DecidableEq, FromJson
+  sha256 : String
+  deriving DecidableEq, FromJson, ToJson
 
 structure Key where
   target : Nat
@@ -83,7 +83,7 @@ structure Batch where
   expected : Records
   observed : Links
   approved : List ContentRef
-  revoked : List Nat
+  revoked : List String
   rows : List Row
   issues : List Code
   deriving FromJson

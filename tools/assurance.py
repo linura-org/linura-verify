@@ -1,4 +1,4 @@
-"""J1/J2 development comparisons only. The Lean result cannot authorize a request."""
+"""J1–J3 development comparisons only. The Lean result cannot authorize a request."""
 
 from copy import deepcopy
 from graphlib import TopologicalSorter
@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from tools import evidence, trust
+from tools import evidence, reference_checks, trust
 from tools.evidence import canonical, reference
 from tools.repository import require, unique_object
 
@@ -237,13 +237,14 @@ def compare(samples, output):
     require(len(lines) == len(samples) and output.endswith(b"\n"), "incomplete J1 output")
     for index, ((name, batch, expected), line) in enumerate(zip(samples, lines, strict=True)):
         actual = json.loads(line, object_pairs_hook=unique_object)
-        require(type(actual) is dict and set(actual) == {"caseId", "disposition", "issues", "reasons"}
+        require(type(actual) is dict and set(actual) == {"caseId", "disposition", "wireDisposition", "issues", "reasons"}
                 and type(actual["caseId"]) is int and actual["caseId"] == index, f"wrong J1 output: {name}")
         require(type(actual["issues"]) is list and type(actual["reasons"]) is list
                 and len(actual["reasons"]) == len(batch["rows"])
                 and all(type(row) is list and row for row in actual["reasons"]), f"incomplete J1 rows: {name}")
         actual["reasons"] = [sorted(row) for row in actual["reasons"]]
-        require(all(actual[k] == v for k, v in expected.items()), f"admission disagreement: {name}")
+        require(actual["wireDisposition"] == expected.get("wireDisposition", expected["disposition"])
+                and all(actual[k] == v for k, v in expected.items()), f"admission disagreement: {name}")
 
 
 def symbols(batch):
@@ -251,7 +252,7 @@ def symbols(batch):
     table = {}
 
     def encode(value, field=None):
-        if field in ("kind", "code", "issues", "revision", "bytes"):
+        if field in ("kind", "code", "issues", "revision", "bytes", "sha256", "revoked"):
             return value
         if isinstance(value, str):
             return table.setdefault(value, len(table))
@@ -262,28 +263,50 @@ def symbols(batch):
     return encode(dict(batch, bridge="B"))
 
 
+def reference_probes():
+    records = vectors()
+    # The published bundle is empty. Reuse the existing proof and witness fixture.
+    set_outcomes(records, 0, ["CHECKED", "COUNTEREXAMPLE"])
+    relink(records)
+    return reference_checks.probes(records)
+
+
 def run(compiler, root, work, run_tool):
     """Use only staged Lean sources and generated cases, with a fresh module path."""
     work.mkdir()
     env = dict(LEAN_PATH=str(work), PATH="/usr/bin:/bin", HOME=str(work), TMPDIR=str(work), LANG="C.UTF-8")
     flags = [compiler, "-DwarningAsError=true"]
-    for name in ("Admission", "AdmissionTests"):
+    for name in ("Admission", "Reference", "AdmissionTests"):
         filename = f"{name}.lean"
         (work / filename).write_bytes((root / "lean" / filename).read_bytes())
-    run_tool([*flags, "-o", "Admission.olean", "Admission.lean"], env=env, cwd=work)
+    for name in ("Admission", "Reference"):
+        run_tool([*flags, "-o", f"{name}.olean", f"{name}.lean"], env=env, cwd=work)
     samples = list(corpus())
-    accepted = next(batch for name, batch, result in samples
-                    if name == "roots-63" and result["disposition"] == "ACCEPTED")
+    _, accepted, verdict = next(row for row in samples if row[0] == "roots-63")
+    require(verdict["disposition"] == "ACCEPTED", "missing positive reference control")
     controls = list(binding_controls(accepted))
     cases = samples + controls
-    data = canonical([dict(caseId=i, batch=symbols(case)) for i, (_, case, _) in enumerate(cases)])
-    require(len(data) <= 8 * evidence.MAX_RECORD, "oversized J1 corpus")
+    inputs = [dict(caseId=i, batch=symbols(case), wire=reference_checks.wire(case))
+              for i, (_, case, _) in enumerate(cases)]
+    for name, wire in reference_checks.controls(accepted):
+        inputs.append(dict(caseId=len(inputs), batch=symbols(accepted), wire=wire))
+        cases.append((name, accepted, dict(verdict, wireDisposition="INVALID")))
+    probes = list(reference_probes())
+    data = canonical(inputs)
+    raw = canonical([dict(caseId=i, **probe) for i, (_, probe, _) in enumerate(probes)])
+    require(len(data) + len(raw) <= 8 * evidence.MAX_RECORD, "oversized admission corpus")
     (work / "cases.json").write_bytes(data)
+    (work / "references.json").write_bytes(raw)
     try:
         output = run_tool([*flags, "--run", "AdmissionTests.lean"], env=env, cwd=work, limit=evidence.MAX_RECORD)
     except subprocess.CalledProcessError as exc:
         print((exc.output or b"")[:4096].decode("utf-8", "replace"), flush=True)
         raise
-    compare(cases, output)
+    lines = output.splitlines(keepends=True)
+    require(output.endswith(b"\n"), "unterminated admission output")
+    compare(cases, b"".join(lines[:len(cases)]))
+    reference_checks.compare(probes, lines[len(cases):])
     print(f"J1 admission model matched {len(samples)} Python cases.", flush=True)
     print(f"J2 rejected {len(controls)} typed reference substitutions.", flush=True)
+    print(f"J3 matched {len(probes)} reference slices and rejected "
+          f"{len(cases) - len(samples) - len(controls)} wire substitutions.", flush=True)
