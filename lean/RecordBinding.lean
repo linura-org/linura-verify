@@ -1,7 +1,7 @@
 import Reference
 
 /- J5 checks complete v1 records against a typed acceptance witness.
-   Rebuild field boundaries from the rows. No supplied offsets, raw JSON
+   Rebuild field boundaries from the rows. No supplied offsets, opaque row
    fragments or searches for matching substrings enter the layout. -/
 namespace Admission.RecordBinding
 open Lean Reference
@@ -112,7 +112,7 @@ theorem fixedLayout (b : Batch) (c : Context) (w : WireLinks)
     (h : canonicalLinks w b.expected) :
     render b c w = render b c (expectedWire b.expected) := by
   obtain ⟨a, d, e, f, g, i⟩ := h
-  simp only [render, expectedWire, Array.toList_toArray, a.2, d.2, e.2, f.2, g.2, i.2]
+  simp only [render, expectedWire, a.2, d.2, e.2, f.2, g.2, i.2]
 
 theorem acceptanceExact (b : Batch) (c : Context) (w : WireLinks) (p : Packet) :
     accepts b c w p = true ↔
