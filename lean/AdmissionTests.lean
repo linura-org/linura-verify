@@ -61,21 +61,28 @@ private structure RecordCase where
   batchId : Nat
   context : Admission.RecordBinding.Context
   wire : Admission.Reference.WireLinks
-  packet : Admission.RecordBinding.Packet
+  graphId : Nat
+  bundleId : Nat
+  decisionId : Nat
   deriving FromJson
 
 private structure RequestCase where
   caseId : Nat
   recordId : Nat
   intent : Admission.RequestBinding.Request
-  raw : Array Nat
+  rawId : Nat
   deriving FromJson
 
 private structure Suite where
   batches : Array Batch
+  blobs : Array (Array Nat)
   checks : Array RecordCase
   requests : Array RequestCase
   deriving FromJson
+
+private def blob (suite : Suite) (index : Nat) : IO (Array Nat) := do
+  let some raw := suite.blobs[index]? | throw (IO.userError "unknown record bytes")
+  return raw
 
 private structure Probe where
   caseId : Nat
@@ -104,18 +111,22 @@ def main : IO Unit := do
     IO.println result.compress
   let records ← IO.FS.readFile "records.json"
   let suite ← IO.ofExcept (Json.parse records >>= (fromJson? (α := Suite)))
-  for item in suite.checks do
+  let inputs ← suite.checks.mapM fun item => do
     let some b := suite.batches[item.batchId]? | throw (IO.userError "unknown batch")
-    let accepted := Admission.RecordBinding.accepts b item.context item.wire item.packet
+    let graph ← blob suite item.graphId
+    let bundle ← blob suite item.bundleId
+    let decision ← blob suite item.decisionId
+    let packet : Admission.RecordBinding.Packet := ⟨graph, bundle, decision⟩
+    let accepted := Admission.RecordBinding.accepts b item.context item.wire packet
     let result := Json.mkObj [("caseId", toJson item.caseId), ("accepted", toJson accepted)]
     IO.println result.compress
+    return (item, b, packet)
   for trial in suite.requests do
-    let some item := suite.checks[trial.recordId]? | throw (IO.userError "unknown record")
-    let some b := suite.batches[item.batchId]? | throw (IO.userError "unknown batch")
-    let accepted := Admission.RequestBinding.acceptsAll b item.context trial.intent trial.raw
-      item.wire item.packet
+    let some (item, b, packet) := inputs[trial.recordId]? | throw (IO.userError "unknown record")
+    let raw ← blob suite trial.rawId
+    let accepted := Admission.RequestBinding.acceptsAll b item.context trial.intent raw item.wire packet
     let result := Json.mkObj [("caseId", toJson trial.caseId), ("recordId", toJson item.caseId),
       ("valid", toJson (Admission.RequestBinding.validRequest trial.intent)),
-      ("matched", toJson (Admission.RequestBinding.requestOK b item.context trial.intent trial.raw)),
+      ("matched", toJson (Admission.RequestBinding.requestOK b item.context trial.intent raw)),
       ("accepted", toJson accepted)]
     IO.println result.compress

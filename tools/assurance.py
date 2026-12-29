@@ -517,17 +517,26 @@ def record_suite():
 
 def transport(checks, trials):
     """Share exact typed inputs only. Do not pool results or match by digest."""
-    batches, indices, rows = [], {}, []
-    for i, (_, case, _) in enumerate(checks):
-        fields = dict(case)
-        batch = fields.pop("batch")
-        key = canonical(batch)
+    batches, blobs, rows, requests = [], [], [], []
+    batch_ids, blob_ids = {}, {}
+
+    def store(values, indices, key, value):
         if key not in indices:
-            indices[key] = len(batches)
-            batches.append(batch)
-        rows.append(dict(caseId=i, batchId=indices[key], **fields))
-    return canonical(dict(batches=batches, checks=rows,
-                          requests=[dict(caseId=i, **trial) for i, (_, trial, _) in enumerate(trials)]))
+            indices[key] = len(values)
+            values.append(value)
+        return indices[key]
+
+    def store_bytes(raw):
+        return store(blobs, blob_ids, bytes(raw), raw)
+
+    for i, (_, case, _) in enumerate(checks):
+        batch_id = store(batches, batch_ids, canonical(case["batch"]), case["batch"])
+        ids = {f"{k}Id": store_bytes(raw) for k, raw in case["packet"].items()}
+        rows.append(dict(caseId=i, batchId=batch_id, context=case["context"], wire=case["wire"], **ids))
+    for i, (_, trial, _) in enumerate(trials):
+        requests.append(dict(caseId=i, recordId=trial["recordId"], intent=trial["intent"],
+                             rawId=store_bytes(trial["raw"])))
+    return canonical(dict(batches=batches, blobs=blobs, checks=rows, requests=requests))
 
 
 def compare_requests(trials, lines):

@@ -319,14 +319,19 @@ class RecordChecks(unittest.TestCase):
 
     def test_transport_preserves_every_batch_and_hides_results(self):
         data = json.loads(assurance.transport(self.records, self.trials))
-        self.assertEqual(set(data), {"batches", "checks", "requests"})
+        self.assertEqual(set(data), {"batches", "checks", "requests", "blobs"})
         self.assertLess(len(data["batches"]), len(self.records))
+        blobs = data["blobs"]
+        self.assertEqual(len(set(map(bytes, blobs))), len(blobs))
+        self.assertLess(len(blobs), 3 * len(self.records) + len(self.trials))
         for i, (item, (_, case, _)) in enumerate(zip(data["checks"], self.records, strict=True)):
             self.assertEqual(item.pop("caseId"), i)
             batch = data["batches"][item.pop("batchId")]
-            self.assertEqual(dict(item, batch=batch), case)
+            packet = {key: blobs[item.pop(f"{key}Id")] for key in case["packet"]}
+            self.assertEqual(dict(item, batch=batch, packet=packet), case)
         for i, (item, (_, trial, _)) in enumerate(zip(data["requests"], self.trials, strict=True)):
-            self.assertEqual(set(item), {"caseId", "recordId", "intent", "raw"})
+            self.assertEqual(set(item), {"caseId", "recordId", "intent", "rawId"})
+            item["raw"] = blobs[item.pop("rawId")]
             self.assertEqual(item, dict(caseId=i, **trial))
             self.assertIn(item["recordId"], range(len(self.records)))
 
