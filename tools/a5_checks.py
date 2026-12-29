@@ -134,10 +134,9 @@ def audit(work, isolated, rows, subject):
         path.write_bytes(canonical(wanted))
         a1.replay_packet(work, isolated, "A5Replay.lean", canonical(submitted), "A5 table: kernel rejected proof")
     path.write_bytes(data)
+    source = f3.replay_table(work, isolated, rows, data, target=False)
     report, lowered = f3.check_target(work, isolated, rows, data, subject)
-    require(type(report) is dict and set(report) == {"entries", "axioms"}
-            and type(report["entries"]) is int and report["entries"] == len(rows)
-            and replay.allowed_axioms(report["axioms"]), "incorrect A5 audit")
+    require(source == report, "source and target replay disagree about A5")
     return report, lowered
 
 
@@ -155,12 +154,12 @@ def exercise(work, stage, build, isolated, execute, run, parent):
         flags = r0.compiler_flags(native.HOST)
         run("rustc", *flags, "lib.rs", "-o", "lib.rmeta", cwd=crate)
         require((crate / "lib.rmeta").stat().st_size > 0, "missing A5 metadata")
-    for module in ("A5Scalar", "F3", "A5", "F3Artifact", "A5Codec"):
+    for module in f3.MODULES:
         build(module)
-    for module in ("A5Corpus", "A5Replay"):
+    for module in ("A5Corpus", "A5Replay", "A5SourceReplay"):
         stage(module)
     inputs = {f"lean/{m}.lean": (work / f"{m}.lean").read_bytes()
-              for m in ("A5Scalar", "F3", "A5", "F3Artifact", "A5Codec", "A5Corpus", "A5Replay")}
+              for m in (*f3.MODULES, "A5Corpus", "A5Replay", "A5SourceReplay")}
     for key in ("tools/a4.py", "tools/a5.py", "tools/a5_checks.py", "tools/f3.py"):
         inputs[key] = (native.ROOT / key).read_bytes()
     checker = replay.identity(dict(inputs, parent=parent.encode("ascii")))

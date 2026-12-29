@@ -1,5 +1,6 @@
 """I4 contract revision comparisons. Diagnostic only, with optional fresh kernel checks."""
 
+from contextlib import contextmanager
 import json
 import re
 from pathlib import Path
@@ -59,24 +60,32 @@ def audit(queries, results):
                 and replay.allowed_axioms(row["axioms"]), "wrong I4 proof identity or policy")
 
 
-def check(queries, *, compiler=None, controls=False):
-    require(0 < len(queries) <= 2 * LIMIT and len({q["key"] for q in queries}) == len(queries),
-            "empty, duplicate or excessive I4 goals")
-    data = canonical(queries)
-    require(len(data) <= native.MAX_PACKET, "oversized I4 goals")
+@contextmanager
+def consumer(inputs, modules, compiler=None):
+    """Verify the staged checker inputs before releasing any findings."""
     with TemporaryDirectory(prefix="linura-compare-") as folder:
         out = Path(folder).resolve()
         staged, work = out / "source", out / "consumer"
-        native.copy_inputs(staged, INPUTS)
-        checker = replay.identity({name: (staged / name).read_bytes() for name in INPUTS})
+        native.copy_inputs(staged, inputs)
+        checker = replay.identity({name: (staged / name).read_bytes() for name in inputs})
         if compiler is None:
             version, digest, archive = native.lean_pin()
             compiler = native.extract_lean(out, version, digest, archive)
             native.check_version(compiler, f"Lean (version {version},", {"PATH": "/usr/bin:/bin"}, out)
         work.mkdir()
         stage, build, isolated, _ = native.lean_tools(compiler, staged / "lean", work)
-        for module in MODULES:
+        for module in modules:
             build(module)
+        yield checker, work, stage, isolated
+        native.check_snapshot(staged, inputs)
+
+
+def check(queries, *, compiler=None, controls=False):
+    require(0 < len(queries) <= 2 * LIMIT and len({q["key"] for q in queries}) == len(queries),
+            "empty, duplicate or excessive I4 goals")
+    data = canonical(queries)
+    require(len(data) <= native.MAX_PACKET, "oversized I4 goals")
+    with consumer(INPUTS, MODULES, compiler) as (checker, work, stage, isolated):
         module = stage("I4Replay")
         if controls:
             for q in queries:
@@ -84,7 +93,6 @@ def check(queries, *, compiler=None, controls=False):
                 a1.replay_packet(work, isolated, module, canonical([bad]), "I4 comparison: kernel rejected proof")
         results = a1.replay_packet(work, isolated, module, data)
         audit(queries, results)
-        native.check_snapshot(staged, INPUTS)
         return checker, results
 
 
