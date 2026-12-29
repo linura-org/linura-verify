@@ -24,6 +24,27 @@ Use `--expect-plan` when review and replay happen at different times. Keep the r
 
 `qualify` performs fresh replay, then reports the open [release gates and case assignments](../qualification.md). A successful experiment still returns exit 5 for this command. The report lists pending release evidence. It does not run the entire qualification matrix or authorize a release.
 
+## Reviewing a guarantee
+
+I3 extends the diagnostic output of `explain` and `diff`. Both commands still accept only internally consistent R0 plan or replay snapshots for the two supported entries on the pinned target. They read each input once. Neither runs the checker. The JSON field `diagnostic_only` is always true.
+
+For each entry, `explain` connects the [requested guarantee](../../ARCHITECTURE.md#reviewing-the-top-level-theorem) to the root, specification, source-to-model direction, target configuration and exact input references. Each claim names its statement reference, theorem field, prerequisites, assumptions and recorded reasons. The local readings of [the two formulas](../../lean/Arithmetic.lean) describe the intended requirements. They cannot authenticate a historical definition with the same name.
+
+The domain is the full byte square. Cases and branch witnesses supplement the universal requirement. Changing a witness changes both the contract and model references. Unsupported domains, targets and unknown fields fail inspection. Layer codes follow the [profile](../first-profile.md). A plan has no recorded proof or axiom inventory.
+
+`diff` compares the whole validated plan for each entry. Read `scope_changes` before comparing evidence. It gives the old and new values for changed request fields and coverage. A changed semantics reference identifies a different subject even if the printed theorem name survives. The report also shows changed witnesses and added or removed case triples.
+
+| `change_kind` | Meaning |
+| --- | --- |
+| `review_required` | The plan, an assumption description or a root's recorded axiom set changed. |
+| `recording` | The same plan appears once alone and once with replay evidence. |
+| `evidence_only` | The two replays differ in recorded evidence with identical plans, assumption descriptions and root axioms. |
+| `unchanged` | The entry has identical plan and result data, including two identical plans without results. |
+
+For two replays, `assumption_changes` pairs the recorded descriptions with the claims that use each premise. `axiom_changes` lists additions and removals for that root. Both are `null` when either inventory is unavailable. An empty object means both inventories were present and agreed. A changed policy reference still requires review even when the descriptions are unavailable. The existing `invalidated` list reports statement identity changes, which can be broader than the claims using a changed premise.
+
+Implication remains `unproved`. A different proof packet, fewer axioms or a smaller set of required examples cannot establish that a replacement preserves or strengthens the guarantee. Review the actual definitions and replay under the intended policy. The CLI and library belong to the [checker inventory](../../tools/native.py), so upgrading them changes checker and subject identities. Review the new plan before [policy migration](0010-local-trust.md#migration-and-evaluation).
+
 ## Call the library
 
 From Python in the repository root, use the same operations without reading progress logs.

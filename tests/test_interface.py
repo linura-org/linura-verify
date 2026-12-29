@@ -57,6 +57,136 @@ class InterfaceTests(SourceFixture, unittest.TestCase):
         self.assertEqual([row["claim"] for row in claims], list("BDEFST"))
         self.assertEqual(claims[0]["requires"], ["D", "T"])
 
+    def write_revision(self, *, packet=None, axioms=None, assumptions=None, subject=None, checker=None):
+        """Rebuild every link so the two snapshots are individually consistent."""
+        data = packet if packet is not None else self.packet.read_bytes()
+        report = deepcopy(self.report)
+        report.update(packet=sha256(data).hexdigest(), subject=subject or self.subject)
+        if axioms is not None:
+            report["roots"][0]["axioms"] = axioms
+        registry = dict(evidence.REGISTRY, assumptions=assumptions or evidence.REGISTRY["assumptions"])
+        (self.root / "contracts/claims.json").write_bytes(evidence.canonical(registry))
+        with (patch.object(evidence, "REGISTRY", registry), patch.object(self, "subject", report["subject"]),
+              patch.object(self, "checker", checker or self.checker)):
+            plans = self.plan()
+            results = self.complete(plans, data, report)
+        path = self.root / "revision.json"
+        path.write_bytes(evidence.canonical(dict(self.checked, plans=plans, evaluations=results)))
+        return path
+
+    def test_review_binds_the_root_scope_and_each_statement(self):
+        for path in (self.plan_path, self.replay_path):
+            report = api.explain(path)
+            self.assertTrue(report["diagnostic_only"])
+            for entry, item in report["entries"].items():
+                plan = self.plans[entry]
+                scope = item["guarantee"]
+                self.assertEqual(scope["target"], native.HOST)
+                self.assertEqual(scope["root"], plan["statements"]["F"]["root"])
+                self.assertEqual(scope["spec"], f"Fixtures.{entry}")
+                self.assertEqual(scope["direction"], "source-to-model")
+                self.assertEqual(scope["domain"], [[0, 255], [0, 255]])
+                self.assertEqual(scope["layers"], r0.LAYERS)
+                self.assertEqual(scope["request"], plan["graph"]["request"])
+                self.assertEqual(scope["witnesses"], plan["statements"]["F"]["witnesses"])
+                self.assertEqual([row["statement"] for row in item["claims"]],
+                                 [node["statement"] for node in plan["graph"]["nodes"]])
+                self.assertEqual("root" in item, path == self.replay_path)
+                self.assertEqual("assumptions" in item, path == self.replay_path)
+            human = verify.human(report)
+            for phrase in ("min(255, used + amount)", "max(0, balance - debit)", "No fresh replay",
+                           "L6", "L10", "Replay.creditBridge", "Replay.remainingBridge"):
+                self.assertIn(phrase, human)
+
+    def test_proof_changes_do_not_imply_a_different_guarantee(self):
+        path = self.write_revision(packet=b"alternate proof structure")
+        for other, kind in ((self.replay_path, "unchanged"), (self.plan_path, "recording"),
+                            (path, "evidence_only")):
+            diff = api.diff(self.replay_path, other)
+            self.assertTrue(diff["diagnostic_only"])
+            for row in diff["entries"].values():
+                self.assertEqual(row["change_kind"], kind)
+                self.assertEqual(row["scope_changes"], {})
+                self.assertEqual(row["invalidated"], [])
+                self.assertEqual(row["assumption_changes"], None if kind == "recording" else {})
+                self.assertEqual(row["axiom_changes"], None if kind == "recording" else {})
+                self.assertEqual(row["implication"], "unproved")
+
+    def test_axioms_are_scoped_to_the_recorded_root_in_both_directions(self):
+        other = self.write_revision(axioms=[])
+        for a, b, added in ((other, self.replay_path, True), (self.replay_path, other, False)):
+            changes = api.diff(a, b)["entries"]
+            self.assertEqual(changes["credit"]["change_kind"], "review_required")
+            self.assertEqual(changes["credit"]["axiom_changes"],
+                             dict(added=["propext"] if added else [], removed=[] if added else ["propext"]))
+            self.assertEqual(changes["remaining"]["change_kind"], "unchanged")
+            self.assertEqual(changes["remaining"]["axiom_changes"], {})
+
+    def test_same_root_with_changed_trust_requires_review(self):
+        old = evidence.REGISTRY["assumptions"]
+        new = dict(old, frontend="Additional parser premise", host="Changed host premise")
+        revised = self.write_revision(assumptions=new)
+        comparison = api.diff(self.replay_path, revised)
+        for entry, row in comparison["entries"].items():
+            self.assertEqual(row["change_kind"], "review_required")
+            self.assertEqual(row["root"], f"Replay.{entry}Bridge")
+            self.assertEqual(row["changed_assumptions"], ["frontend", "host"])
+            self.assertEqual(row["assumption_changes"]["frontend"],
+                             dict(before=old["frontend"], after=new["frontend"], claims=["B"]))
+            self.assertEqual(row["assumption_changes"]["host"]["claims"], list("BDEFST"))
+            self.assertIn("policy", row["scope_changes"])
+            self.assertEqual(row["implication"], "unproved")
+        self.assertIn("Additional parser premise", verify.human(comparison))
+
+    def test_scope_before_evidence_and_no_silent_domain_restriction(self):
+        path = self.write_revision(subject="1" * 64, checker="2" * 64)
+        report = api.diff(self.replay_path, path)
+        for row in report["entries"].values():
+            self.assertEqual(row["change_kind"], "review_required")
+            self.assertEqual(set(row["scope_changes"]), {"semantics", "trust"})
+            self.assertEqual(row["invalidated"], list("BDEFST"))
+        human = verify.human(report)
+        self.assertLess(human.index("semantics"), human.index("evidence changed"))
+        # R0 admits only the full byte square. Neither an unknown domain
+        # field nor a different target can silently become comparable.
+        for field, value in (("domain", [[0, 254], [0, 255]]), ("profile", "M0")):
+            bad = deepcopy(self.planned)
+            bad["plans"]["credit"]["request"][field] = value
+            path.write_bytes(evidence.canonical(bad))
+            self.run_cli("diff", self.plan_path, path, "--json", code=2)
+
+    def test_witness_edit_preserves_cases_and_domain(self):
+        path = self.root / "contracts/arithmetic-v1.json"
+        contract = json.loads(path.read_bytes())
+        old = contract["models"]["credit"]["witnesses"]["then"]
+        new = [255, 1, 255] if old != [255, 1, 255] else [254, 2, 255]
+        contract["models"]["credit"]["witnesses"]["then"] = new
+        path.write_bytes(evidence.canonical(contract))
+        revised = self.write_revision()
+        entries = api.diff(self.replay_path, revised)["entries"]
+        self.assertEqual(entries["remaining"]["change_kind"], "unchanged")
+        row = entries["credit"]
+        self.assertEqual(row["change_kind"], "review_required")
+        self.assertEqual(row["changed"], ["contract", "model"])
+        self.assertEqual(row["witness_changes"], {"then": dict(before=old, after=new)})
+        self.assertEqual((row["added"], row["removed"]), ([], []))
+        self.assertEqual(api.explain(revised)["entries"]["credit"]["guarantee"]["domain"],
+                         [[0, 255], [0, 255]])
+
+    def test_historical_premises_come_from_the_report(self):
+        narrowed = dict(evidence.REGISTRY["assumptions"], model="Only sums below 256")
+        revised = self.write_revision(assumptions=narrowed)
+        prior = api.explain(revised)["entries"]["credit"]
+        self.assertEqual(prior["assumptions"], narrowed)
+        change = api.diff(self.replay_path, revised)["entries"]["credit"]
+        self.assertEqual(change["change_kind"], "review_required")
+        self.assertEqual(change["assumption_changes"]["model"]["after"], narrowed["model"])
+        self.assertEqual(change["assumption_changes"]["model"]["claims"], list("BDEFST"))
+        self.assertEqual(change["root"], prior["guarantee"]["root"])
+        self.assertIsNone(api.diff(self.plan_path, revised)["entries"]["credit"]["assumption_changes"])
+        self.assertIn(b"Only sums below 256", self.run_cli("diff", self.replay_path, revised))
+        self.assertEqual(api.diff(self.plan_path, revised)["entries"]["credit"]["change_kind"], "review_required")
+
     def test_contract_change_invalidates_request(self):
         self.values["remaining"] = [[1, 1, 0]] if self.values["remaining"] != [[1, 1, 0]] else [[0, 0, 0]]
         self.path.write_bytes(evidence.canonical(self.values))

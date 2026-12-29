@@ -176,8 +176,29 @@ def _plan_id(plans):
     return policy_io.digest(canonical(dict(format=FORMAT, operation="plan", plans=plans)))
 
 
+# Local readings of the two validated arithmetic/v1 specification names.
+# A saved report cannot supply its own formula, domain or layer labels.
+_READINGS = {"Fixtures.credit": "min(255, used + amount)",
+             "Fixtures.remaining": "max(0, balance - debit)"}
+
+
+def _guarantee(item):
+    """Describe the requested theorem, independently of any recorded result."""
+    request, statements = item["request"], item["statements"]
+    target, = request["targets"]
+    formula = statements["F"]
+    return dict(target=target["target"], configuration=target["configuration"], profile=request["profile"],
+                request=item["graph"]["request"], source=request["source"], mapping=request["mapping"],
+                model=request["model"], contract=request["contract"], semantics=request["semantics"],
+                policy=request["policy"], trust=request["trust"],
+                root=formula["root"], spec=formula["spec"], direction=statements["B"]["direction"],
+                domain=[[0, 255], [0, 255]], witnesses=formula["witnesses"], layers=dict(r0.LAYERS),
+                requirement="With adequate resources, interpreted source must terminate and return "
+                            f"{_READINGS[formula['spec']]} without arithmetic faults or external events.")
+
+
 def explain(path):
-    """Describe the recorded obligations and dependencies without replaying evidence."""
+    """Trace each recorded source guarantee to its obligations without replaying evidence."""
     snapshot = inspect_snapshot(path)
     entries = {}
     for entry, item in snapshot["plans"].items():
@@ -187,40 +208,73 @@ def explain(path):
             statement = item["statements"][node["claim"]]
             reasons = result["decision"]["findings"][i]["reasons"] if result else ["PLANNED"]
             rows.append(dict(claim=node["claim"], field=statement["field"], requires=node["requires"],
-                             assumptions=node["assumptions"], reasons=reasons))
-        entries[entry] = dict(claims=rows, cases=item["statements"]["F"]["cases"])
+                             assumptions=node["assumptions"], reasons=reasons, statement=node["statement"]))
+        entries[entry] = dict(claims=rows, cases=item["statements"]["F"]["cases"], guarantee=_guarantee(item))
         if result:
             entries[entry]["assumptions"] = result["audit"]["assumptions"]
             entries[entry]["root"] = result["audit"]["root"]
             entries[entry]["packet"] = result["audit"]["packet"]
     report = dict(format=FORMAT, operation="explain", source=snapshot["operation"], entries=entries,
-                  plan=_plan_id(snapshot["plans"]))
+                  plan=_plan_id(snapshot["plans"]), diagnostic_only=True)
     if "evaluations" in snapshot:
         report["checker"] = snapshot["evaluations"][native.ENTRIES[0]]["audit"]["checker"]
     return report
 
 
+def _changes(before, after):
+    return {k: dict(before=before.get(k), after=after.get(k))
+            for k in sorted(before.keys() | after.keys()) if before.get(k) != after.get(k)}
+
+
+def _trust_changes(results, nodes):
+    # No recorded inventory on a plan. Never infer an empty set of premises.
+    if not all(results):
+        return None, None
+    left, right = (item["audit"] for item in results)
+    assumptions = _changes(left["assumptions"], right["assumptions"])
+    for key, change in assumptions.items():
+        change["claims"] = [node["claim"] for node in nodes if key in node["assumptions"]]
+    before, after = (set(audit["root"]["axioms"]) for audit in (left, right))
+    axioms = dict(added=sorted(after - before), removed=sorted(before - after)) if before != after else {}
+    return assumptions, axioms
+
+
+def _change_kind(a, b, results, assumptions, axioms):
+    # Exact equality of the whole plan is necessary for an evidence-only
+    # change. A stable root name or the same finite cases would be too weak.
+    if a != b or assumptions or axioms:
+        return "review_required"
+    if results[0] == results[1]:
+        return "unchanged"
+    return "evidence_only" if all(results) else "recording"
+
+
 def diff(before, after):
-    """Compare two local snapshots. Every statement binds the complete request."""
+    """Compare recorded scope, premises and evidence without proving implication."""
     left, right = inspect_snapshot(before), inspect_snapshot(after)
     entries = {}
     for entry in native.ENTRIES:
         a, b = (snapshot["plans"][entry] for snapshot in (left, right))
-        changed = sorted(k for k in a["request"] if a["request"][k] != b["request"][k])
+        scope = _changes(a["request"], b["request"])
         if a["graph"]["coverage"] != b["graph"]["coverage"]:
-            changed.append("coverage")
+            scope["coverage"] = dict(before=a["graph"]["coverage"], after=b["graph"]["coverage"])
         invalidated = [x["claim"] for x, y in zip(a["graph"]["nodes"], b["graph"]["nodes"], strict=True)
                        if x["statement"] != y["statement"]]
-        old, new = (item["statements"]["F"]["cases"] for item in (a, b))
+        old, new = (item["statements"]["F"] for item in (a, b))
         results = [snapshot.get("evaluations", {}).get(entry) for snapshot in (left, right)]
-        assumptions = None
-        if all(results):
-            prior, current = (row["audit"]["assumptions"] for row in results)
-            assumptions = sorted(key for key in prior.keys() | current.keys() if prior.get(key) != current.get(key))
-        entries[entry] = dict(changed=changed, invalidated=invalidated, evidence_changed=results[0] != results[1],
-                              changed_assumptions=assumptions,
-                              removed=[x for x in old if x not in new], added=[x for x in new if x not in old])
-    return dict(format=FORMAT, operation="diff", entries=entries)
+        assumptions, axioms = _trust_changes(results, a["graph"]["nodes"])
+        target, = a["request"]["targets"]
+        entries[entry] = dict(target=target["target"], root=old["root"], scope_changes=scope,
+                              change_kind=_change_kind(a, b, results, assumptions, axioms),
+                              implication="unproved", changed=list(scope), invalidated=invalidated,
+                              evidence_changed=results[0] != results[1],
+                              assumption_changes=assumptions, axiom_changes=axioms,
+                              changed_assumptions=None if assumptions is None else list(assumptions),
+                              witness_changes=_changes(old["witnesses"], new["witnesses"]),
+                              removed=[x for x in old["cases"] if x not in new["cases"]],
+                              added=[x for x in new["cases"] if x not in old["cases"]])
+    return dict(format=FORMAT, operation="diff", entries=entries, diagnostic_only=True,
+                before=left["operation"], after=right["operation"])
 
 
 def qualify(packet=None, *, expected_plan=None, from_store=None):

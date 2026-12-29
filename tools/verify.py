@@ -75,27 +75,49 @@ def human(report):
             lines.append(f"{entry} {status} · {labels} · required cases {item['statements']['F']['cases']}")
     elif operation == "explain":
         lines.append(f"Recorded {report['source']} only. No fresh replay.")
+        lines.append("Local R0 requirements for interpreted source. Compiler, binary and deployment are outside scope.")
         lines.append(f"Plan {report['plan']}")
         if "checker" in report:
             lines.append(f"Checker {report['checker']}")
         for entry, item in report["entries"].items():
-            lines.append(f"{entry} · required cases {item['cases']}")
+            scope = item["guarantee"]
+            lines.append(f"{entry} · {scope['root']} · {scope['spec']} · {scope['direction']}")
+            lines.append(f"  All byte pairs · {scope['requirement']}")
+            layers = scope["layers"]
+            for status in ("required", "assumed", "excluded", "outside"):
+                lines.append(f"  {status} · " + ", ".join(k for k in r0.LAYERS if layers[k] == status))
+            lines.append(f"  Required cases {item['cases']}")
+            lines.append(f"  Branch witnesses · then {scope['witnesses']['then']} · else {scope['witnesses']['else']}")
             if "root" in item:
                 for key, value in sorted(item["assumptions"].items()):
                     lines.append(f"  {key} · {json.dumps(value)}")
-                lines.append(f"  {item['root']['root']} · axioms {item['root']['axioms']} · packet {item['packet']}")
+                lines.append(f"  Recorded axioms {item['root']['axioms']} · packet {item['packet']}")
             for row in item["claims"]:
                 lines.append(f"  {row['claim']} {row['field']} · {', '.join(row['reasons'])} · "
                              f"requires {', '.join(row['requires']) or 'none'} · "
                              f"assumes {', '.join(row['assumptions'])}")
     elif operation == "diff":
-        lines.append("Comparison only. No fresh replay.")
+        lines.append(f"Recorded {report['before']} to {report['after']}. No fresh replay. Implication unproved.")
         for entry, row in report["entries"].items():
-            lines.append(f"{entry} · changed {row['changed']} · invalidated {row['invalidated']} · "
-                         f"evidence changed {row['evidence_changed']}")
-            changes = row["changed_assumptions"]
-            lines.append(f"  Changed assumptions {changes if changes is not None else 'require two replays'}")
+            label = {"recording": "plan and replay share the same requirements",
+                     "evidence_only": "only recorded evidence changed",
+                     "review_required": "review required", "unchanged": "unchanged"}[row["change_kind"]]
+            lines.append(f"{entry} · {row['root']} · {label}")
+            lines.append(f"  Changed fields {row['changed']} · invalidated {row['invalidated']}")
+            if row["assumption_changes"] is None:
+                lines.append("  Comparing assumptions and axioms requires two replays.")
+            else:
+                for key, change in row["assumption_changes"].items():
+                    lines.append(f"  {key} · {', '.join(change['claims'])} · "
+                                 f"{json.dumps(change['before'])} → {json.dumps(change['after'])}")
+                if row["axiom_changes"]:
+                    delta = row["axiom_changes"]
+                    lines.append(f"  Recorded axioms added {delta['added']} · removed {delta['removed']}")
+            for arm, change in row["witness_changes"].items():
+                lines.append(f"  {arm} witness · {change['before']} → {change['after']}")
             lines.append(f"  Cases added {row['added']} · removed {row['removed']}")
+            if row["evidence_changed"] and row["change_kind"] == "review_required":
+                lines.append("  Recorded evidence changed.")
     elif operation in ("activate", "migrate", "evaluate"):
         lines.append(f"Policy {report['policy']} at epoch {report['epoch']}")
         if operation != "activate":
