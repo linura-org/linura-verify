@@ -112,7 +112,8 @@ def keys (b : Batch) : List Key :=
 
 def eligible (b : Batch) (c : Candidate) : Prop :=
   c.checker ∈ b.approved ∧
-  c.checker.sha256 ∉ b.revoked ∧ c.payload.sha256 ∉ b.revoked
+  (b.revoked.any fun digest => decide (digest = c.checker.sha256)) = false ∧
+  (b.revoked.any fun digest => decide (digest = c.payload.sha256)) = false
 
 instance (b : Batch) (c : Candidate) : Decidable (eligible b c) := by
   unfold eligible

@@ -14,14 +14,17 @@ private def decimal (n : Nat) : Bool := decide (48 ≤ n ∧ n ≤ 57)
 private def hexDigit (n : Nat) : Bool :=
   decimal n || decide (97 ≤ n ∧ n ≤ 102)
 
+private def oneOf (role : String) (names : List String) : Bool :=
+  names.any fun name => decide (role = name)
+
 def limit (role : String) : Nat :=
-  if role ∈ ["request", "graph", "bundle"] then 1048576 else 16777216
+  if oneOf role ["request", "graph", "bundle"] then 1048576 else 16777216
 
 def allowed (role : String) (r : ContentRef) : Prop :=
-  ((role = "payload" ∧ r.kind ∈ ["proof", "witness"]) ∨
-   (role ∈ ["request", "graph", "bundle", "model", "source", "mapping", "configuration",
+  ((role = "payload" ∧ oneOf r.kind ["proof", "witness"] = true) ∨
+   (oneOf role ["request", "graph", "bundle", "model", "source", "mapping", "configuration",
             "contract", "semantics", "policy", "trust", "coverage", "statement", "checker",
-            "origin", "audit"] ∧ r.kind = role)) ∧
+            "origin", "audit"] = true ∧ r.kind = role)) ∧
   r.revision = 1 ∧ 0 < r.bytes ∧ r.bytes ≤ limit role ∧
   r.sha256.length = 64 ∧ r.sha256.all hexDigit = true
 
