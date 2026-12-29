@@ -189,7 +189,7 @@ private theorem mapIn {α β : Type} {f : α → β} {xs : List α} {x : α}
   | head => exact List.Mem.head _
   | tail _ _ ih => exact List.Mem.tail _ ih
 
-private theorem mapOut {α β : Type} {f : α → β} {xs : List α} {y : β}
+theorem mapOut {α β : Type} {f : α → β} {xs : List α} {y : β}
     (h : y ∈ xs.map f) : ∃ x ∈ xs, f x = y := by
   induction xs with
   | nil => cases h

@@ -1,7 +1,8 @@
-"""J1–J5 comparisons are development checks, never evidence for replay."""
+"""J1–J6 comparisons are development checks, never evidence for replay."""
 
 from collections import Counter
 from copy import deepcopy
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -196,21 +197,24 @@ class AdmissionTests(unittest.TestCase):
 
     def test_assurance_files_do_not_enter_public_replay(self):
         self.assertFalse(any("Admission" in path or "assurance" in path for path in native.CONSUMER_INPUTS))
-        self.assertTrue({"lean/Reference.lean", "lean/RecordBinding.lean",
+        self.assertTrue({"lean/Reference.lean", "lean/RecordBinding.lean", "lean/RequestBinding.lean",
                          "tools/reference_checks.py"}.isdisjoint(native.CONSUMER_INPUTS))
 
 
 class RecordChecks(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        checks = list(assurance.record_cases())
+        checks, cls.trials = assurance.record_suite()
+        cls.records = checks
+        cls.requests = {name: (case, result) for name, case, result in cls.trials}
         cls.checks = {name: (case, result) for name, case, result in checks}
         if len(checks) != len(cls.checks):
             raise ValueError("duplicate record check")
 
     def test_acceptance_and_limits(self):
         self.assertEqual({name for name, (_, ok) in self.checks.items() if ok},
-                         {"model", "roots-63", "both", "wide", "eight"})
+                         {"model", "roots-63", "both", "wide", "eight", "declared-request",
+                          "model-credit", "roots-63-credit", "missing-bridge"})
         for name, count in (("model", 5), ("roots-63", 6), ("both", 12), ("wide", 96), ("eight", 6)):
             case, _ = self.checks[name]
             rows = case["batch"]["rows"]
@@ -269,6 +273,68 @@ class RecordChecks(unittest.TestCase):
                 self.assertEqual(reference_checks.literal(decision[key]), expected)
                 self.assertEqual(bytes(case["wire"][key]), reference_checks.fragment(decision[key]))
             self.assertEqual(evidence.decode(raw["bundle"])["graph"], decision["graph"])
+
+    def test_request_profiles_and_names(self):
+        accepted = {name for name, (_, result) in self.requests.items() if result["accepted"]}
+        self.assertEqual(accepted, {"model", "roots-63", "both", "wide", "eight",
+                                    "model-credit", "roots-63-credit"})
+        pairs = set()
+        for name in accepted:
+            trial, _ = self.requests[name]
+            request = evidence.decode(bytes(trial["raw"]))
+            pairs.add((request["profile"], request["entry"]))
+            self.assertEqual(assurance.request_intent(request), trial["intent"])
+            record = self.records[trial["recordId"]][1]
+            self.assertEqual(reference_checks.literal(evidence.record_ref("request", request)),
+                             record["batch"]["expected"]["request"])
+        self.assertEqual(pairs, {(p, f) for p in ("M0", "R0") for f in evidence.REGISTRY["functions"]})
+
+    def test_valid_request_can_disagree_with_an_accepted_packet(self):
+        for label in ("declared-request", "missing-bridge", "roots-63-retargeted", "both-configuration-swap"):
+            trial, result = self.requests[label]
+            _, case, ok = self.records[trial["recordId"]]
+            self.assertTrue(ok)
+            self.assertEqual(result, dict(valid=True, matched=False, accepted=False))
+            raw = bytes(trial["raw"])
+            request = evidence.decode(raw)
+            expected = case["batch"]["expected"]["request"]
+            if label == "declared-request":
+                self.assertEqual(expected["bytes"], len(raw) + 1)
+            else:
+                self.assertEqual(expected["bytes"], len(raw))
+            if label == "missing-bridge":
+                self.assertEqual(reference_checks.literal(evidence.record_ref("request", request)), expected)
+                self.assertEqual(request["profile"], "R0")
+                self.assertNotIn(case["batch"]["bridge"], case["batch"]["claims"])
+            if label == "both-configuration-swap":
+                self.assertNotEqual(assurance.request_intent(request), trial["intent"])
+
+    def test_transport_preserves_every_batch_and_hides_results(self):
+        data = json.loads(assurance.transport(self.records, self.trials))
+        self.assertEqual(set(data), {"batches", "checks", "requests"})
+        self.assertLess(len(data["batches"]), len(self.records))
+        for i, (item, (_, case, _)) in enumerate(zip(data["checks"], self.records, strict=True)):
+            self.assertEqual(item.pop("caseId"), i)
+            batch = data["batches"][item.pop("batchId")]
+            self.assertEqual(dict(item, batch=batch), case)
+        for i, (item, (_, trial, _)) in enumerate(zip(data["requests"], self.trials, strict=True)):
+            self.assertEqual(set(item), {"caseId", "recordId", "intent", "raw"})
+            self.assertEqual(item, dict(caseId=i, **trial))
+            self.assertIn(item["recordId"], range(len(self.records)))
+
+    def test_request_results_bind_the_record_and_all_three_checks(self):
+        checks = self.trials[:2]
+        lines = [evidence.canonical(dict(caseId=i, recordId=trial["recordId"], **expected))
+                 for i, (_, trial, expected) in enumerate(checks)]
+        assurance.compare_requests(checks, lines)
+        for field in ("caseId", "recordId", "valid", "matched", "accepted"):
+            changed = json.loads(lines[0])
+            changed[field] = 1 if field.endswith("Id") else not changed[field]
+            with self.assertRaises(ValueError):
+                assurance.compare_requests(checks, [evidence.canonical(changed), lines[1]])
+        for bad in (lines[:1], lines[::-1], lines + lines):
+            with self.assertRaises(ValueError):
+                assurance.compare_requests(checks, bad)
 
     def test_exact_record_results(self):
         checks = [("accepted", {}, True), ("refused", {}, False)]

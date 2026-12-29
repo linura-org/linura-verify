@@ -1,4 +1,4 @@
-"""J1–J5 development comparisons only. The Lean result cannot authorize a request."""
+"""J1–J6 development comparisons only. The Lean result cannot authorize a request."""
 
 from copy import deepcopy
 from graphlib import TopologicalSorter
@@ -272,18 +272,18 @@ def symbols(batch):
     return intern(batch)[0]
 
 
-def record_cases():
+def record_fixtures():
     """Freeze typed inputs, then challenge the complete bytes independently."""
     for name, records, approved, _, _ in cases():
         if name not in {"model", "both", "roots-63", "v1"}:
             continue
-        yield from record_fixture(name, records, approved)
+        yield name, records, approved
         if name == "roots-63":
             many = deepcopy(records)
             set_outcomes(many, 0, ["CHECKED"] * 8)
             many[2]["submissions"][0]["candidates"].sort(key=lambda v: v["payload"]["sha256"])
             relink(many)
-            yield from record_fixture("eight", many, approved)
+            yield "eight", many, approved
 
             wide = deepcopy(records)
             for i in range(1, 16):
@@ -294,15 +294,27 @@ def record_cases():
                     record[field].extend(dict(row, target=target) for row in record[field][:6])
             relink(wide)
             plan = {evidence.key(row): row["statement"] for row in wide[1]["nodes"]}
-            yield from record_fixture("wide", wide, plan)
+            yield "wide", wide, plan
+        if name in ("model", "roots-63"):
+            credit = deepcopy(records)
+            credit[0]["entry"] = "credit"
+            relink(credit)
+            yield f"{name}-credit", credit, approved
 
 
-def record_fixture(name, records, approved):
+def record_fixture(name, records, approved, *, reported=None):
     request, graph, bundle, prior = records
     decision = evidence.derive_decision(request, graph, bundle, audit=prior["audit"],
                                         findings=prior["findings"], issues=prior["issues"])
     evidence.check_chain(request, graph, bundle, decision)
+    if reported is not None:
+        # Keep the original rows and profile in the typed plan, but bind
+        # every record to the other profile's actual request bytes.
+        graph, bundle = deepcopy((graph, bundle))
+        relink((reported, graph, bundle, decision))
     projected = project((request, graph, bundle, decision), approved)
+    if reported is not None:
+        projected["expected"]["request"] = evidence.record_ref("request", reported)
     batch, names = intern(projected)
     context = dict(names=names, coverage=reference_checks.literal(graph["coverage"]),
                    audit=reference_checks.literal(decision["audit"]))
@@ -317,22 +329,21 @@ def record_fixture(name, records, approved):
     yield "revoked", dict(base, batch=revoked), False
     # A self-consistent length error survives the six link comparisons.
     # Repair downstream identities to isolate the actual byte count.
-    for role in ("graph", "bundle"):
+    for index, role in enumerate(("request", "graph", "bundle"), start=1):
         ref = decision[role]
         stale = dict(ref, bytes=ref["bytes"] + 1)
         altered = deepcopy((request, graph, bundle, decision))
-        for child in altered[2:]:
-            if role in child:
-                child[role] = stale
-        if role == "graph":
-            relink(altered, 2)
+        for child in altered[index:]:
+            child[role] = stale
+        relink(altered, index)
         witness = project(altered, approved)
         witness["expected"][role] = stale
         changed, table = intern(witness)
         require(table == names, "unexpected symbol change")
         payload = {r["kind"]: list(canonical(r)) for r in altered[1:]}
-        yield f"declared-{role}", dict(batch=changed, context=context,
-                                       wire=reference_checks.wire(witness), packet=payload), False
+        # J5 only sees three records. The request length becomes observable at J6.
+        changed_case = dict(batch=changed, context=context, wire=reference_checks.wire(witness), packet=payload)
+        yield f"declared-{role}", changed_case, role == "request"
 
     for label, key, changed in record_mutations(raw, graph, bundle, decision):
         require(changed != raw[key], f"ineffective record mutation: {label}")
@@ -390,6 +401,137 @@ def record_mutations(raw, graph, bundle, decision):
     yield "issues", "decision", canonical(dict(decision, issues=["STALE_TRUST"]))
 
 
+def request_intent(request):
+    """Only the consumer's variable fields. Lean supplies the fixed v1 literals."""
+    result = dict(entry=request["entry"], profile=request["profile"])
+    for field in ("contract", "model", "policy", "semantics", "trust", "source", "mapping"):
+        result[field] = reference_checks.literal(request[field]) if field in request else None
+    result["targets"] = [dict(target=t["target"], configuration=reference_checks.literal(t["configuration"]))
+                         for t in request["targets"]]
+    return result
+
+
+def request_variants(name, request):
+    """Challenge the raw record, then the typed intent with matching raw bytes."""
+    raw = canonical(request)
+    if name == "roots-63":
+        for label, data in (
+            ("short", raw[:-1]), ("suffix", raw + b"\n"), ("nonascii", raw[:-1] + b"\xff"),
+            ("duplicate", b'{"revision":1,' + raw[1:]),
+            ("space", raw.replace(b":", b": ", 1)), ("bom", b"\xef\xbb\xbf" + raw),
+            ("escaped", raw.replace(b'"cpu"', br'"\u0063pu"')),
+            ("unsorted", raw.replace(
+                b'"action":"evaluate",', b'').replace(b',"entry"', b',"action":"evaluate","entry"')),
+        ):
+            yield label, request, data
+        for key, value in (("revision", 2), ("action", "simulate"), ("kind", "receipt"),
+                           ("mode", "unrestricted"), ("unknown", 1), ("entry", "credit")):
+            yield key, request, canonical(request | {key: value})
+        for key in ("contract", "model", "policy", "semantics", "trust", "mapping", "source"):
+            ref = request[key]
+            changed = dict(ref, sha256=mutations(ref)["sha256"])
+            yield f"stale-{key}", request, canonical(request | {key: changed})
+            wrong = request | {key: dict(ref, kind="audit")}
+            yield f"role-{key}", wrong, canonical(wrong)
+        for key in ("source", "mapping"):
+            partial = {k: v for k, v in request.items() if k != key}
+            yield f"missing-{key}", partial, canonical(partial)
+        for key, value in (("entry", "unlistedx"), ("profile", "M0"), ("profile", "X0")):
+            wrong = request | {key: value}
+            yield f"bad-{key}-{value}", wrong, canonical(wrong)
+        for field, value in (("revision", 2), ("bytes", 0), ("sha256", "A" * 64)):
+            wrong = dict(request, contract=request["contract"] | {field: value})
+            yield f"bad-contract-{field}", wrong, canonical(wrong)
+        target = request["targets"][0]
+        for i, word in enumerate(("", "Cpu", "0pu", "c u", "cpU", "c/u", "c" * 65)):
+            altered = dict(request, targets=[dict(target, target=word)])
+            yield f"target-{i}", altered, canonical(altered)
+        renamed = dict(request, targets=[dict(target, target="gpu")])
+        yield "retargeted", renamed, canonical(renamed)
+        for count in (0, 17):
+            changed = dict(request, targets=[dict(target, target=f"cpu{i:02d}") for i in range(count)])
+            yield f"targets-{count}", changed, canonical(changed)
+        wrong = dict(request, targets=[dict(target, configuration=request["contract"])])
+        yield "configuration-role", wrong, canonical(wrong)
+    if name == "model":
+        for k in ("source", "mapping"):
+            altered = request | {k: reference(k, b"unexpected")}
+            yield f"forbidden-{k}", altered, canonical(altered)
+    if name == "both":
+        a, b = request["targets"]
+        for label, targets in (("reversed", [b, a]), ("repeated", [a, a]),
+                               ("duplicate-name", [a, dict(b, target=a["target"])])):
+            altered = dict(request, targets=targets)
+            yield label, altered, canonical(altered)
+        swapped = [dict(a, configuration=b["configuration"]), dict(b, configuration=a["configuration"])]
+        yield "configuration-swap", request, canonical(dict(request, targets=swapped))
+
+
+def request_result(case, ok, intent, raw):
+    """Use the schema, registry and independent expected length as the Python oracle."""
+    try:
+        decoded = evidence.decode(canonical(intent))
+        targets = [t["target"] for t in decoded["targets"]]
+        evidence.ordered(targets)
+    except ValueError:
+        return dict(valid=False, matched=False, accepted=False)
+    batch, names = case["batch"], case["context"]["names"]
+    try:
+        keys = [(names[t], names[k]) for t in batch["targets"] for k in batch["claims"]]
+        plan = keys == [evidence.key(row) for row in evidence.obligations(decoded)] and names[batch["bridge"]] == "B"
+    except IndexError:
+        plan = False
+    matched = plan and len(raw) == batch["expected"]["request"]["bytes"] and raw == canonical(decoded)
+    return dict(valid=True, matched=matched, accepted=matched and ok)
+
+
+def record_suite():
+    checks, trials = [], []
+
+    def add(label, index, intent, raw):
+        _, case, ok = checks[index]
+        data = dict(recordId=index, intent=request_intent(intent), raw=list(raw))
+        trials.append((label, data, request_result(case, ok, intent, raw)))
+
+    for name, records, approved in record_fixtures():
+        request = records[0]
+        first = len(checks)
+        for check in record_fixture(name, records, approved):
+            checks.append(check)
+            add(check[0], len(checks) - 1, request, canonical(request))
+        for label, intent, raw in request_variants(name, request):
+            add(f"{name}-{label}", first, intent, raw)
+        if name == "model":
+            source = vectors()[0]
+            checks.extend(record_fixture("missing-bridge", records, approved, reported=source))
+            add("missing-bridge", len(checks) - 1, source, canonical(source))
+    require(len({label for label, _, _ in trials}) == len(trials), "duplicate request label")
+    return checks, trials
+
+
+def transport(checks, trials):
+    """Share exact typed inputs only. Do not pool results or match by digest."""
+    batches, indices, rows = [], {}, []
+    for i, (_, case, _) in enumerate(checks):
+        fields = dict(case)
+        batch = fields.pop("batch")
+        key = canonical(batch)
+        if key not in indices:
+            indices[key] = len(batches)
+            batches.append(batch)
+        rows.append(dict(caseId=i, batchId=indices[key], **fields))
+    return canonical(dict(batches=batches, checks=rows,
+                          requests=[dict(caseId=i, **trial) for i, (_, trial, _) in enumerate(trials)]))
+
+
+def compare_requests(trials, lines):
+    require(len(lines) == len(trials), "incomplete J6 output")
+    for index, ((name, data, expected), line) in enumerate(zip(trials, lines, strict=True)):
+        actual = json.loads(line, object_pairs_hook=unique_object)
+        require(canonical(actual) == canonical(dict(caseId=index, recordId=data["recordId"], **expected)),
+                f"request disagreement: {name}")
+
+
 def compare_records(checks, lines):
     require(len(lines) == len(checks), "incomplete J5 output")
     for index, ((name, _, expected), line) in enumerate(zip(checks, lines, strict=True)):
@@ -411,7 +553,7 @@ def run(compiler, root, work, run_tool):
     work.mkdir()
     env = dict(LEAN_PATH=str(work), PATH="/usr/bin:/bin", HOME=str(work), TMPDIR=str(work), LANG="C.UTF-8")
     flags = [compiler, "-DwarningAsError=true"]
-    modules = ("Admission", "Reference", "RecordBinding")
+    modules = ("Admission", "Reference", "RecordBinding", "RequestBinding")
     for name in (*modules, "AdmissionTests"):
         filename = f"{name}.lean"
         (work / filename).write_bytes((root / "lean" / filename).read_bytes())
@@ -430,8 +572,8 @@ def run(compiler, root, work, run_tool):
     probes = list(reference_probes())
     data = canonical(inputs)
     raw = canonical([dict(caseId=i, **probe) for i, (_, probe, _) in enumerate(probes)])
-    checks = list(record_cases())
-    records = canonical([dict(caseId=i, **case) for i, (_, case, _) in enumerate(checks)])
+    checks, trials = record_suite()
+    records = transport(checks, trials)
     require(len(data) + len(raw) + len(records) <= 8 * evidence.MAX_RECORD, "oversized admission corpus")
     (work / "cases.json").write_bytes(data)
     (work / "references.json").write_bytes(raw)
@@ -446,9 +588,11 @@ def run(compiler, root, work, run_tool):
     compare(cases, b"".join(lines[:len(cases)]))
     boundary = len(cases) + len(probes)
     reference_checks.compare(probes, lines[len(cases):boundary])
-    compare_records(checks, lines[boundary:])
+    compare_records(checks, lines[boundary:boundary + len(checks)])
+    compare_requests(trials, lines[boundary + len(checks):])
     print(f"J1 admission model matched {len(samples)} Python cases.", flush=True)
     print(f"J2 rejected {len(controls)} typed reference substitutions.", flush=True)
     print(f"J3 matched {len(probes)} reference slices and rejected "
           f"{len(cases) - len(samples) - len(controls)} wire substitutions.", flush=True)
     print(f"J5 matched {len(checks)} whole-record checks.", flush=True)
+    print(f"J6 matched {len(trials)} request checks.", flush=True)
