@@ -5,7 +5,7 @@ from hashlib import sha256
 from itertools import product
 from math import prod
 
-from tools import a1, a4, a5, native, r0, replay, storage
+from tools import a1, a4, a5, f3, native, r0, replay, storage
 from tools.benchmark import phase
 from tools.evidence import canonical
 from tools.repository import require
@@ -126,7 +126,7 @@ def controls(rows):
         yield altered, altered
 
 
-def audit(work, isolated, rows):
+def audit(work, isolated, rows, subject):
     path = work / "expected.json"
     data = canonical(rows)
     require(len(data) <= native.MAX_PACKET, "oversized A5 table")
@@ -134,11 +134,11 @@ def audit(work, isolated, rows):
         path.write_bytes(canonical(wanted))
         a1.replay_packet(work, isolated, "A5Replay.lean", canonical(submitted), "A5 table: kernel rejected proof")
     path.write_bytes(data)
-    report = a1.replay_packet(work, isolated, "A5Replay.lean", data)
+    report, lowered = f3.check_target(work, isolated, rows, data, subject)
     require(type(report) is dict and set(report) == {"entries", "axioms"}
             and type(report["entries"]) is int and report["entries"] == len(rows)
             and replay.allowed_axioms(report["axioms"]), "incorrect A5 audit")
-    return report
+    return report, lowered
 
 
 def exercise(work, stage, build, isolated, execute, run, parent):
@@ -161,13 +161,12 @@ def exercise(work, stage, build, isolated, execute, run, parent):
         stage(module)
     inputs = {f"lean/{m}.lean": (work / f"{m}.lean").read_bytes()
               for m in ("A5Scalar", "F3", "A5", "F3Artifact", "A5Codec", "A5Corpus", "A5Replay")}
-    for key in ("tools/a4.py", "tools/a5.py", "tools/a5_checks.py"):
+    for key in ("tools/a4.py", "tools/a5.py", "tools/a5_checks.py", "tools/f3.py"):
         inputs[key] = (native.ROOT / key).read_bytes()
     checker = replay.identity(dict(inputs, parent=parent.encode("ascii")))
     subject = replay.identity(dict(checker=checker.encode("ascii"), graph=canonical(plan), flags=canonical(flags)))
     order = plan["order"]
-    with phase("a5.replay", subject=subject, entries=len(order)):
-        report = audit(work, isolated, plan["program"])
+    (work / "expected.json").write_bytes(canonical(plan["program"]))
     cases, full = grids(order)
     expected, faults = oracle(order, cases)
     count = expected.count(b"\n")
@@ -182,10 +181,15 @@ def exercise(work, stage, build, isolated, execute, run, parent):
             require(observed == rust, "A5 Rust disagreement")
         require(storage.read_regular(grids_path, len(grid_data), "A5 grid") == grid_data
                 and native.read_packet(work / "expected.json", completed=True) == canonical(plan["program"]), "A5 workload changed")
+    with phase("a5.replay", subject=subject, entries=len(order)):
+        report, lowered = audit(work, isolated, plan["program"], subject)
+    require(native.read_packet(work / "expected.json", completed=True) == canonical(plan["program"]),
+            "changed A5 program after replay")
     staged = storage.read_regular(source, r0.MAX_SOURCE, "A5 source")
     require(files == a4.read_crate(folder) == {"lib.rs": staged}
             and plan == a5.extract(files, list(SPEC)), "A5 source changed")
     for key, value in inputs.items():
         require(storage.read_regular(native.ROOT / key, len(value), "A5 checker") == value, "changed A5 checker")
-    return dict(profile=a5.PROFILE, subject=subject, checker=checker, report=report, exhaustive=full,
-                cases=count, faults=faults, corpus=sha256(actual).hexdigest())
+    result = dict(profile=a5.PROFILE, subject=subject, checker=checker, report=report, exhaustive=full,
+                  cases=count, faults=faults, corpus=sha256(actual).hexdigest())
+    return result, dict(lowered, cases=count, corpus=result["corpus"])

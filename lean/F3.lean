@@ -58,6 +58,11 @@ inductive Instr : List Nat → Shape → Shape → Type where
 
 abbrev Eval (α : Type) := Except M0.Fault α
 
+private def bottom : Stack [] := ()
+
+private def pushCell {s : Shape} {c : Cell} (st : Stack s) (v : Payload c) : Stack (c :: s) :=
+  (v, st)
+
 def put {s : Shape} {c : Cell} (st : Stack s) (value : Eval (Payload c)) : Eval (Stack (c :: s)) := do
   let v ← value
   return (v, st)
@@ -72,7 +77,7 @@ def exec : {ctx : List Nat} → {i j : Shape} → Instr ctx i j → Frame ctx �
   | _, _, _, .empty, _, st => .ok ((), st)
   | _, _, _, .pair, _, st => .ok ((st.2.1, st.1), st.2.2)
   | _, _, _, .invoke _ callee, _, st => do
-    let result ← exec callee st.1 ()
+    let result ← exec callee st.1 bottom
     return (result.1, st.2)
   | _, _, _, .seq first next, env, st => do
     let mid ← exec first env st
@@ -108,7 +113,7 @@ def binary (k : Op) (left right : Scalar ctx t) : Scalar ctx (Op.result t k) whe
     cases left.run env with
     | error _ => rfl
     | ok a =>
-      change exec (.seq (right.emit (.scalar t :: s)) (.op k)) env (a, st) = _
+      change exec (.seq (right.emit (.scalar t :: s)) (.op k)) env (pushCell (c := .scalar t) st a) = _
       rw [exec, right.sound]
       cases right.run env <;> rfl
 
@@ -156,19 +161,19 @@ def pair (first : Scalar ctx t) (rest : Arguments ctx ts) : Arguments ctx (t :: 
     cases first.run env with
     | error _ => rfl
     | ok a =>
-      change exec (.seq (rest.emit (.scalar t :: s)) .pair) env (a, st) = _
+      change exec (.seq (rest.emit (.scalar t :: s)) .pair) env (pushCell (c := .scalar t) st a) = _
       rw [exec, rest.sound]
       cases rest.run env <;> rfl
 
 abbrev Block (params : List Nat) (result : Nat) := Instr params [] [.scalar result]
 
 def run (code : Block ts t) (env : Frame ts) : Result t := do
-  let st ← exec code env ()
+  let st ← exec code env bottom
   return st.1
 
 theorem preserves (e : Scalar ctx t) (env : Frame ctx) : run (e.emit []) env = e.run env := by
   unfold run
-  rw [e.sound]
+  rw [e.sound env [] bottom]
   cases e.run env <;> rfl
 
 /-- Link once, then reuse the compiled block at each call site. -/
@@ -188,9 +193,9 @@ def invoke (index : Nat) (f : Entry ts t) (args : Arguments ctx ts) : Scalar ctx
     cases args.run env with
     | error _ => rfl
     | ok frame =>
-      change exec (.invoke index f.target) env (frame, st) = put (c := .scalar t) st (f.source frame)
+      change exec (.invoke index f.target) env (pushCell (c := .args ts) st frame) = put (c := .scalar t) st (f.source frame)
       rw [← f.agrees, exec]
       unfold run
-      cases exec f.target frame () <;> rfl
+      cases exec f.target frame bottom <;> rfl
 
 end F3
