@@ -16,9 +16,47 @@ structure Packet where
   graph : Array Nat
   bundle : Array Nat
   decision : Array Nat
-  deriving FromJson, DecidableEq
+  deriving FromJson
 
 private abbrev Bytes := List Nat
+
+-- Array's default equality decision imports function extensionality.
+-- Compare the underlying bytes in tail position, including both ends.
+private def same : Bytes → Bytes → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => if x = y then same xs ys else false
+  | _, _ => false
+
+private theorem sameExact (xs ys : Bytes) : same xs ys = true ↔ xs = ys := by
+  induction xs generalizing ys with
+  | nil =>
+    cases ys with
+    | nil => exact ⟨fun _ => rfl, fun _ => rfl⟩
+    | cons => exact ⟨fun h => nomatch h, fun h => nomatch h⟩
+  | cons x xs ih =>
+    cases ys with
+    | nil => exact ⟨fun h => nomatch h, fun h => nomatch h⟩
+    | cons y ys =>
+      rw [same, List.cons.injEq]
+      by_cases h : x = y
+      · rw [ite_eq_left h, ih, and_iff_right h]
+      · rw [ite_eq_right h]
+        exact ⟨fun bad => nomatch bad, fun pair => False.elim (h pair.1)⟩
+
+private theorem arrayExact (xs ys : Array Nat) :
+    same xs.toList ys.toList = true ↔ xs = ys := by
+  rw [sameExact]
+  cases xs
+  cases ys
+  exact ⟨fun h => congrArg Array.mk h, fun h => congrArg Array.toList h⟩
+
+instance : DecidableEq Packet := fun p q =>
+  decidable_of_iff (same p.graph.toList q.graph.toList = true ∧
+    same p.bundle.toList q.bundle.toList = true ∧ same p.decision.toList q.decision.toList = true) (by
+      rw [arrayExact, arrayExact, arrayExact]
+      cases p
+      cases q
+      rw [Packet.mk.injEq])
 
 -- V1 identifiers never need string escapes. Check the entire symbol table
 -- and the indices used below before interpolating a single name.
