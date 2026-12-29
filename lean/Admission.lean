@@ -6,27 +6,40 @@ import Lean
 namespace Admission
 open Lean
 
+-- Identity numbers are opaque. The test adapter interns identifiers
+-- injectively within a request and never compares across requests.
+inductive Code where
+  | CHECKED | COUNTEREXAMPLE | INVALID_EVIDENCE | TIMEOUT
+  | UNRESOLVED_PREMISE | UNSUPPORTED_FEATURE | REVOKED_CHECKER
+  | POLICY_VIOLATION | STALE_TRUST | UNSUPPORTED_SCOPE
+  | MISSING_BRIDGE | OPEN_GOAL | PROOF_AND_REFUTATION
+  deriving DecidableEq, FromJson, ToJson
+
+inductive Kind where
+  | proof | witness
+  deriving DecidableEq, FromJson
+
 structure Key where
-  target : String
-  claim : String
+  target : Nat
+  claim : Nat
   deriving DecidableEq, FromJson
 
 structure Goal where
   key : Key
-  statement : String
-  assumptions : List String
-  deps : List String
+  statement : Nat
+  assumptions : List Nat
+  deps : List Nat
   deriving DecidableEq, FromJson
 
 structure Candidate where
-  checker : String
-  payload : String
-  kind : String
+  checker : Nat
+  payload : Nat
+  kind : Kind
   deriving DecidableEq, FromJson
 
 structure Observation where
   used : Candidate
-  code : String
+  code : Code
   deriving FromJson
 
 structure Row where
@@ -38,25 +51,26 @@ structure Row where
   deriving FromJson
 
 structure Links where
-  graphRequest : String
-  bundleRequest : String
-  bundleGraph : String
-  request : String
-  graph : String
-  bundle : String
+  graphRequest : Nat
+  bundleRequest : Nat
+  bundleGraph : Nat
+  request : Nat
+  graph : Nat
+  bundle : Nat
   deriving DecidableEq, FromJson
 
 structure Batch where
-  targets : List String
-  claims : List String
-  order : List String
+  targets : List Nat
+  bridge : Nat
+  claims : List Nat
+  order : List Nat
   required : List Goal
   expected : Links
   observed : Links
-  approved : List String
-  revoked : List String
+  approved : List Nat
+  revoked : List Nat
   rows : List Row
-  issues : List String
+  issues : List Code
   deriving FromJson
 
 inductive Verdict where
@@ -90,25 +104,25 @@ instance (b : Batch) (c : Candidate) : Decidable (eligible b c) := by
 
 def permitted (b : Batch) (o : Observation) : Bool :=
   decide (eligible b o.used) &&
-    decide ((o.code = "CHECKED" → o.used.kind = "proof") ∧
-      (o.code = "COUNTEREXAMPLE" → o.used.kind = "witness") ∧
-      o.code ∈ ["CHECKED", "COUNTEREXAMPLE", "TIMEOUT", "UNRESOLVED_PREMISE", "UNSUPPORTED_FEATURE"])
+    decide ((o.code = Code.CHECKED → o.used.kind = Kind.proof) ∧
+      (o.code = Code.COUNTEREXAMPLE → o.used.kind = Kind.witness) ∧
+      o.code ∈ [Code.CHECKED, Code.COUNTEREXAMPLE, Code.TIMEOUT, Code.UNRESOLVED_PREMISE, Code.UNSUPPORTED_FEATURE])
 
 def codes (r : Row) := r.results.map Observation.code
 
-def proved (r : Row) := decide ("CHECKED" ∈ codes r)
+def proved (r : Row) := decide (Code.CHECKED ∈ codes r)
 
-def counter (r : Row) := (codes r).contains "COUNTEREXAMPLE"
+def counter (r : Row) := (codes r).contains Code.COUNTEREXAMPLE
 
-def reasons (r : Row) : List String :=
+def reasons (b : Batch) (r : Row) : List Code :=
   if r.results.isEmpty then
-    [if r.goal.key.claim == "B" then "MISSING_BRIDGE" else "OPEN_GOAL"]
-  else if proved r && counter r then "PROOF_AND_REFUTATION" :: codes r
+    [if r.goal.key.claim == b.bridge then Code.MISSING_BRIDGE else Code.OPEN_GOAL]
+  else if proved r && counter r then Code.PROOF_AND_REFUTATION :: codes r
   else codes r
 
-def rank (b : Batch) (claim : String) := b.order.idxOf claim
+def rank (b : Batch) (claim : Nat) := b.order.idxOf claim
 
-def supports (b : Batch) (r : Row) (dep : String) (p : Row) : Bool :=
+def supports (b : Batch) (r : Row) (dep : Nat) (p : Row) : Bool :=
   decide (p.goal.key = ⟨r.goal.key.target, dep⟩ ∧ rank b p.goal.key.claim < rank b r.goal.key.claim) && proved p
 
 def soundRow (b : Batch) (r : Row) : Bool :=
@@ -128,16 +142,16 @@ instance (b : Batch) : Decidable (shape b) := by
 
 def valid (b : Batch) : Bool :=
   decide (shape b) && (b.rows.all (soundRow b) &&
-    b.issues.all fun i => i == "STALE_TRUST" || i == "UNSUPPORTED_SCOPE")
+    b.issues.all fun i => i == Code.STALE_TRUST || i == Code.UNSUPPORTED_SCOPE)
 
 def complete (b : Batch) : Bool :=
   b.issues.isEmpty && b.rows.all fun r =>
-    proved r && r.results.all fun o => o.code == "CHECKED"
+    proved r && r.results.all fun o => o.code == Code.CHECKED
 
 def evaluate (b : Batch) : Verdict :=
   priority (valid b) (b.rows.any counter)
-    (b.issues.contains "UNSUPPORTED_SCOPE" ||
-      b.rows.any fun r => (codes r).contains "UNSUPPORTED_FEATURE")
+    (b.issues.contains Code.UNSUPPORTED_SCOPE ||
+      b.rows.any fun r => (codes r).contains Code.UNSUPPORTED_FEATURE)
     (complete b)
 
 theorem acceptance (b : Batch) (h : evaluate b = .accepted) :
@@ -154,7 +168,7 @@ theorem aligned (b : Batch) (h : evaluate b = .accepted) : shape b := by
   exact of_decide_eq_true (partsOf ok).1
 
 theorem coverage (b : Batch) (h : evaluate b = .accepted)
-    (t k : String) (ht : t ∈ b.targets) (hk : k ∈ b.claims) :
+    (t k : Nat) (ht : t ∈ b.targets) (hk : k ∈ b.claims) :
     ∃ r ∈ b.rows, r.goal.key = ⟨t, k⟩ := by
   have mem : (⟨t, k⟩ : Key) ∈ keys b :=
     List.mem_flatMap.mpr ⟨t, ht, List.mem_map.mpr ⟨k, hk, rfl⟩⟩
@@ -175,11 +189,11 @@ theorem rowFacts (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ 
 theorem evidenceBound (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows) :
     r.submission = r.goal.key ∧ r.finding = r.goal.key ∧
     r.results.map Observation.used = r.candidates ∧
-    ∃ c ∈ r.candidates, eligible b c ∧ c.kind = "proof" := by
+    ∃ c ∈ r.candidates, eligible b c ∧ c.kind = Kind.proof := by
   obtain ⟨ok, checked⟩ := rowFacts b h r hr
   have parts := partsOf ok
   obtain ⟨sub, found, alignedRows⟩ := of_decide_eq_true parts.1
-  have mem : "CHECKED" ∈ codes r := of_decide_eq_true checked
+  have mem : Code.CHECKED ∈ codes r := of_decide_eq_true checked
   obtain ⟨o, ho, code⟩ := List.mem_map.mp mem
   have allowed := List.all_eq_true.mp (partsOf parts.2).1 o ho
   have pair := partsOf allowed
@@ -207,7 +221,7 @@ def Edge (b : Batch) (r p : Row) : Prop :=
   p.goal.key.claim ∈ r.goal.deps
 
 theorem premise (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows)
-    (d : String) (hd : d ∈ r.goal.deps) :
+    (d : Nat) (hd : d ∈ r.goal.deps) :
     ∃ p ∈ b.rows, p.goal.key = ⟨r.goal.key.target, d⟩ ∧
       rank b p.goal.key.claim < rank b r.goal.key.claim ∧ proved p = true := by
   obtain ⟨ok, checked⟩ := rowFacts b h r hr

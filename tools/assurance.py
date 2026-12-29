@@ -116,7 +116,8 @@ def cases():
     relink(split)
     yield "complementary", split, two, (), None
 
-    for name in ("missing-root", "cycle", "wrong-assumptions", "stale-bundle", "relinked", "wrong-finding"):
+    for name in ("missing-root", "cycle", "wrong-assumptions", "stale-bundle", "wrong-finding",
+                 "graph-request", "bundle-request", "bundle-graph"):
         records = deepcopy(full)
         _, graph, bundle, decision = records
         if name == "missing-root":
@@ -131,8 +132,15 @@ def cases():
         relink(records)
         if name == "stale-bundle":
             decision["bundle"] = original[3]["bundle"]
-        elif name == "relinked":
-            bundle["graph"] = reference("graph", b"unrelated graph")
+        elif name in ("graph-request", "bundle-request", "bundle-graph"):
+            # Recompute all downstream links, leaving just one stale edge.
+            if name == "graph-request":
+                graph["request"] = reference("request", b"unrelated request")
+                bundle["graph"] = decision["graph"] = reference("graph", canonical(graph))
+            elif name == "bundle-request":
+                bundle["request"] = reference("request", b"unrelated request")
+            else:
+                bundle["graph"] = reference("graph", b"unrelated graph")
             decision["bundle"] = reference("bundle", canonical(bundle))
         yield name, records, approved, (), "INVALID"
 
@@ -194,6 +202,22 @@ def compare(samples, output):
         require(all(actual[k] == v for k, v in expected.items()), f"admission disagreement: {name}")
 
 
+def symbols(batch):
+    """Intern equality-only fields with one injective table per batch."""
+    table = {}
+
+    def encode(value, field=None):
+        if field in ("kind", "code", "issues"):
+            return value
+        if isinstance(value, str):
+            return table.setdefault(value, len(table))
+        if isinstance(value, list):
+            return [encode(item) for item in value]
+        return {key: encode(item, key) for key, item in value.items()}
+
+    return encode(dict(batch, bridge="B"))
+
+
 def run(compiler, root, work, run_tool):
     """Use only staged Lean sources and generated cases, with a fresh module path."""
     work.mkdir()
@@ -204,7 +228,7 @@ def run(compiler, root, work, run_tool):
         (work / filename).write_bytes((root / "lean" / filename).read_bytes())
     run_tool([*flags, "-o", "Admission.olean", "Admission.lean"], env=env, cwd=work)
     samples = list(corpus())
-    data = canonical([case for _, case, _ in samples])
+    data = canonical([symbols(case) for _, case, _ in samples])
     require(len(data) <= 8 * evidence.MAX_RECORD, "oversized J1 corpus")
     (work / "cases.json").write_bytes(data)
     try:
