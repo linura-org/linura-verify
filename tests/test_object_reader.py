@@ -30,9 +30,26 @@ class BudgetTests(unittest.TestCase):
         self.rejected_before_io(objects, RECORDS[:-1] + (b"xx",))
         objects[-1]["bytes"] += 1
         self.rejected_before_io(objects)
-        for records in (RECORDS[:3], RECORDS + (b"x",), (b"",) + RECORDS[1:],
-                        (b"x" * (evidence.MAX_RECORD + 1),) + RECORDS[1:]):
+        for records in (RECORDS[:3], RECORDS + (b"x",), (bytearray(b"x"),) + RECORDS[1:]):
             self.rejected_before_io([REF], records)
+
+    def test_byte_limit_stops_iteration_at_first_excess(self):
+        def excess():
+            for i in range(4):
+                yield dict(REF, sha256=f"{i:064x}", bytes=evidence.MAX_OBJECT)
+            self.fail("consumed another entry beyond the byte budget")
+
+        self.rejected_before_io(excess())
+
+    def test_each_record_must_fit_independently_of_total(self):
+        for i, kind in enumerate(object_reader.RECORDS):
+            for length in (0, evidence.MAX_RECORD, evidence.MAX_RECORD + 1):
+                with self.subTest(kind=kind, length=length):
+                    records = RECORDS[:i] + (b"x" * length,) + RECORDS[i + 1:]
+                    if length == evidence.MAX_RECORD:
+                        self.assertEqual(object_reader.preflight(records, [REF]), [REF])
+                    else:
+                        self.rejected_before_io([REF], records)
 
     def test_count_includes_metadata_and_stops_on_first_excess(self):
         refs = [dict(REF, sha256=f"{i:064x}") for i in range(evidence.MAX_COUNT - 4)]

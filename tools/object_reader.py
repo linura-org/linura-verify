@@ -12,18 +12,25 @@ def preflight(records, references):
     require(all(type(raw) is bytes and 0 < len(raw) <= evidence.MAX_RECORD for raw in records),
             "invalid record size")
     plan = []
-    keys = set()
-    for ref in references:
-        require(len(plan) < evidence.MAX_COUNT - len(RECORDS), "inventory limit")
-        require(type(ref) is dict and type(ref.get("revision")) is int, "invalid reference")
-        evidence.shape(ref, evidence.SCHEMA["$defs"]["ref"])
-        require(ref["kind"] not in RECORDS, "metadata in external inventory")
-        key = ref["kind"], ref["revision"], ref["sha256"]
-        require(key not in keys, "duplicate or conflicting object")
-        keys.add(key)
-        plan.append(ref.copy())
-    metadata = [evidence.reference(kind, raw) for kind, raw in zip(RECORDS, records, strict=True)]
-    evidence.check_inventory(metadata + plan)
+
+    def inventory():
+        for kind, raw in zip(RECORDS, records, strict=True):
+            yield evidence.reference(kind, raw)
+        keys = set()
+        for ref in references:
+            require(len(plan) < evidence.MAX_COUNT - len(RECORDS), "inventory limit")
+            require(type(ref) is dict, "invalid reference")
+            evidence.shape(ref, evidence.SCHEMA["$defs"]["ref"])
+            require(ref["kind"] not in RECORDS, "metadata in external inventory")
+            key = ref["kind"], ref["revision"], ref["sha256"]
+            require(key not in keys, "duplicate or conflicting object")
+            # The shared inventory check must accept the entry before we
+            # retain it or advance a potentially lazy source.
+            yield ref
+            keys.add(key)
+            plan.append(ref.copy())
+
+    evidence.check_inventory(inventory())
     return plan
 
 

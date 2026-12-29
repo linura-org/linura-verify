@@ -13,12 +13,22 @@ abbrev Reader := ContentRef → Nat → Option (Array Nat)
 
 def declaredBytes (plan : List Item) := (plan.map fun i => i.ref.bytes).sum
 
-def ready (metadata : Nat) (plan : List Item) : Prop :=
+def inventoryFits (metadata : Nat) (plan : List Item) : Prop :=
   fits plan.length metadata (declaredBytes plan) ∧
   plan.all (fun i => decide (externalRef i.ref)) = true ∧
   (plan.map fun i => identityKey i.ref).Nodup
 
-instance (metadata : Nat) (plan : List Item) : Decidable (ready metadata plan) := by
+instance (metadata : Nat) (plan : List Item) : Decidable (inventoryFits metadata plan) := by
+  unfold inventoryFits
+  infer_instance
+
+-- A total alone cannot tell whether one record exceeds its own ceiling.
+-- Reuse the J7 byte checks and derive the aggregate from the same arrays.
+def ready (raw : Array Nat) (p : Packet) (plan : List Item) : Prop :=
+  usable raw ∧ usable p.graph ∧ usable p.bundle ∧ usable p.decision ∧
+  inventoryFits (recordBytes raw p) plan
+
+instance (raw : Array Nat) (p : Packet) (plan : List Item) : Decidable (ready raw p plan) := by
   unfold ready
   infer_instance
 
@@ -36,11 +46,11 @@ private def collect (get : Reader) : List Item → Option (List Entry)
         | some es => some (⟨⟨i.ref, raw⟩, i.deps⟩ :: es)
       else none
 
-def acquire (get : Reader) (metadata : Nat) (plan : List Item) : Option (List Entry) :=
-  if ready metadata plan then collect get plan else none
+def acquire (get : Reader) (raw : Array Nat) (p : Packet) (plan : List Item) : Option (List Entry) :=
+  if ready raw p plan then collect get plan else none
 
-theorem refused (get : Reader) (metadata : Nat) (plan : List Item)
-    (bad : ¬ ready metadata plan) : acquire get metadata plan = none := by
+theorem refused (get : Reader) (raw : Array Nat) (p : Packet) (plan : List Item)
+    (bad : ¬ ready raw p plan) : acquire get raw p plan = none := by
   unfold acquire
   rw [ite_eq_right bad]
 
@@ -80,9 +90,9 @@ private theorem collected (get : Reader) (plan : List Item) (es : List Entry)
             | tail _ h => exact all _ h
       · contradiction
 
-theorem acquired (get : Reader) (metadata : Nat) (plan : List Item) (es : List Entry)
-    (ok : acquire get metadata plan = some es) :
-    ready metadata plan ∧ es.map (fun e => Item.mk e.binding.ref e.deps) = plan ∧
+theorem acquired (get : Reader) (raw : Array Nat) (p : Packet) (plan : List Item)
+    (es : List Entry) (ok : acquire get raw p plan = some es) :
+    ready raw p plan ∧ es.map (fun e => Item.mk e.binding.ref e.deps) = plan ∧
     (es.map fun e => e.binding.raw.size).sum = declaredBytes plan ∧
     ∀ x ∈ es.map Entry.binding, supplied get x := by
   unfold acquire at ok
@@ -91,11 +101,21 @@ theorem acquired (get : Reader) (metadata : Nat) (plan : List Item) (es : List E
     exact ⟨h, collected get plan es ok⟩
   · contradiction
 
+-- The returned snapshot itself fits, even if J9 later rejects its graph.
+theorem acquiredBudget {get : Reader} {raw : Array Nat} {p : Packet} {plan : List Item}
+    {es : List Entry} (ok : acquire get raw p plan = some es) :
+    fits es.length (recordBytes raw p) (es.map fun e => e.binding.raw.size).sum := by
+  obtain ⟨pre, order, bytes, _⟩ := acquired get raw p plan es ok
+  have budget := pre.2.2.2.2.1
+  rw [← order, List.length_map] at budget
+  rw [bytes, ← order]
+  exact budget
+
 -- J9 checks all actual identities before interpreting any imports.
 def check (get : Reader) (hash : Digest) (read : Decoder) (level : Level)
     (b : Batch) (c : Context) (r : Request) (raw : Array Nat) (w : WireLinks)
     (p : Packet) (plan : List Item) : Option ContentRef :=
-  match acquire get (recordBytes raw p) plan with
+  match acquire get raw p plan with
   | none => none
   | some es => ObjectClosure.check hash read level b c r raw w p es
 
@@ -103,10 +123,10 @@ theorem checkExact (get : Reader) (hash : Digest) (read : Decoder) (level : Leve
     (b : Batch) (c : Context) (r : Request) (raw : Array Nat) (w : WireLinks)
     (p : Packet) (plan : List Item) (d : ContentRef) :
     check get hash read level b c r raw w p plan = some d ↔
-    ∃ es, acquire get (recordBytes raw p) plan = some es ∧
+    ∃ es, acquire get raw p plan = some es ∧
       ObjectClosure.check hash read level b c r raw w p es = some d := by
   unfold check
-  cases acquire get (recordBytes raw p) plan with
+  cases acquire get raw p plan with
   | none =>
     constructor
     · intro h
@@ -121,12 +141,13 @@ theorem checkExact (get : Reader) (hash : Digest) (read : Decoder) (level : Leve
       cases Option.some.inj h
       exact result
 
-theorem reachableBytes {get : Reader} {metadata : Nat} {plan : List Item} {es : List Entry}
+theorem reachableBytes {get : Reader} {raw : Array Nat} {p : Packet} {plan : List Item} {es : List Entry}
     {hash : Digest} {read : Decoder} {level : Level} {roots : List ContentRef}
-    (loaded : acquire get metadata plan = some es) (valid : closed hash read level roots metadata es)
+    (loaded : acquire get raw p plan = some es)
+    (valid : closed hash read level roots (recordBytes raw p) es)
     (r : ContentRef) (path : Reached read (es.map Entry.binding) roots r) :
     ∃ x ∈ es.map Entry.binding, x.ref = r ∧ supplied get x ∧ matchesRef hash x := by
   obtain ⟨x, hx, eq, verified⟩ := (closureExact valid r).mp path
-  exact ⟨x, hx, eq, (acquired get metadata plan es loaded).2.2.2 x hx, verified⟩
+  exact ⟨x, hx, eq, (acquired get raw p plan es loaded).2.2.2 x hx, verified⟩
 
 end Admission.ObjectReader

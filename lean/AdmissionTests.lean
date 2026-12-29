@@ -30,8 +30,9 @@ run_cmd do
       ``Admission.ObjectClosure.decoded, ``Admission.ObjectClosure.edgeFacts,
       ``Admission.ObjectClosure.closureExact, ``Admission.ObjectClosure.increasing,
       ``Admission.ObjectClosure.acyclic,
-      ``Admission.ObjectReader.ready, ``Admission.ObjectReader.acquire,
+      ``Admission.ObjectReader.inventoryFits, ``Admission.ObjectReader.ready, ``Admission.ObjectReader.acquire,
       ``Admission.ObjectReader.refused, ``Admission.ObjectReader.acquired,
+      ``Admission.ObjectReader.acquiredBudget,
       ``Admission.ObjectReader.check, ``Admission.ObjectReader.checkExact,
       ``Admission.ObjectReader.reachableBytes,
       ``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
@@ -191,13 +192,22 @@ private def checkReadLimits : IO Unit := do
   let digest := List.replicate 64 48
   let item : Item := ⟨⟨"proof", 1, Reference.maxObject, digest⟩, []⟩
   let over := { item with ref := { item.ref with bytes := Reference.maxObject + 1 } }
-  if !(decide (ready 50331648 [item])) || decide (ready 50331649 [item]) ||
-      decide (ready 4 [over]) || decide (ready 4 [item, item]) then
+  if !(decide (inventoryFits 50331648 [item])) || decide (inventoryFits 50331649 [item]) ||
+      decide (inventoryFits 4 [over]) || decide (inventoryFits 4 [item, item]) then
     throw (IO.userError "bad acquisition budget")
   let small := { item with ref := { item.ref with bytes := 1 } }
   let read : Reader := fun _ limit => if limit = 2 then some #[255] else none
-  if (acquire read 4 [small]).isNone || (acquire read 4 [small, item]).isSome then
+  let row : Array Nat := #[10]
+  let p : RecordBinding.Packet := ⟨row, row, row⟩
+  if (acquire read row p [small]).isNone || (acquire read row p [small, item]).isSome then
     throw (IO.userError "wrong prefix or conflicting lengths")
+  -- The aggregate still fits in every case. Check before the J9 verdict.
+  for bad in [#[], #[256], Array.replicate (Reference.maxRecord + 1) 0] do
+    if (acquire read bad p [small]).isSome ||
+        (acquire read row { p with graph := bad } [small]).isSome ||
+        (acquire read row { p with bundle := bad } [small]).isSome ||
+        (acquire read row { p with decision := bad } [small]).isSome then
+      throw (IO.userError "acquired objects for an invalid record")
 
 -- The development adapter supplies SHA-256 answers for exact byte strings.
 -- Never select a digest using only a record index, kind or declared size.
@@ -326,7 +336,7 @@ def main : IO Unit := do
     let plan := entries.map fun e => ObjectReader.Item.mk e.binding.ref e.deps
     -- Check acquisition separately from the final decision. This second
     -- observation uses the same immutable table, with no extra file I/O.
-    let verified := match ObjectReader.acquire get (ObjectResolution.recordBytes raw packet) plan with
+    let verified := match ObjectReader.acquire get raw packet plan with
       | none => false
       | some es => es.all fun e => decide (ObjectResolution.matchesRef resolveHash e.binding)
     let ref := ObjectReader.check get resolveHash read level b item.context req.intent raw item.wire packet plan
