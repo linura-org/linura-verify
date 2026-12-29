@@ -38,6 +38,9 @@ structure Row where
   deriving FromJson
 
 structure Links where
+  graphRequest : String
+  bundleRequest : String
+  bundleGraph : String
   request : String
   graph : String
   bundle : String
@@ -143,9 +146,12 @@ theorem acceptance (b : Batch) (h : evaluate b = .accepted) :
   have facts := (precedence _ _ _ _).2.2.2.2.mp h
   exact ⟨facts.1, facts.2.2.2⟩
 
+private theorem partsOf {a b : Bool} (h : (a && b) = true) : a = true ∧ b = true := by
+  cases a <;> cases b <;> simp_all
+
 theorem aligned (b : Batch) (h : evaluate b = .accepted) : shape b := by
   have ok := (acceptance b h).1
-  exact of_decide_eq_true (Bool.and_eq_true.mp ok).1
+  exact of_decide_eq_true (partsOf ok).1
 
 theorem coverage (b : Batch) (h : evaluate b = .accepted)
     (t k : String) (ht : t ∈ b.targets) (hk : k ∈ b.claims) :
@@ -161,26 +167,39 @@ theorem coverage (b : Batch) (h : evaluate b = .accepted)
 theorem rowFacts (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows) :
     soundRow b r = true ∧ proved r = true := by
   obtain ⟨ok, done⟩ := acceptance b h
-  have rows := (Bool.and_eq_true.mp (Bool.and_eq_true.mp ok).2).1
-  have checked := (Bool.and_eq_true.mp done).2
+  have rows := (partsOf (partsOf ok).2).1
+  have checked := (partsOf done).2
   exact ⟨List.all_eq_true.mp rows r hr,
-    (Bool.and_eq_true.mp (List.all_eq_true.mp checked r hr)).1⟩
+    (partsOf (List.all_eq_true.mp checked r hr)).1⟩
 
 theorem evidenceBound (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows) :
     r.submission = r.goal.key ∧ r.finding = r.goal.key ∧
     r.results.map Observation.used = r.candidates ∧
     ∃ c ∈ r.candidates, eligible b c ∧ c.kind = "proof" := by
   obtain ⟨ok, checked⟩ := rowFacts b h r hr
-  have parts := Bool.and_eq_true.mp ok
+  have parts := partsOf ok
   obtain ⟨sub, found, alignedRows⟩ := of_decide_eq_true parts.1
   have mem : "CHECKED" ∈ codes r := of_decide_eq_true checked
   obtain ⟨o, ho, code⟩ := List.mem_map.mp mem
-  have allowed := List.all_eq_true.mp (Bool.and_eq_true.mp parts.2).1 o ho
-  have pair := Bool.and_eq_true.mp allowed
+  have allowed := List.all_eq_true.mp (partsOf parts.2).1 o ho
+  have pair := partsOf allowed
   refine ⟨sub, found, alignedRows, o.used, ?_, of_decide_eq_true pair.1, ?_⟩
   · rw [← alignedRows]
     exact List.mem_map.mpr ⟨o, ho, rfl⟩
   · exact (of_decide_eq_true pair.2).1 code
+
+theorem allEligible (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows)
+    (c : Candidate) (hc : c ∈ r.candidates) : eligible b c := by
+  rw [← (evidenceBound b h r hr).2.2.1] at hc
+  obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hc
+  have allowed := (partsOf (partsOf (rowFacts b h r hr).1).2).1
+  exact of_decide_eq_true (partsOf (List.all_eq_true.mp allowed o ho)).1
+
+theorem noConflict (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows) :
+    counter r = false := by
+  obtain ⟨ok, checked⟩ := rowFacts b h r hr
+  have clean := (partsOf (partsOf (partsOf ok).2).2).1
+  simpa [checked] using clean
 
 /-- Edges are declared by target and claim, independently of rank. -/
 def Edge (b : Batch) (r p : Row) : Prop :=
@@ -192,12 +211,12 @@ theorem premise (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b
     ∃ p ∈ b.rows, p.goal.key = ⟨r.goal.key.target, d⟩ ∧
       rank b p.goal.key.claim < rank b r.goal.key.claim ∧ proved p = true := by
   obtain ⟨ok, checked⟩ := rowFacts b h r hr
-  have deps := (Bool.and_eq_true.mp (Bool.and_eq_true.mp (Bool.and_eq_true.mp ok).2).2).2
+  have deps := (partsOf (partsOf (partsOf ok).2).2).2
   rw [checked] at deps
   have allDeps : (r.goal.deps.all fun d => b.rows.any (supports b r d)) = true := by
     simpa using deps
   obtain ⟨p, hp, support⟩ := List.any_eq_true.mp (List.all_eq_true.mp allDeps d hd)
-  have parts := Bool.and_eq_true.mp support
+  have parts := partsOf support
   have keyRank := of_decide_eq_true parts.1
   exact ⟨p, hp, keyRank.1, keyRank.2, parts.2⟩
 

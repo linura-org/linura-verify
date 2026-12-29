@@ -46,8 +46,12 @@ def project(records, approved, revoked=()):
                          candidates=candidates, results=results))
     # Keep the independently recomputed identities separate from reported links.
     links = {item["kind"]: reference(item["kind"], canonical(item))["sha256"] for item in records[:3]}
+    observed = {kind: decision[kind]["sha256"] for kind in links}
+    links.update(graphRequest=links["request"], bundleRequest=links["request"], bundleGraph=links["graph"])
+    observed.update(graphRequest=graph["request"]["sha256"], bundleRequest=bundle["request"]["sha256"],
+                    bundleGraph=bundle["graph"]["sha256"])
     return dict(targets=targets, claims=list(deps), required=required, order=list(TopologicalSorter(deps).static_order()),
-                expected=links, observed={kind: decision[kind]["sha256"] for kind in links},
+                expected=links, observed=observed,
                 approved=[CHECKER["sha256"]], revoked=list(revoked), rows=rows, issues=decision["issues"])
 
 
@@ -112,7 +116,7 @@ def cases():
     relink(split)
     yield "complementary", split, two, (), None
 
-    for name in ("missing-root", "cycle", "wrong-assumptions", "stale-bundle", "wrong-finding"):
+    for name in ("missing-root", "cycle", "wrong-assumptions", "stale-bundle", "relinked", "wrong-finding"):
         records = deepcopy(full)
         _, graph, bundle, decision = records
         if name == "missing-root":
@@ -127,6 +131,9 @@ def cases():
         relink(records)
         if name == "stale-bundle":
             decision["bundle"] = original[3]["bundle"]
+        elif name == "relinked":
+            bundle["graph"] = reference("graph", b"unrelated graph")
+            decision["bundle"] = reference("bundle", canonical(bundle))
         yield name, records, approved, (), "INVALID"
 
     revoked = deepcopy(full)

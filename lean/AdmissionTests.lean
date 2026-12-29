@@ -6,7 +6,7 @@ open Lean Admission
 run_cmd do
   for name in [``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
       ``Admission.coverage, ``Admission.evidenceBound, ``Admission.premise,
-      ``Admission.transitive, ``Admission.acyclic] do
+      ``Admission.allEligible, ``Admission.noConflict, ``Admission.transitive, ``Admission.acyclic] do
     for ax in (← Lean.collectAxioms name) do
       if ax != ``propext then throwError "unexpected axiom {ax} in {name}"
 
