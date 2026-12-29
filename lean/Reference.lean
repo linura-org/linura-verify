@@ -134,6 +134,7 @@ private theorem digitFacts (fuel n : Nat) (h : n < 10 ^ fuel) :
     · rw [List.all_append, first.2.1]
       change (true && (decimal (48 + n % 10) && true)) = true
       rw [last]
+      rfl
     · rw [List.foldl_append, first.2.2]
       change n / 10 * 10 + (48 + n % 10 - 48) = n
       rw [Nat.add_comm 48, Nat.add_sub_cancel, Nat.mul_comm, Nat.add_comm, Nat.mod_add_div]
@@ -150,7 +151,7 @@ private theorem scanDigits (digits tail : List Nat) (fuel : Nat)
       change (decimal d && ds.all decimal) = true at ok
       have both := Bool.and_eq_true_iff.mp ok
       change (d :: ((ds ++ 44 :: tail).take fuel)).takeWhile decimal = d :: ds
-      rw [List.takeWhile_cons, if_pos both.1, ih fuel (Nat.le_of_succ_le_succ fits) both.2]
+      rw [List.takeWhile_cons, ite_eq_left both.1, ih fuel (Nat.le_of_succ_le_succ fits) both.2]
 
 -- Discharge the finite role table once, independently of the length and
 -- digest in any particular reference.
@@ -188,7 +189,7 @@ private theorem kindFacts (role : String) (r : ContentRef) (ok : allowed role r)
       exact ⟨by decide, fun _ => rfl⟩
   · obtain ⟨bound, other⟩ := fixedFacts role fixed
     rw [eq]
-    exact ⟨bound, fun _ => if_neg other⟩
+    exact ⟨bound, fun _ => ite_eq_right other⟩
 
 private theorem sizeBound (role : String) (r : ContentRef) (ok : allowed role r) :
     r.bytes < 10 ^ 8 := by
@@ -238,9 +239,9 @@ theorem decodeComplete (role : String) (raw : Array Nat) (r : ContentRef)
     rw [← Array.length_toList, h.2]
     exact encodedWidth role r h.1
   unfold decode
-  rw [if_pos small]
+  rw [ite_eq_left small]
   change (if canonical role raw (propose role raw) then some (propose role raw) else none) = some r
-  rw [extractCanonical role raw r h, if_pos h]
+  rw [extractCanonical role raw r h, ite_eq_left h]
 
 theorem decodeExact (role : String) (raw : Array Nat) (r : ContentRef) :
     decode role raw = some r ↔ canonical role raw r :=
@@ -304,6 +305,6 @@ theorem wireExact (b : Batch) (w : WireLinks) :
     exact ⟨decodeComplete _ _ _ a, decodeComplete _ _ _ c, decodeComplete _ _ _ d,
       decodeComplete _ _ _ e, decodeComplete _ _ _ f, decodeComplete _ _ _ g⟩
   unfold evaluateWire
-  rw [if_pos ok, accepted]
+  rw [ite_eq_left ok, accepted]
 
 end Admission.Reference
