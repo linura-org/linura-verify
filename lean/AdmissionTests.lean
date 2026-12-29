@@ -5,10 +5,10 @@ open Lean Admission
 -- Audit the transitive proof dependencies of the named results at build time.
 run_cmd do
   for name in [``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
-      ``Admission.coverage, ``Admission.evidenceBound, ``Admission.premise,
+      ``Admission.rowFacts, ``Admission.coverage, ``Admission.evidenceBound, ``Admission.premise,
       ``Admission.allEligible, ``Admission.noConflict, ``Admission.transitive, ``Admission.acyclic] do
     for ax in (← Lean.collectAxioms name) do
-      if ax != ``propext then logError "unexpected axiom {ax} in {name}"
+      if ax != ``propext then logError m!"unexpected axiom {ax} in {name}"
 
 private def label : Verdict → String
   | .accepted => "ACCEPTED"

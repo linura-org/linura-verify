@@ -164,6 +164,45 @@ theorem acceptance (b : Batch) (h : evaluate b = .accepted) :
 private theorem partsOf {a b : Bool} (h : (a && b) = true) : a = true ∧ b = true := by
   cases a <;> cases b <;> simp_all
 
+-- These directions alone are needed for the admission proofs. Derive
+-- them by structural induction to keep the dependency audit constructive.
+private theorem mapIn {α β : Type} {f : α → β} {xs : List α} {x : α}
+    (h : x ∈ xs) : f x ∈ xs.map f := by
+  induction h with
+  | head => exact List.Mem.head _
+  | tail _ _ ih => exact List.Mem.tail _ ih
+
+private theorem mapOut {α β : Type} {f : α → β} {xs : List α} {y : β}
+    (h : y ∈ xs.map f) : ∃ x ∈ xs, f x = y := by
+  induction xs with
+  | nil => cases h
+  | cons x xs ih =>
+    change y ∈ f x :: xs.map f at h
+    cases h with
+    | head => exact ⟨x, List.Mem.head _, rfl⟩
+    | tail _ mem =>
+      obtain ⟨a, ha, eq⟩ := ih mem
+      exact ⟨a, List.Mem.tail _ ha, eq⟩
+
+private theorem every {α : Type} {f : α → Bool} {xs : List α}
+    (h : xs.all f = true) (x : α) (hx : x ∈ xs) : f x = true := by
+  induction hx with
+  | head => exact (partsOf h).1
+  | tail _ _ ih => exact ih (partsOf h).2
+
+private theorem someMember {α : Type} {f : α → Bool} {xs : List α}
+    (h : xs.any f = true) : ∃ x ∈ xs, f x = true := by
+  induction xs with
+  | nil => contradiction
+  | cons x xs ih =>
+    change (f x || xs.any f) = true at h
+    cases hx : f x with
+    | true => exact ⟨x, List.Mem.head _, hx⟩
+    | false =>
+      rw [hx] at h
+      obtain ⟨a, ha, ok⟩ := ih h
+      exact ⟨a, List.Mem.tail _ ha, ok⟩
+
 theorem aligned (b : Batch) (h : evaluate b = .accepted) : shape b := by
   have ok := (acceptance b h).1
   exact of_decide_eq_true (partsOf ok).1
@@ -174,7 +213,7 @@ private theorem memberProduct (ts ks : List Nat) (t k : Nat)
     (ht : t ∈ ts) (hk : k ∈ ks) :
     (⟨t, k⟩ : Key) ∈ ts.flatMap (fun a => ks.map fun b => ⟨a, b⟩) := by
   induction ht with
-  | head => exact List.mem_append_left _ (List.mem_map.mpr ⟨k, hk, rfl⟩)
+  | head => exact List.mem_append_left _ (mapIn (f := fun b => (⟨t, b⟩ : Key)) hk)
   | tail _ _ ih => exact List.mem_append_right _ ih
 
 theorem coverage (b : Batch) (h : evaluate b = .accepted)
@@ -184,8 +223,8 @@ theorem coverage (b : Batch) (h : evaluate b = .accepted)
     memberProduct _ _ t k ht hk
   obtain ⟨_, _, _, _, _, goals, rows⟩ := aligned b h
   rw [← goals, ← rows] at mem
-  obtain ⟨g, hg, he⟩ := List.mem_map.mp mem
-  obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hg
+  obtain ⟨g, hg, he⟩ := mapOut mem
+  obtain ⟨r, hr, rfl⟩ := mapOut hg
   exact ⟨r, hr, he⟩
 
 theorem rowFacts (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows) :
@@ -193,8 +232,8 @@ theorem rowFacts (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ 
   obtain ⟨ok, done⟩ := acceptance b h
   have rows := (partsOf (partsOf ok).2).1
   have checked := (partsOf done).2
-  exact ⟨List.all_eq_true.mp rows r hr,
-    (partsOf (List.all_eq_true.mp checked r hr)).1⟩
+  exact ⟨every rows r hr,
+    (partsOf (every checked r hr)).1⟩
 
 theorem evidenceBound (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows) :
     r.submission = r.goal.key ∧ r.finding = r.goal.key ∧
@@ -204,20 +243,20 @@ theorem evidenceBound (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r
   have parts := partsOf ok
   obtain ⟨sub, found, alignedRows⟩ := of_decide_eq_true parts.1
   have mem : Code.CHECKED ∈ codes r := of_decide_eq_true checked
-  obtain ⟨o, ho, code⟩ := List.mem_map.mp mem
-  have allowed := List.all_eq_true.mp (partsOf parts.2).1 o ho
+  obtain ⟨o, ho, code⟩ := mapOut mem
+  have allowed := every (partsOf parts.2).1 o ho
   have pair := partsOf allowed
   refine ⟨sub, found, alignedRows, o.used, ?_, of_decide_eq_true pair.1, ?_⟩
   · rw [← alignedRows]
-    exact List.mem_map.mpr ⟨o, ho, rfl⟩
+    exact mapIn ho
   · exact (of_decide_eq_true pair.2).1 code
 
 theorem allEligible (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows)
     (c : Candidate) (hc : c ∈ r.candidates) : eligible b c := by
   rw [← (evidenceBound b h r hr).2.2.1] at hc
-  obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hc
+  obtain ⟨o, ho, rfl⟩ := mapOut hc
   have allowed := (partsOf (partsOf (rowFacts b h r hr).1).2).1
-  exact of_decide_eq_true (partsOf (List.all_eq_true.mp allowed o ho)).1
+  exact of_decide_eq_true (partsOf (every allowed o ho)).1
 
 theorem noConflict (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows) :
     counter r = false := by
@@ -239,7 +278,7 @@ theorem premise (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b
   rw [checked] at deps
   have allDeps : (r.goal.deps.all fun d => b.rows.any (supports b r d)) = true := by
     simpa using deps
-  obtain ⟨p, hp, support⟩ := List.any_eq_true.mp (List.all_eq_true.mp allDeps d hd)
+  obtain ⟨p, hp, support⟩ := someMember (every allDeps d hd)
   have parts := partsOf support
   have keyRank := of_decide_eq_true parts.1
   exact ⟨p, hp, keyRank.1, keyRank.2, parts.2⟩
