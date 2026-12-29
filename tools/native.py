@@ -1,5 +1,6 @@
 """Build the arithmetic fixtures and replay their Lean proofs. Only the explicit bootstrap command may download tools."""
 
+from contextlib import nullcontext
 from hashlib import sha256
 import json
 import os
@@ -508,6 +509,8 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
 def proof_commands(compiler, source, out, command, *, build=None, packet_path=None):
     repository.require((command == "verify-source") == (build is not None), "wrong source replay scope")
     repository.require(packet_path is None or command == "verify-source", "unexpected packet path")
+    if command == "check":
+        from tools.benchmark import phase
     if command in ("verify", "verify-source"):
         data = read_packet(PACKET if packet_path is None else packet_path)
     else:
@@ -517,10 +520,12 @@ def proof_commands(compiler, source, out, command, *, build=None, packet_path=No
             target.mkdir(exist_ok=True)
             storage.sync_directory(target.parent)
             storage.reserve(target / "proof-jobs", os.environ["LINURA_VERIFY_JOB"])
-        with TemporaryDirectory(dir=out) as work:
+        timer = phase("m0.produce_tests") if command == "check" else nullcontext()
+        with timer, TemporaryDirectory(dir=out) as work:
             data = lean_phase(compiler, source, Path(work), tests=command == "check")
     # The producer directory and every one of its compiled modules are gone.
-    with TemporaryDirectory(dir=out) as work:
+    timer = phase("m0.replay_tests") if command == "check" else nullcontext()
+    with timer, TemporaryDirectory(dir=out) as work:
         report = lean_phase(compiler, source, Path(work), packet=data, tests=command == "check",
                             bridges=build)
     if command == "verify-source":
@@ -770,7 +775,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         from tools import a1, assurance
         from tools.benchmark import phase
 
-        assurance.run(compiler, root, out / "assurance", run_tool)
+        with phase("j1.admission"):
+            assurance.run(compiler, root, out / "assurance", run_tool)
         a1.exercise(compiler, root, out, run)
         run("rustc", "-vV")
         check_version("cargo", f"cargo {rust} ", env, root)
@@ -785,9 +791,7 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
             binary = out / "target" / profile / PACKAGE
             check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
 
-        with phase("m0.build_and_test") as details:
-            data = proof_commands(compiler, root / "lean", out, command)
-            details.update(packet=sha256(data).hexdigest(), proof_bytes=len(data))
+        data = proof_commands(compiler, root / "lean", out, command)
         # Q14 uses disposable contracts and never returns a replay report.
         trial = out / "trial"
         copy_inputs(trial, CONSUMER_INPUTS)
@@ -804,22 +808,13 @@ if __name__ == "__main__":
             raise ValueError("The initial toolchain target is Linux x86-64. Use WSL2 on Windows.")
         if sys.argv[1:] == ["bootstrap"]:
             bootstrap()
-        elif sys.argv[1:] in (["check"], ["sample"]):
-            from contextlib import redirect_stdout
+        elif len(sys.argv) == 3 and sys.argv[1] == "sample":
             from tools import benchmark
 
-            machine = sys.argv[1] == "sample"
-            output = sys.stdout
-
-            def emit(record):
-                prefix = "" if machine else "I1 sample "
-                print(prefix + json.dumps(record, sort_keys=True), file=output, flush=True)
-                if not machine and record["measurements"][0]["outcome"] == "completed":
-                    benchmark.summarize([record])
-
-            with redirect_stdout(sys.stderr if machine else output):
-                benchmark.sample(check, benchmark.environment(lean_pin(), rust_pin()), emit)
-        elif sys.argv[1:] in (["proofs"], ["verify"], ["verify-source"], ["plan-source"]):
+            with os.fdopen(int(sys.argv[2]), "w", encoding="ascii") as stream:
+                benchmark.sample(check, benchmark.environment(lean_pin(), rust_pin()),
+                                 lambda record: json.dump(record, stream, sort_keys=True))
+        elif sys.argv[1:] in (["check"], ["proofs"], ["verify"], ["verify-source"], ["plan-source"]):
             check(sys.argv[1])
         else:
             raise ValueError("Expected bootstrap, check, proofs, verify, plan-source or verify-source")

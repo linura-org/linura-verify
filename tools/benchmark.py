@@ -9,9 +9,11 @@ import platform
 from statistics import median
 import subprocess
 import sys
+from tempfile import TemporaryFile
 from time import monotonic_ns, process_time_ns
 
 from tools.repository import ROOT, require, unique_object
+from tools.replay import identity
 
 FORMAT = "linura-verify.benchmark/v1"
 MAX_RUNS = 100
@@ -53,16 +55,30 @@ def phase(name, **details):
         row.update(wall_ns=end - wall, cpu_ns=used - cpu)
 
 
+def workload(root):
+    """Include producer, checker, workload and harness changes even with identical proof bytes."""
+    paths = [root / name for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "lean-toolchain",
+                                      "ARCHITECTURE.md", "ROADMAP.md", "docs/qualification.md")]
+    for folder, suffixes in (("tools", {".py", ".sha256"}), ("lean", {".lean", ".toml", ".rs"}), ("contracts", {".json"}),
+                             ("crates", {".rs", ".toml", ".lean"}), ("profiles/a1", {".rs"}), ("examples", {".py"})):
+        paths.extend(p for p in (root / folder).rglob("*") if p.suffix in suffixes)
+    inputs = {}
+    for path in paths:
+        require(path.resolve() == path and path.is_file(), "unexpected benchmark input")
+        with path.open("rb") as stream:
+            digest = sha256()
+            for block in iter(lambda: stream.read(65536), b""):
+                digest.update(block)
+        inputs[path.relative_to(root).as_posix()] = digest.digest()
+    return identity(inputs)
+
+
 def environment(lean, rust):
     # No machine names, absolute paths, credentials or producer output.
-    files = ("benchmark", "native", "trust_checks", "a1", "q14", "incremental")
-    code = sha256()
-    for name in files:
-        code.update(sha256((ROOT / "tools" / f"{name}.py").read_bytes()).digest())
-    return dict(workload=code.hexdigest(), lean=lean[0], lean_archive=lean[1], rust=rust,
+    return dict(workload=workload(ROOT), lean=lean[0], lean_archive=lean[1], rust=rust,
                 python=platform.python_version(), kernel=platform.release(), arch=platform.machine(),
                 available_cpus=len(os.sched_getaffinity(0)), page_size=os.sysconf("SC_PAGE_SIZE"),
-                physical_pages=os.sysconf("SC_PHYS_PAGES"), parallel_runs=1, archive="cached",
+                physical_pages=os.sysconf("SC_PHYS_PAGES"), parallel_runs=1, archive="cache_required",
                 workspace="fresh", os_cache="uncontrolled")
 
 
@@ -75,6 +91,8 @@ def sample(run, host, emit):
     try:
         with phase("suite"):
             run()
+            if "workload" in host:
+                require(workload(ROOT) == host["workload"], "benchmark inputs changed during run")
     finally:
         _active.reset(token)
         peak = max(resource.getrusage(who).ru_maxrss for who in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN))
@@ -91,10 +109,16 @@ def distribution(values):
 def summarize(samples):
     """Keep unlike inputs and failures out of latency comparisons."""
     require(0 < len(samples) <= MAX_RUNS, "invalid sample count")
+
+    def comparable(value):
+        # Python equality alone equates true with 1 and 1.0.
+        return json.dumps(value, sort_keys=True, allow_nan=False)
+
     reference = samples[0]
     phases = {}
     for index, sample_row in enumerate(samples):
-        require(sample_row["format"] == FORMAT and sample_row["environment"] == reference["environment"],
+        require(sample_row["format"] == FORMAT
+                and comparable(sample_row["environment"]) == comparable(reference["environment"]),
                 "benchmark environment changed")
         rows = sample_row["measurements"]
         require(rows and rows[0]["phase"] == "suite", "missing suite measurement")
@@ -109,27 +133,67 @@ def summarize(samples):
             for key in ("cpu_ns", "wall_ns"):
                 require(type(row[key]) is int and row[key] >= 0, "invalid duration")
             if index:
-                require(name in phases and phases[name][0]["details"] == row["details"],
+                require(name in phases and comparable(phases[name][0]["details"]) == comparable(row["details"]),
                         "benchmark scope or work changed")
             phases.setdefault(name, []).append(row)
-        require(seen == phases.keys(), "incomplete benchmark repetition")
-    return dict(format=FORMAT, runs=len(samples),
+        require([r["phase"] for r in rows] == list(phases), "incomplete or reordered benchmark repetition")
+    return dict(format=FORMAT, runs=len(samples), environment=reference["environment"],
                 max_process_rss_kib=distribution([s["max_process_rss_kib"] for s in samples]),
                 phases={name: {key: distribution([r[key] for r in rows]) for key in ("wall_ns", "cpu_ns")}
                         for name, rows in phases.items()})
 
 
+def validate_run(record):
+    """The live suite must cover the baseline even if every repetition misses the same step."""
+    summarize([record])
+    observed = {row["phase"]: row["details"] for row in record["measurements"]}
+    required = {"suite", "j1.admission", "m0.produce_tests", "m0.replay_tests", "m0.cold", "r0.cold", "r0.plan",
+                "r0.direct_store", "r0.stored", "r0.migrate", "r0.evaluate", "a1.produce", "a1.replay",
+                "q14.interrupted", "q14.revoked", "q14.false_result"}
+    require(required <= observed.keys(), "missing baseline phase")
+    for case in ("baseline", "shared", "private", "unchanged"):
+        require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
+                "missing differential measurement")
+    context = observed["r0.direct_store"]
+    for name in ("r0.cold", "r0.stored", "r0.migrate", "r0.evaluate"):
+        require(all(observed[name][key] == context[key] for key in ("plan", "packet", "proof_bytes")),
+                "inconsistent R0 measurement")
+    require(observed["r0.plan"]["plan"] == context["plan"]
+            and observed["m0.cold"]["packet"] == context["packet"]
+            and observed["r0.stored"]["manifest_bytes"] == context["manifest_bytes"],
+            "baseline inputs changed")
+
+
+def _worker():
+    """Separate the bounded diagnostic record from stdout and stderr."""
+    with TemporaryFile() as stream:
+        fd = stream.fileno()
+        result = subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tools/native.py"), "sample", str(fd)],
+                                cwd=ROOT, pass_fds=(fd,))
+        stream.seek(0)
+        data = stream.read((1 << 20) + 1)
+        require(len(data) <= 1 << 20, "oversized benchmark sample")
+        return result, data
+
+
+def validate_count(count):
+    require(type(count) is int and 1 <= count <= MAX_RUNS, f"benchmark runs must be between 1 and {MAX_RUNS}")
+
+
 def series(count):
-    """Child stdout carries one diagnostic record. All build logs go to stderr."""
-    require(1 <= count <= MAX_RUNS, "benchmark runs must be between 1 and 100")
+    """Fresh process per native suite, including the single pass in make check."""
+    validate_count(count)
     samples = []
     for index in range(1, count + 1):
-        result = subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tools/native.py"), "sample"],
-                                cwd=ROOT, stdout=subprocess.PIPE)
-        if result.stdout:
-            record = json.loads(result.stdout, object_pairs_hook=unique_object)
+        result, data = _worker()
+        if data:
+            record = json.loads(data, object_pairs_hook=unique_object)
             print("I1 sample " + json.dumps(dict(record, run=index), sort_keys=True), flush=True)
             samples.append(record)
         result.check_returncode()
         require(len(samples) == index, "missing benchmark sample")
+        validate_run(record)
+        # Stop on the first change instead of spending the remaining run budget.
+        if index > 1:
+            summarize([samples[0], record])
     print("I1 summary " + json.dumps(summarize(samples), sort_keys=True), flush=True)

@@ -16,6 +16,7 @@ The project is in design review. The [repository checks](CONTRIBUTING.md#local-c
 | J1 · Admission | [Typed proofs and differential cases](docs/decisions/0011-admission-model.md) check acceptance and precedence. | Decoding, identity construction and implementation refinement still require separate proofs. |
 | S3.3 · Trust | [Policy tests](tests/test_trust.py) and [recovery](tools/trust_checks.py) exercise Q12, Q16 and Q20 against the [local policy](docs/decisions/0010-local-trust.md). | The consumer must protect its policy directory and clock independently of the evidence store. Only experimental evaluation is supported. |
 | A1 · Entry selection | A [typed inventory](docs/decisions/0012-entry-inventory.md) drives offline source replay for the two arithmetic functions and a strict threshold. | The closed grammar and public R0 scope remain fixed. Imports and calls are excluded. |
+| I1 · Measurement | [Offline samples](docs/decisions/0013-replay-measurements.md) cover R0, A1, Q14 and trust recovery. | Controlled host comparisons, scaling studies and release budgets remain open. |
 | S4 · Release | [Qualification reporting](tools/verification.py) returns `INCONCLUSIVE` after replay and lists the outstanding gates. | Independent host recovery, measured budgets and independent qualification of a release artifact remain open. |
 
 ## First release
@@ -43,7 +44,7 @@ Keep the storage and local trust regressions running as the evidence format evol
 
 1. **J · Check the admission rules.** Keep the [typed acceptance and precedence proofs](docs/decisions/0011-admission-model.md) and minimized counterexamples as regressions. Connect bounded decoding and the implementation to the model. Track the remaining [trusted components](ARCHITECTURE.md#checking-the-admission-rules) separately.
 2. **A · Generalize entry selection.** Keep [A1](docs/decisions/0012-entry-inventory.md) as the regression for adding a function without editing the evaluator, packet reader or CLI. Check all byte pairs for `threshold(value, limit)`, which returns `value` only when `value > limit` and zero otherwise. Replay offline and reject swapped parameters, a substituted proof and an omitted entry separately. Extend the grammar only with new semantics and preservation proofs.
-3. **I · Measure the existing path.** Capture the two-function baseline before changing the replay algorithm. Extend that same harness to the new entry, shared dependencies and [comparative experiments](#performance-and-tool-comparisons). Start collecting measurements alongside S3.3 so trust checks have a visible cost.
+3. **I · Measure the existing path.** Keep the two-function baseline, A1, shared dependency changes and S3.3 controls in one harness. Repeat the measurements before and after changing replay. Extend the harness to [comparative experiments](#performance-and-tool-comparisons).
 
 S4 qualifies only the declared release scope. Keep the experimental profiles, AI services and comparison tools optional so the offline build stays independent.
 
@@ -100,7 +101,7 @@ Run `make check` and inspect the `Q14` lines for expected and observed work. The
 | Deny the shared context, then restore earlier bytes | Refuse both imports before replay. Lifting the test denial requires a fresh run. |
 | Interrupt after M0 or require a false result | Withhold both source decisions. Retry from scratch after interruption. Both paths must reject the false clause. |
 
-The [comparison](ARCHITECTURE.md#reusing-evidence-across-changes) runs fresh Lean processes with the same pinned modules, proof packet and inputs. It compares the full canonical plans, inventories, assumptions, audits, findings, reasons and decisions before retaining one generation in memory. A second traversal checks the local denial. [Graph tests](tests/test_q14.py) cover incomplete graphs, cycles, disagreement and interruption. The experiment measures correctness only. The [S3.3 policy](docs/decisions/0010-local-trust.md) governs fresh evaluation separately.
+The [comparison](ARCHITECTURE.md#reusing-evidence-across-changes) runs fresh Lean processes with the same pinned modules, proof packet and inputs. It compares the full canonical plans, inventories, assumptions, audits, findings, reasons and decisions before retaining one generation in memory. A second traversal checks the local denial. [Graph tests](tests/test_q14.py) cover incomplete graphs, cycles, disagreement and interruption. I1 also measures the paired callbacks separately from the enclosing comparison. The [S3.3 policy](docs/decisions/0010-local-trust.md) governs fresh evaluation separately.
 
 ### S4 · Release qualification
 
@@ -143,7 +144,7 @@ Introduce each workload when its prerequisites are available. Reuse its contract
 
 ### Performance and tool comparisons
 
-Track I will build the [benchmark harness](docs/engineering.md#build-milestones) during S3. Collect [per-attempt measurements](ARCHITECTURE.md#measuring-verification-work) on the current implementation and repeat after changes to the checker or dependency graph. Use the minimum, typical and stressed environments in [qualification](docs/qualification.md#4-reliability-and-performance). Vary graph size, depth, number of dependents and fraction changed. Report median and p95 latency, peak memory, CPU time, proof and stored bytes, replayed work and repair effort. H5 adds inference usage and cost per checked goal.
+Use the [I1 benchmark harness](docs/decisions/0013-replay-measurements.md) for offline replay. Collect [per-attempt measurements](ARCHITECTURE.md#measuring-verification-work) on the current implementation and repeat after changes to the checker or dependency graph. Use the minimum, typical and stressed environments in [qualification](docs/qualification.md#4-reliability-and-performance). Vary graph size, depth, number of dependents and fraction changed. Report median and p95 latency, peak memory, CPU time, proof and stored bytes, replayed work and repair effort. H5 adds inference usage and cost per checked goal.
 
 Start the [comparison experiments](docs/research.md#experiment-record) on the common arithmetic tasks with Verus, Aeneas and Kani. Extend to RefinedRust for the buffer and NVIDIA cuda-oxide for G when the claims overlap. For the device study, compare the interfaces covered by the end-to-end theorem with the [software and hardware case study](docs/research.md#candidate-tools-and-experiments). Record a mismatch in scope when the same theorem cannot be expressed.
 

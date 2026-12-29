@@ -332,20 +332,20 @@ def main():
     command = options.command
     if options.runs is not None and command != "benchmark":
         parser.error("--runs requires benchmark")
-    if command == "benchmark":
+    if command in ("check", "benchmark"):
         sys.path.insert(0, str(ROOT))
         from tools import benchmark
 
         count = 1 if options.runs is None else options.runs
-        require(1 <= count <= benchmark.MAX_RUNS, "benchmark runs must be between 1 and 100")
+        benchmark.validate_count(count)
     doctor(replay_only=command in ("verify", "plan-source", "verify-source"))
     if command in ("design", "check", "docs", "status", "benchmark"):
         check_docs(write=command == "status")
     if command in ("design", "check", "test", "benchmark"):
         run_tests()
-    if command == "benchmark":
+    if command in ("check", "benchmark"):
         benchmark.series(count)
-    if command in ("check", "bootstrap", "proofs", "verify", "plan-source", "verify-source"):
+    if command in ("bootstrap", "proofs", "verify", "plan-source", "verify-source"):
         subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tools/native.py"), command],
                        check=True, cwd=ROOT)
 

@@ -5,9 +5,8 @@ import shutil
 import subprocess
 from time import time
 
-from tools.benchmark import phase
-
 from tools import evidence, trust, verification
+from tools.benchmark import phase
 from tools.repository import require
 
 
@@ -41,16 +40,13 @@ def recover(root, call, saved, context):
 
     def withheld(code, reason):
         with phase("r0.deny." + reason.lower(), **context):
-            expect_denial(code, reason)
-
-    def expect_denial(code, reason):
-        try:
-            call(*args)
-        except subprocess.CalledProcessError as exc:
-            error = dict(format=verification.FORMAT, operation="error", reason=reason)
-            require(exc.returncode == code and exc.output == evidence.canonical(error), "wrong recovery failure")
-        else:
-            raise ValueError("obsolete receipt passed")
+            try:
+                call(*args)
+            except subprocess.CalledProcessError as exc:
+                error = dict(format=verification.FORMAT, operation="error", reason=reason)
+                require(exc.returncode == code and exc.output == evidence.canonical(error), "wrong recovery failure")
+            else:
+                raise ValueError("obsolete receipt passed")
 
     # Perturb only disposable copies after the successful decision. The
     # receipt and the externally approved plan remain fixed throughout.
