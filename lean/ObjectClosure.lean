@@ -18,9 +18,16 @@ def expanded (roots : List ContentRef) (es : List Entry) :=
 
 -- V1 payloads have two possible kinds. Metadata is already accounted for
 -- separately and cannot re-enter the graph as a new external object.
+def externalRef (r : ContentRef) : Prop :=
+  (allowed r.kind r ∨ allowed "payload" r) ∧
+  r.kind ≠ "request" ∧ r.kind ≠ "graph" ∧ r.kind ≠ "bundle"
+
+instance (r : ContentRef) : Decidable (externalRef r) := by
+  unfold externalRef
+  infer_instance
+
 def valid (read : Decoder) (level : Level) (e : Entry) : Prop :=
-  (allowed e.binding.ref.kind e.binding.ref ∨ allowed "payload" e.binding.ref) ∧
-  e.binding.ref.kind ≠ "request" ∧ e.binding.ref.kind ≠ "graph" ∧ e.binding.ref.kind ≠ "bundle" ∧
+  externalRef e.binding.ref ∧
   read e.binding.ref.kind e.binding.raw = some e.deps ∧
   e.deps.all (fun child => decide (level e.binding.ref < level child)) = true
 
@@ -64,7 +71,7 @@ theorem decoded (ok : closed hash read level roots metadata es) (e : Entry) (he 
     read e.binding.ref.kind e.binding.raw = some e.deps ∧
     e.deps.all (fun child => decide (level e.binding.ref < level child)) = true := by
   have h : valid read level e := of_decide_eq_true (every ok.2 e he)
-  exact h.2.2.2.2
+  exact h.2
 
 -- The library proof of mem_flatMap depends on function extensionality.
 -- Decompose membership by induction within the admission axiom policy.

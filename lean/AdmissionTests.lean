@@ -1,4 +1,4 @@
-import ObjectClosure
+import ObjectReader
 
 open Lean Admission
 
@@ -30,6 +30,10 @@ run_cmd do
       ``Admission.ObjectClosure.decoded, ``Admission.ObjectClosure.edgeFacts,
       ``Admission.ObjectClosure.closureExact, ``Admission.ObjectClosure.increasing,
       ``Admission.ObjectClosure.acyclic,
+      ``Admission.ObjectReader.ready, ``Admission.ObjectReader.acquire,
+      ``Admission.ObjectReader.refused, ``Admission.ObjectReader.acquired,
+      ``Admission.ObjectReader.check, ``Admission.ObjectReader.checkExact,
+      ``Admission.ObjectReader.reachableBytes,
       ``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
       ``Admission.referenceBinding, ``Admission.requiredGoal, ``Admission.checkedCandidate,
       ``Admission.rowFacts, ``Admission.coverage, ``Admission.evidenceBound, ``Admission.premise,
@@ -124,6 +128,12 @@ private structure ClosureCase where
   decoder : List ImportInput
   deriving FromJson
 
+private structure ReadCase where
+  caseId : Nat
+  closureId : Nat
+  sources : List (Option Nat)
+  deriving FromJson
+
 private structure Suite where
   batches : Array Batch
   blobs : Array (Array Nat)
@@ -133,6 +143,7 @@ private structure Suite where
   objects : Array ObjectInput
   resolutions : Array ResolutionCase
   closures : Array ClosureCase
+  reads : Array ReadCase
   deriving FromJson
 
 private def blob (suite : Suite) (index : Nat) : IO (Array Nat) := do
@@ -159,6 +170,34 @@ private def certificate (suite : Suite) (trial : ClosureCase) :
   let level : ObjectClosure.Level := fun ref =>
     ((entries.find? fun row => decide (row.1.binding.ref = ref)).map Prod.snd).getD 0
   return (read, level, entries.map Prod.fst)
+
+-- A separate consumer fixture supplies the available bytes. The reader
+-- sees the full reference and the requested prefix length.
+private def snapshot (suite : Suite) (entries : List ObjectClosure.Entry)
+    (sources : List (Option Nat)) : IO ObjectReader.Reader := do
+  if entries.length != sources.length then throw (IO.userError "wrong source count")
+  let rows ← (entries.zip sources).mapM fun (entry, source) => do
+    let ref := entry.binding.ref
+    match source with
+    | none => return (ref, none)
+    | some i => return (ref, some (← binding suite i).raw)
+  return fun ref limit => do
+    let (_, raw) ← rows.find? fun row => decide (row.1 = ref)
+    let data ← raw
+    return data.extract 0 limit
+
+open ObjectReader in
+private def checkReadLimits : IO Unit := do
+  let digest := List.replicate 64 48
+  let item : Item := ⟨⟨"proof", 1, Reference.maxObject, digest⟩, []⟩
+  let over := { item with ref := { item.ref with bytes := Reference.maxObject + 1 } }
+  if !(decide (ready 50331648 [item])) || decide (ready 50331649 [item]) ||
+      decide (ready 4 [over]) || decide (ready 4 [item, item]) then
+    throw (IO.userError "bad acquisition budget")
+  let small := { item with ref := { item.ref with bytes := 1 } }
+  let read : Reader := fun _ limit => if limit = 2 then some #[255] else none
+  if (acquire read 4 [small]).isNone || (acquire read 4 [small, item]).isSome then
+    throw (IO.userError "wrong prefix or conflicting lengths")
 
 -- The development adapter supplies SHA-256 answers for exact byte strings.
 -- Never select a digest using only a record index, kind or declared size.
@@ -228,6 +267,7 @@ def main : IO Unit := do
   let suite ← IO.ofExcept (Json.parse records >>= (fromJson? (α := Suite)))
   checkIdentityLimits
   checkObjectLimits
+  checkReadLimits
   let answers ← suite.hashes.mapM fun item => do
     let raw ← blob suite item.rawId
     return (item.header ++ raw.toList, item.digest)
@@ -270,11 +310,20 @@ def main : IO Unit := do
     let result := Json.mkObj [("caseId", toJson trial.caseId), ("reference", toJson ref)]
     IO.println result.compress
 
-  for trial in suite.closures do
+  let certificates ← suite.closures.mapM fun trial => do
     let some req := suite.requests[trial.requestId]? | throw (IO.userError "unknown request")
     let some (item, b, packet) := inputs[req.recordId]? | throw (IO.userError "unknown record")
     let raw ← blob suite req.rawId
     let (read, level, entries) ← certificate suite trial
     let ref := ObjectClosure.check resolveHash read level b item.context req.intent raw item.wire packet entries
+    let result := Json.mkObj [("caseId", toJson trial.caseId), ("reference", toJson ref)]
+    IO.println result.compress
+    return (b, item, packet, req, raw, read, level, entries)
+  for trial in suite.reads do
+    let some (b, item, packet, req, raw, read, level, entries) := certificates[trial.closureId]?
+      | throw (IO.userError "unknown closure")
+    let get ← snapshot suite entries trial.sources
+    let plan := entries.map fun e => ObjectReader.Item.mk e.binding.ref e.deps
+    let ref := ObjectReader.check get resolveHash read level b item.context req.intent raw item.wire packet plan
     let result := Json.mkObj [("caseId", toJson trial.caseId), ("reference", toJson ref)]
     IO.println result.compress

@@ -1,4 +1,4 @@
-"""J1–J9 development comparisons only. The Lean result cannot authorize a request."""
+"""J1–J10 development comparisons only. The Lean result cannot authorize a request."""
 
 from copy import deepcopy
 from graphlib import TopologicalSorter
@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from tools import closure_checks, evidence, identity_checks, object_checks, reference_checks, trust
+from tools import closure_checks, evidence, identity_checks, object_checks, reader_checks, reference_checks, trust
 from tools.evidence import canonical, reference
 from tools.repository import require, unique_object
 
@@ -572,7 +572,7 @@ def run(compiler, root, work, run_tool):
     env = dict(LEAN_PATH=str(work), PATH="/usr/bin:/bin", HOME=str(work), TMPDIR=str(work), LANG="C.UTF-8")
     flags = [compiler, "-DwarningAsError=true"]
     modules = ("Admission", "Reference", "RecordBinding", "RequestBinding", "RecordIdentity", "ObjectResolution",
-               "ObjectClosure")
+               "ObjectClosure", "ObjectReader")
     for name in (*modules, "AdmissionTests"):
         filename = f"{name}.lean"
         (work / filename).write_bytes((root / "lean" / filename).read_bytes())
@@ -598,6 +598,8 @@ def run(compiler, root, work, run_tool):
     store = object_checks.extend(suite, objects)
     closures = list(closure_checks.probes(objects, trials, checks, store))
     suite["closures"] = [dict(caseId=i, **data) for i, (_, data, _) in enumerate(closures)]
+    reads = list(reader_checks.probes(suite, closures, store, work))
+    suite["reads"] = [dict(caseId=i, **data) for i, (_, data, _) in enumerate(reads)]
     records = canonical(suite)
     require(len(data) + len(raw) + len(records) <= 8 * evidence.MAX_RECORD, "oversized admission corpus")
     (work / "cases.json").write_bytes(data)
@@ -620,7 +622,9 @@ def run(compiler, root, work, run_tool):
     reference_checks.compare(identities, lines[boundary:boundary + len(identities)], stage="J7")
     boundary += len(identities)
     reference_checks.compare(objects, lines[boundary:boundary + len(objects)], stage="J8")
-    reference_checks.compare(closures, lines[boundary + len(objects):], stage="J9")
+    boundary += len(objects)
+    reference_checks.compare(closures, lines[boundary:boundary + len(closures)], stage="J9")
+    reference_checks.compare(reads, lines[boundary + len(closures):], stage="J10")
     print(f"J1 admission model matched {len(samples)} Python cases.", flush=True)
     print(f"J2 rejected {len(controls)} typed reference substitutions.", flush=True)
     print(f"J3 matched {len(probes)} reference slices and rejected "
@@ -630,3 +634,4 @@ def run(compiler, root, work, run_tool):
     print(f"J7 matched {len(identities)} framed identities and {len(trials)} decision results.", flush=True)
     print(f"J8 matched {len(objects)} direct object inventories.", flush=True)
     print(f"J9 matched {len(closures)} dependency closures.", flush=True)
+    print(f"J10 matched {len(reads)} bounded object reads.", flush=True)
