@@ -772,9 +772,11 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
                           f"for {len(decision['findings'])} obligations.", flush=True)
                 print("R0 evaluations " + json.dumps(results, sort_keys=True), flush=True)
             return plans, results
-        from tools import a1, assurance
+        from tools import a1, assurance, i4
         from tools.benchmark import phase
 
+        with phase("i4.implication"):
+            i4.exercise(compiler)
         with phase("j1.admission"):
             assurance.run(compiler, root, out / "assurance", run_tool)
         a1.exercise(compiler, root, out, run)

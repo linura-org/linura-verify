@@ -13,6 +13,10 @@ theorem creditRefines : Refines (totalContract Fixtures.credit) exactSum := by
   obtain ⟨v, value, same, empty⟩ := obs
   exact ⟨v, value.trans (Nat.min_eq_right bound), same, empty⟩
 
+theorem narrowCreditFails : ¬ Refines exactSum (totalContract Fixtures.credit) := by
+  intro edge
+  exact (by decide : ¬ 254 + 2 ≤ (255 : Nat)) (edge.accepts 254 2 True.intro)
+
 def distance : A2.Spec := fun x y => if x > y then x - y else y - x
 
 theorem routes : Connects A2.availableSpec A2.shortfallSpec exactSum distance := by
