@@ -38,6 +38,8 @@ The [A5 scalar worker](docs/decisions/0020-scalar-signatures.md) uses the existi
 
 The same worker checks [F3](docs/decisions/0021-scalar-lowering.md) with its original output restrictions. Review the typed operand stack, call linkage, observation relation and canonical image codec. Only the linked typed blocks execute. Keep source and target findings scoped to the same program.
 
+[I4 comparisons](docs/decisions/0022-checked-comparisons.md) require consumer-selected contract matrices. Review the declared scope, rank conversion, named definitions, goal construction and target bindings. The restricted worker checks implication or its negation independently per direction. Treat matrix metadata and reports as diagnostic. Never use a comparison to authenticate historical definitions or authorize a deployment.
+
 ## Build threat model
 
 The [S0.3 build](docs/engineering.md#offline-build) executes repository code. Its inputs are the reviewed checkout, pinned compilers, host tools and public fixtures. Protect the developer account, CI credentials, source bytes and build results. Run unreviewed changes only on disposable hosts without secrets. Do not pass user-supplied Rust or Lean programs to this build.

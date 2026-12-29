@@ -3,9 +3,7 @@ import A3Distance
 namespace A3.Tests
 
 -- The converse would require defined behavior even outside the old domain.
-example : ¬ Refines exactSum (totalContract Fixtures.credit) := by
-  intro edge
-  exact (by decide : ¬ 254 + 2 ≤ (255 : Nat)) (edge.accepts 254 2 True.intro)
+example : ¬ Refines exactSum (totalContract Fixtures.credit) := narrowCreditFails
 
 -- Both original arguments are legal bytes. Feeding the first result to
 -- both slots instead of using the complementary difference breaks the bound.

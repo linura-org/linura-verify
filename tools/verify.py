@@ -1,4 +1,4 @@
-"""Inspect and replay the two reviewed R0 examples offline."""
+"""Inspect and replay R0 or compare multi-target contract revisions offline."""
 
 import argparse
 import json
@@ -51,6 +51,8 @@ def parse(argv):
         elif name == "diff":
             command.add_argument("before", type=Path)
             command.add_argument("after", type=Path)
+            command.add_argument("--check-implication", action="store_true",
+                                 help="check both directions of I4 contracts in the offline Lean kernel")
     return vars(parser.parse_args(argv))
 
 
@@ -60,6 +62,9 @@ def human(report):
         entry = f" in {report['entry']}.rs" if "entry" in report else ""
         where = f"{entry} at byte {report['offset']} ({report['detail']})" if "offset" in report else ""
         return f"{report['reason']}{where}. No decision was issued."
+    if operation in ("explain", "diff") and report["format"] != verification.FORMAT:
+        from tools import i4
+        return i4.human(report)
     lines = [f"R0 · {operation} · experimental · {native.HOST}"]
     if operation == "replay":
         lines.append("Proof check only. Use evaluate to check the active policy.")
