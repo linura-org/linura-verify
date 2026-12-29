@@ -6,6 +6,9 @@ from hashlib import sha256
 
 from tools.repository import require
 
+MAX_FACTS = 256
+MAX_PREMISES = 64
+
 
 @dataclass(frozen=True)
 class Fact:
@@ -15,12 +18,12 @@ class Fact:
 
 
 def dependencies(graph):
-    require(0 < len(graph) <= 256, "invalid dependency count")
+    require(0 < len(graph) <= MAX_FACTS, "invalid dependency count")
     reverse = {key: set() for key in graph}
     order = TopologicalSorter()
     for key, fact in graph.items():
         require(type(key) is str and key and type(fact.value) is bytes and type(fact.edges) is tuple
-                and len(fact.edges) <= 64, "invalid fact")
+                and len(fact.edges) <= MAX_PREMISES, "invalid fact")
         roles = set()
         order.add(key)
         for edge in fact.edges:

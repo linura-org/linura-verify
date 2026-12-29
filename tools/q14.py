@@ -3,7 +3,7 @@
 from hashlib import sha256
 import json
 
-from tools import native, replay, source_decision
+from tools import native, replay, scaling, source_decision
 from tools.benchmark import phase
 from tools.evidence import canonical
 from tools.incremental import Fact, Refusal, Trial
@@ -149,3 +149,5 @@ def exercise(root, work, packet, policy, build, checked):
     step("denial lifted", cases, ROOTS)
     cases["remaining"][0][2] = 5
     step("false result", cases, {"remaining"}, reason="UNPROVED_CLAUSE")
+
+    scaling.exercise(phase)
