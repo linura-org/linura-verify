@@ -101,8 +101,11 @@ class Parser:
             raise SourceError("shadowing or duplicate parameter", token[1],
                               kind="UNSUPPORTED" if local else "INVALID")
         self.take(":")
-        self.take("u8")
+        self.annotation()
         return token
+
+    def annotation(self):
+        self.take("u8")
 
     def atom(self, depth):
         if depth > 128:
@@ -187,6 +190,26 @@ class Parser:
         if expected is not None and entry != expected:
             raise SourceError("wrong entry point", self.entry[1])
         self.declarations[entry] = (-1, self.entry)
+        params = self.signature()
+        self.take("{")
+        bindings = []
+        while self.word == "let":
+            self.take()
+            token = self.binding(local=True)
+            self.take("=")
+            initial = self.expression_tree()
+            self.take(";")
+            self.declarations[token[0]] = (len(params) + len(bindings), token)
+            bindings.append([token[0], initial])
+        result = self.tail()
+        self.take("}")
+        return dict(source=self.digest, entry=entry, parameters=params, bindings=bindings,
+                    result=result, declarations=list(self.declarations.values()), uses=self.uses)
+
+    def tail(self):
+        return self.expression_tree()
+
+    def signature(self):
         self.take("(")
         params = []
         for i in range(2):
@@ -195,21 +218,9 @@ class Parser:
             token = self.binding()
             self.declarations[token[0]] = (i, token)
             params.append(token[0])
-        for word in (")", "->", "u8", "{"):
+        for word in (")", "->", "u8"):
             self.take(word)
-        bindings = []
-        while self.word == "let":
-            self.take()
-            token = self.binding(local=True)
-            self.take("=")
-            initial = self.expression_tree()
-            self.take(";")
-            self.declarations[token[0]] = (2 + len(bindings), token)
-            bindings.append([token[0], initial])
-        result = self.expression_tree()
-        self.take("}")
-        return dict(source=self.digest, entry=entry, parameters=params, bindings=bindings,
-                    result=result, declarations=list(self.declarations.values()), uses=self.uses)
+        return params
 
 
 def check_source(data, entry, model):

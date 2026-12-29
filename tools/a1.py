@@ -100,13 +100,19 @@ def run_corpus(run, work, models, expected, lines, symbols):
     for symbol in symbols:
         lines.append(f"for x in 0..=255u8 {{ for y in 0..=255u8 {{ bytes.push({symbol}(x, y)); }} }}")
     lines.append("std::io::stdout().write_all(&bytes).unwrap(); }")
+    for actual in rust_outputs(run, work, lines, len(models) * PAIRS):
+        compare(models, expected, actual)
+
+
+def rust_outputs(run, work, lines, limit):
+    """The same checked-overflow build settings for every reviewed driver."""
     driver = work / "__driver.rs"
     driver.write_text("\n".join(lines), encoding="ascii")
     for opt in ("0", "3"):
         binary = work / f"corpus-{opt}"
         run("rustc", "--edition=2024", "--target", native.HOST, "-C", f"opt-level={opt}",
             "-C", "overflow-checks=yes", driver, "-o", binary, cwd=work)
-        compare(models, expected, run(binary, limit=len(models) * PAIRS, cwd=work))
+        yield run(binary, limit=limit, cwd=work)
 
 
 def produce(compiler, root, out, *, modules=BASE, proofs=("ArithmeticProofs", "A1Proofs"), exporter="A1Export"):

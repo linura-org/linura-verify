@@ -102,6 +102,8 @@ def doctor(*, replay_only=False):
                  "tools/f2.py", "tests/test_f2.py",
                  "tools/a4.py", "tools/a4_checks.py", "tools/extract.py", "tests/test_a4.py",
                  "lean/A4.lean", "lean/A4Replay.lean", "lean/A4Corpus.lean", "profiles/a4/lib.rs", "profiles/a4/forward.rs",
+                 "tools/a5.py", "tools/a5_checks.py", "tests/test_a5.py", "profiles/a5/lib.rs",
+                 "lean/A5.lean", "lean/A5Codec.lean", "lean/A5Replay.lean", "lean/A5Corpus.lean",
                  "lean/Admission.lean", "lean/AdmissionTests.lean", "tools/assurance.py", "tests/test_assurance.py",
                  "tools/benchmark.py", "tests/test_benchmark.py",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",

@@ -18,6 +18,8 @@ The first release will check that the arithmetic model satisfies the rule for ev
 
 Inspect the [Rust call graph](docs/decisions/0019-rust-extraction.md) of a multi-module byte program with `python3 -I -B tools/extract.py profiles/a4 --entry twice`. The command reads source without building it.
 
+Use `--profile a5` to inspect [mixed scalar signatures](docs/decisions/0020-scalar-signatures.md), including signed and unsigned integers through 128 bits.
+
 ## Run the example
 
 The example requires Python 3.10 or later. Run it from the repository root.
