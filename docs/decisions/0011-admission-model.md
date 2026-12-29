@@ -54,7 +54,25 @@ The [proof](../../lean/Reference.lean) covers every size allowed by the role, bo
 | `decodeExact`, `uniqueReference` | For a fixed role, the same bytes cannot encode two distinct legal references. |
 | `wireExact` | Byte-checked acceptance is equivalent to typed acceptance together with the six canonical links to the consumer records. |
 
-The caller still supplies slice boundaries and field roles. Uniqueness concerns the encoding of the reference itself. It says nothing about the uniqueness of the object named by a digest. The public checker continues to use Python. Whole-record parsing, digest computation and the memory cost of the test transport remain outside this proof.
+At J4 the caller supplies slice boundaries and field roles. Uniqueness concerns the encoding of the reference itself. It says nothing about the uniqueness of the object named by a digest. The public checker continues to use Python. Whole-record parsing, digest computation and the memory cost of the test transport remain outside this proof.
+
+## J5 whole-record binding
+
+A caller can supply six correct slices alongside a bundle that contains a different graph link. J4 has no access to that bundle. The [J5 check](../../lean/RecordBinding.lean) takes the complete bytes of the graph, bundle and decision alongside the typed batch and six proposed slices. It reconstructs the three records in [v1 field order](../evidence-format.md#record-relationships) and compares every byte, including the final LF. The layout determines the role and position of each link. The caller supplies no offsets.
+
+The consumer fixes the symbol table, coverage reference and audit reference. A different audit can be valid in isolation and still fail this comparison. The table maps the adapter's numeric identifiers back to names. It admits at most 16 targets, six claim labels and five assumption names in total. The check rejects duplicate strings, unsafe characters and out-of-range row indices. It checks nested reference roles, row and candidate limits, the three record size ceilings and the graph and bundle lengths declared by the consumer.
+
+Only the accepted path has this layout. J1 requires matching keys and one successful outcome for each candidate, with no issues. The encoder uses the goal key in all three records, writes one `CHECKED` per candidate and writes that reason once per finding.
+
+| Lean result | Consequence |
+| --- | --- |
+| `fixedLayout` | Substituting the consumer's canonical encodings for all six valid slices leaves the rendered records unchanged. |
+| `acceptanceExact` | The record check succeeds exactly when the size and context checks pass, the batch is accepted, the six links are canonical and all three records match the consumer-based reconstruction. |
+| `uniquePacket` | With the batch and context fixed, two successful checks have identical bytes in every record, even with separately supplied slices. |
+
+The [comparison harness](../../tools/assurance.py) uses the Python decision procedure and canonical encoder. It exercises both profiles, 16 targets with 96 rows, eight candidates in one row, and independent changes to records, slices, trust and names. The open vector must fail the acceptance check without changing its original inconclusive verdict.
+
+This is a check against a supplied typed witness. It assumes a faithful symbol assignment, a consumer-approved plan and fresh observations. Schema membership, ordering, request bytes, digest computation, decoding arbitrary input into rows and reconstruction of other dispositions remain separate obligations. Equality of accepted record bytes implies no claim about digest uniqueness. The public checker is unchanged.
 
 ## Comparing implementations
 

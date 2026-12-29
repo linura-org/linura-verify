@@ -1,4 +1,4 @@
-"""J1–J3 development comparisons only. The Lean result cannot authorize a request."""
+"""J1–J5 development comparisons only. The Lean result cannot authorize a request."""
 
 from copy import deepcopy
 from graphlib import TopologicalSorter
@@ -247,7 +247,7 @@ def compare(samples, output):
                 and all(actual[k] == v for k, v in expected.items()), f"admission disagreement: {name}")
 
 
-def symbols(batch):
+def intern(batch):
     """Intern equality-only fields with one injective table per batch."""
     table = {}
 
@@ -264,7 +264,138 @@ def symbols(batch):
             return [encode(item) for item in value]
         return {key: encode(item, key) for key, item in value.items()}
 
-    return encode(dict(batch, bridge="B"))
+    encoded = encode(dict(batch, bridge="B"))
+    return encoded, list(table)
+
+
+def symbols(batch):
+    return intern(batch)[0]
+
+
+def record_cases():
+    """Freeze typed inputs, then challenge the complete bytes independently."""
+    for name, records, approved, _, _ in cases():
+        if name not in {"model", "both", "roots-63", "v1"}:
+            continue
+        yield from record_fixture(name, records, approved)
+        if name == "roots-63":
+            many = deepcopy(records)
+            set_outcomes(many, 0, ["CHECKED"] * 8)
+            many[2]["submissions"][0]["candidates"].sort(key=lambda v: v["payload"]["sha256"])
+            relink(many)
+            yield from record_fixture("eight", many, approved)
+
+            wide = deepcopy(records)
+            for i in range(1, 16):
+                target = f"t{i:02d}" + "_" * 61
+                ref = reference("configuration", target.encode("ascii"))
+                wide[0]["targets"].append(dict(target=target, configuration=ref))
+                for record, field in zip(wide[1:], ("nodes", "submissions", "findings"), strict=True):
+                    record[field].extend(dict(row, target=target) for row in record[field][:6])
+            relink(wide)
+            plan = {evidence.key(row): row["statement"] for row in wide[1]["nodes"]}
+            yield from record_fixture("wide", wide, plan)
+
+
+def record_fixture(name, records, approved):
+    request, graph, bundle, prior = records
+    decision = evidence.derive_decision(request, graph, bundle, audit=prior["audit"],
+                                        findings=prior["findings"], issues=prior["issues"])
+    evidence.check_chain(request, graph, bundle, decision)
+    projected = project((request, graph, bundle, decision), approved)
+    batch, names = intern(projected)
+    context = dict(names=names, coverage=reference_checks.literal(graph["coverage"]),
+                   audit=reference_checks.literal(decision["audit"]))
+    raw = {r["kind"]: canonical(r) for r in (graph, bundle, decision)}
+    packet = {key: list(value) for key, value in raw.items()}
+    base = dict(batch=batch, context=context, wire=reference_checks.wire(projected), packet=packet)
+    yield name, base, decision["disposition"] == "ACCEPTED"
+    if name != "roots-63":
+        return
+
+    revoked = dict(batch, revoked=[batch["approved"][0]["sha256"]])
+    yield "revoked", dict(base, batch=revoked), False
+    # A self-consistent length error survives the six link comparisons.
+    # Repair downstream identities to isolate the actual byte count.
+    for role in ("graph", "bundle"):
+        ref = decision[role]
+        stale = dict(ref, bytes=ref["bytes"] + 1)
+        altered = deepcopy((request, graph, bundle, decision))
+        for child in altered[2:]:
+            if role in child:
+                child[role] = stale
+        if role == "graph":
+            relink(altered, 2)
+        witness = project(altered, approved)
+        witness["expected"][role] = stale
+        changed, table = intern(witness)
+        require(table == names, "unexpected symbol change")
+        payload = {r["kind"]: list(canonical(r)) for r in altered[1:]}
+        yield f"declared-{role}", dict(batch=changed, context=context,
+                                       wire=reference_checks.wire(witness), packet=payload), False
+
+    for label, key, changed in record_mutations(raw, graph, bundle, decision):
+        require(changed != raw[key], f"ineffective record mutation: {label}")
+        # A changed audit, for example, can still be a valid decision in
+        # isolation. It must match this consumer's original context too.
+        try:
+            decoded = evidence.decode(changed)
+            evidence.check_chain(request, *(decoded if r["kind"] == key else r for r in (graph, bundle, decision)))
+        except ValueError:
+            pass
+        else:
+            require(key == "decision" and decoded["audit"] != decision["audit"],
+                    f"unexpected valid chain: {label}")
+        yield label, dict(base, packet=packet | {key: list(changed)}), False
+
+    for field, value in (("aliases", names + names[:1]), ("missing", []),
+                         ("excess", names + [f"extra{i}" for i in range(28 - len(names))]),
+                         ("punctuation", names + ['x","request":"y'])):
+        yield field, dict(base, context=dict(context, names=value)), False
+    for key, value in base["wire"].items():
+        yield f"detached-{key}", dict(base, wire=base["wire"] | {key: value[:-1]}), False
+
+
+def record_mutations(raw, graph, bundle, decision):
+    for key, data in raw.items():
+        yield f"{key}-truncated", key, data[:-1]
+        yield f"{key}-suffix", key, data + b"\n"
+        yield f"{key}-duplicate", key, b'{"revision":1,' + data[1:]
+        yield f"{key}-nonascii", key, data[:-1] + b"\xff"
+        yield f"{key}-revision", key, canonical(dict(evidence.decode(data), revision=2))
+    for record in (graph, bundle, decision):
+        key = record["kind"]
+        for role in ("request", "graph", "bundle"):
+            if role in record:
+                ref = record[role]
+                stale = dict(ref, sha256=mutations(ref)["sha256"])
+                yield f"{key}-{role}", key, canonical(record | {role: stale})
+    for record, field in ((graph, "nodes"), (bundle, "submissions"), (decision, "findings")):
+        rows = record[field]
+        swapped = [rows[1], rows[0], *rows[2:]]
+        yield field, record["kind"], canonical(record | {field: swapped})
+    for record, field in ((graph, "coverage"), (decision, "audit")):
+        changed = dict(record[field], sha256=mutations(record[field])["sha256"])
+        yield field, record["kind"], canonical(record | {field: changed})
+    yield "target", "graph", raw["graph"].replace(b'"cpu"', b'"gpu"', 1)
+    for record, field, ref in (
+        (graph, "statement", graph["nodes"][0]["statement"]),
+        (bundle, "payload", bundle["submissions"][0]["candidates"][0]["payload"]),
+    ):
+        key = record["kind"]
+        stale = dict(ref, sha256=mutations(ref)["sha256"])
+        yield field, key, raw[key].replace(reference_checks.fragment(ref), reference_checks.fragment(stale), 1)
+    yield "outcome", "decision", raw["decision"].replace(b'"CHECKED"', b'"TIMEOUT"', 1)
+    yield "disposition", "decision", canonical(dict(decision, disposition="INVALID"))
+    yield "issues", "decision", canonical(dict(decision, issues=["STALE_TRUST"]))
+
+
+def compare_records(checks, lines):
+    require(len(lines) == len(checks), "incomplete J5 output")
+    for index, ((name, _, expected), line) in enumerate(zip(checks, lines, strict=True)):
+        actual = json.loads(line, object_pairs_hook=unique_object)
+        require(canonical(actual) == canonical(dict(caseId=index, accepted=expected)),
+                f"record disagreement: {name}")
 
 
 def reference_probes():
@@ -280,10 +411,11 @@ def run(compiler, root, work, run_tool):
     work.mkdir()
     env = dict(LEAN_PATH=str(work), PATH="/usr/bin:/bin", HOME=str(work), TMPDIR=str(work), LANG="C.UTF-8")
     flags = [compiler, "-DwarningAsError=true"]
-    for name in ("Admission", "Reference", "AdmissionTests"):
+    modules = ("Admission", "Reference", "RecordBinding")
+    for name in (*modules, "AdmissionTests"):
         filename = f"{name}.lean"
         (work / filename).write_bytes((root / "lean" / filename).read_bytes())
-    for name in ("Admission", "Reference"):
+    for name in modules:
         run_tool([*flags, "-o", f"{name}.olean", f"{name}.lean"], env=env, cwd=work)
     samples = list(corpus())
     _, accepted, verdict = next(row for row in samples if row[0] == "roots-63")
@@ -298,9 +430,12 @@ def run(compiler, root, work, run_tool):
     probes = list(reference_probes())
     data = canonical(inputs)
     raw = canonical([dict(caseId=i, **probe) for i, (_, probe, _) in enumerate(probes)])
-    require(len(data) + len(raw) <= 8 * evidence.MAX_RECORD, "oversized admission corpus")
+    checks = list(record_cases())
+    records = canonical([dict(caseId=i, **case) for i, (_, case, _) in enumerate(checks)])
+    require(len(data) + len(raw) + len(records) <= 8 * evidence.MAX_RECORD, "oversized admission corpus")
     (work / "cases.json").write_bytes(data)
     (work / "references.json").write_bytes(raw)
+    (work / "records.json").write_bytes(records)
     try:
         output = run_tool([*flags, "--run", "AdmissionTests.lean"], env=env, cwd=work, limit=evidence.MAX_RECORD)
     except subprocess.CalledProcessError as exc:
@@ -309,8 +444,11 @@ def run(compiler, root, work, run_tool):
     lines = output.splitlines(keepends=True)
     require(output.endswith(b"\n"), "unterminated admission output")
     compare(cases, b"".join(lines[:len(cases)]))
-    reference_checks.compare(probes, lines[len(cases):])
+    boundary = len(cases) + len(probes)
+    reference_checks.compare(probes, lines[len(cases):boundary])
+    compare_records(checks, lines[boundary:])
     print(f"J1 admission model matched {len(samples)} Python cases.", flush=True)
     print(f"J2 rejected {len(controls)} typed reference substitutions.", flush=True)
     print(f"J3 matched {len(probes)} reference slices and rejected "
           f"{len(cases) - len(samples) - len(controls)} wire substitutions.", flush=True)
+    print(f"J5 matched {len(checks)} whole-record checks.", flush=True)
