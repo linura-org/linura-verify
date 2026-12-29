@@ -152,7 +152,7 @@ def validate_run(record):
     required = {"suite", "j1.admission", "m0.produce_tests", "m0.replay_tests", "m0.cold", "r0.cold", "r0.plan",
                 "r0.direct_store", "r0.stored", "r0.migrate", "r0.evaluate", "a1.produce", "a1.replay",
                 "a2.produce", "a2.replay", "a3.replay", "f1.lower", "f1.replay", "f2.lower", "f2.mutations",
-                "a4.extract", "a4.replay",
+                "a4.extract", "a4.replay", "a5.extract", "a5.replay", "a5.corpus",
                 "q14.interrupted", "q14.revoked", "q14.false_result"}
     require(required <= observed.keys(), "missing baseline phase")
     for case in ("baseline", "shared", "private", "unchanged"):

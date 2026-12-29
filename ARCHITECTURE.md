@@ -194,6 +194,8 @@ The [A1 experiment](docs/decisions/0012-entry-inventory.md) derives the driver's
 
 Before exposing broader source selection to callers, make the requested scope and inventory revision explicit in the public protocol. Extend the [registry](contracts/claims.json) and [planner](tools/source_decision.py) to bind each exact source unit and configuration to a typed contract, domain, effects, witnesses and correspondence obligations. The consumer resolves declarations and imports, checks the inventory against the requested scope and derives the graph. Reject ambiguous names, missing entries and unclassified reachable behavior. Keep the [exact R0 mapping](docs/decisions/0006-source-correspondence.md) as a regression fixture.
 
+The [A5 scalar profile](docs/decisions/0020-scalar-signatures.md) binds ordered input and result types to the complete extracted program. Its typed interpreter checks both conditional arms and evaluates one. Preserve the distinction between a type-correct operation and a proof that it cannot fault.
+
 A new function in an existing language fragment should need only a reviewed entry, contract and proofs. A new construct requires separate semantic rules and a preservation argument. Keep original bytes and source spans even if a later profile permits alternate spellings. Require a checked mapping before sharing evidence across such spellings.
 
 ### Reusing evidence across changes

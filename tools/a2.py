@@ -194,10 +194,11 @@ def exercise(compiler, root, out, run, work, packet, models, inputs, version, co
                 expected.append(table[256 * args[left] + args[right]])
     for provider in ("remaining", "strict"):
         a1.rust_corpus(run, work, calls, expected, imports=rust_binding(provider))
-    from tools import a3, a4_checks
+    from tools import a3, a4_checks, a5_checks
 
     system, lowered = a3.exercise(work, stage, build, isolated, execute, run, checker, calls, providers, expected)
     extracted = a4_checks.exercise(work, stage, build, isolated, execute, run, system["checker"])
+    scalars = a5_checks.exercise(work, stage, build, isolated, execute, run, system["checker"])
     require(inventory(native.ROOT) == (sources, calls), "A2 inventory changed")
     for name, data in {**sources, **{k: v[0] for k, v in providers.items()}}.items():
         require(storage.read_regular(work / f"{name}.rs", r0.MAX_SOURCE, "A2 source") == data,
@@ -213,3 +214,4 @@ def exercise(compiler, root, out, run, work, packet, models, inputs, version, co
     print("A3 replay " + json.dumps(system, sort_keys=True), flush=True)
     print("F2 replay " + json.dumps(lowered, sort_keys=True), flush=True)
     print("A4 extraction " + json.dumps(extracted, sort_keys=True), flush=True)
+    print("A5 signatures " + json.dumps(scalars, sort_keys=True), flush=True)

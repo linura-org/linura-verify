@@ -129,6 +129,9 @@ class ModuleParser(a2.DirectCalls):
 
 
 class Crate:
+    parser = ModuleParser
+    profile = PROFILE
+
     def __init__(self, files):
         self.files, self.used = files, set()
         self.functions, self.visibility = {}, {}
@@ -145,7 +148,7 @@ class Crate:
             stop(file, 0, "aliased module file", "INVALID")
         self.used.add(file)
         try:
-            ModuleParser(self.files[file]).items(self, file, scope)
+            self.parser(self.files[file]).items(self, file, scope)
         except r0.SourceError as exc:
             if exc.entry is not None:
                 raise
@@ -206,6 +209,13 @@ class Crate:
         return calls
 
 
+    def encode(self, name, functions, indices):
+        row = functions[name]
+        if row["calls"]:
+            return [name, [[indices[c["callee"]], *c["args"]] for c in row["calls"]]]
+        return [name, *row["parameters"], row["bindings"], row["result"]]
+
+
 def dependencies(functions):
     return {name: incremental.Fact(canonical(row), tuple((f"call{i}", edge["callee"])
             for i, edge in enumerate(row["calls"]))) for name, row in sorted(functions.items())}
@@ -213,6 +223,10 @@ def dependencies(functions):
 
 def extract(files, roots):
     """Extract a closed crate. Every function is checked, including unrequested code."""
+    return extract_crate(files, roots, Crate)
+
+
+def extract_crate(files, roots, crate_type):
     require(type(files) is dict and "lib.rs" in files and len(files) <= MAX_FILES, "wrong crate file scope")
     require(all(type(p) is str and re.fullmatch(r"(?:[a-z][a-z0-9_]*/)*[a-z][a-z0-9_]*\.rs", p)
                 and type(v) is bytes for p, v in files.items()), "invalid crate file")
@@ -224,7 +238,7 @@ def extract(files, roots):
             data.decode("utf-8")
         except UnicodeDecodeError as exc:
             stop(name, exc.start, "invalid UTF-8", "INVALID")
-    crate = Crate(files)
+    crate = crate_type(files)
     crate.parse("lib.rs", ())
     require(crate.used == set(files), "unclaimed crate files")
     functions = {}
@@ -250,15 +264,12 @@ def extract(files, roots):
         cost[name] = 1 + sum(cost[c["callee"]] for c in calls)
         if cost[name] > MAX_EXPANDED:
             stop(row["file"], row["span"][0], "expanded call limit", "INCONCLUSIVE")
-        if calls:
-            program.append([name, [[indices[c["callee"]], *c["args"]] for c in calls]])
-        else:
-            program.append([name, *row["parameters"], row["bindings"], row["result"]])
+        program.append(crate.encode(name, functions, indices))
     # Roots describe the requested scope. Retain the whole checked inventory
     # so disconnected items cannot disappear from the subject.
     forward = {k: {callee for _, callee in fact.edges} for k, fact in graph.items()}
     reachable = {k: sorted(indices[v] for v in incremental.closure([k], forward)) for k in roots}
-    return dict(profile=PROFILE, files={k: reference("source", v) for k, v in sorted(files.items())},
+    return dict(profile=crate.profile, files={k: reference("source", v) for k, v in sorted(files.items())},
                 functions=functions, roots=list(roots), reachable=reachable, order=list(order), program=program)
 
 
