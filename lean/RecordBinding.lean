@@ -18,12 +18,12 @@ structure Packet where
   decision : Array Nat
   deriving FromJson
 
-private abbrev Bytes := List Nat
+abbrev Bytes := List Nat
 
 -- Array's default equality decision imports function extensionality.
 -- Keep all four cases explicit. A catch-all generates a sparse matcher
 -- whose auxiliary bit operations pull in Classical.choice.
-private def same : Bytes → Bytes → Bool
+def same : Bytes → Bytes → Bool
   | [], [] => true
   | [], _ :: _ => false
   | _ :: _, [] => false
@@ -45,7 +45,7 @@ private theorem sameExact (xs ys : Bytes) : same xs ys = true ↔ xs = ys := by
       · rw [ite_eq_right h]
         exact ⟨fun bad => (nomatch bad), fun pair => False.elim (h pair.1)⟩
 
-private theorem arrayExact (xs ys : Array Nat) :
+theorem arrayExact (xs ys : Array Nat) :
     same xs.toList ys.toList = true ↔ xs = ys := by
   rw [sameExact]
   cases xs
@@ -85,9 +85,9 @@ def safe (b : Batch) (c : Context) : Bool :=
     c.names.toList.all token && decide c.names.toList.Nodup &&
     b.rows.all (safeRow c.names.size)
 
-private def quoteName (s : String) : Bytes := 34 :: (ascii s ++ [34])
+def quoteName (s : String) : Bytes := 34 :: (ascii s ++ [34])
 
-private def arrayOf {α : Type} (f : α → Bytes) (xs : List α) : Bytes :=
+def arrayOf {α : Type} (f : α → Bytes) (xs : List α) : Bytes :=
   91 :: (((xs.map f).intersperse [44]).flatten ++ [93])
 
 private def symbol (c : Context) (i : Nat) : Bytes := quoteName (c.names[i]?.getD "")

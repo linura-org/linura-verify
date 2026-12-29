@@ -72,11 +72,27 @@ Only the accepted path has this layout. J1 requires matching keys and one succes
 
 The [comparison harness](../../tools/assurance.py) uses the Python decision procedure and canonical encoder. It exercises both profiles, 16 targets with 96 rows, eight candidates in one row, and independent changes to records, slices, trust and names. The open vector must fail the acceptance check without changing its original inconclusive verdict.
 
-This is a check against a supplied typed witness. It assumes a faithful symbol assignment, a consumer-approved plan and fresh observations. Schema membership, ordering, request bytes, digest computation, decoding arbitrary input into rows and reconstruction of other dispositions remain separate obligations. Equality of accepted record bytes implies no claim about digest uniqueness. The public checker is unchanged.
+This is a check against a supplied typed witness. It assumes a faithful symbol assignment, a consumer-approved plan and fresh observations. J6 adds the request. Schema membership and ordering for the other records, digest computation, decoding arbitrary input into rows and reconstruction of other dispositions remain separate obligations. Equality of accepted record bytes implies no claim about digest uniqueness. The public checker is unchanged.
+
+## J6 request binding
+
+A model-only plan can be internally consistent even when all its links name a source request. The graph, bundle and decision agree, but the plan omits the source bridge. [J6](../../lean/RequestBinding.lean) compares the consumer's request with the named targets and claims in the batch before accepting the four records together.
+
+The consumer supplies the intended entry, profile, content references and target configurations independently of the presented bytes. Lean reconstructs the [v1 request](../evidence-format.md#record-relationships), including the fixed action, mode, revision and final LF. It checks each reference role, the request length, target names and strict target order. M0 excludes source and mapping. R0 requires both. The same symbol table interprets the target, claim and bridge identifiers in the batch and in the J5 rows.
+
+| Lean result | Consequence |
+| --- | --- |
+| `requestExact` | Success requires and suffices for the request checks, plan agreement, the declared length within the record limit and exact equality with the reconstructed bytes. |
+| `allExact`, `uniqueRecords` | Acceptance also requires the J5 conditions. A fixed batch, context and intended request can match only one sequence of four records. |
+| `namedCoverage` | Each requested target name paired with each claim of the selected profile has a proved row. R0 includes B for every target. |
+
+The [comparisons](../../tests/test_assurance.py) include both entries under both profiles, same-length substitutions, swapped configurations, missing and extra source fields, duplicate and reordered targets, a unanimous request length error and the missing bridge above. The Python oracle uses the schema and claim registry. Lean receives no expected results. The harness stores identical typed batches and record bytes once. The tests reconstruct every input and the harness checks the record index on every request result.
+
+The theorem assumes that the consumer selected the intended request, statements, configurations, policy and trust snapshot correctly. It establishes coverage by name. Proving that a statement implements a particular configuration, computing the digests from object bytes and verifying the executable decoder remain open. The comparison uses simulated findings and grants no deployment authority.
 
 ## Comparing implementations
 
-Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, the J2 substitutions and J3 reference results before the Rust corpus results.
+Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, J2 substitutions, J3 reference results, J5 record checks and J6 request checks before the Rust corpus results.
 
 The [adapter](../../tools/assurance.py) starts from the [four published records](../../contracts/vectors/README.md). It reconstructs expected links from canonical bytes and obtains required dependencies from the registry. It assigns equal identifiers the same natural number within each case. The [adapter tests](../../tests/test_assurance.py) check that the assignment preserves both equality and inequality. The Lean program receives the typed inputs without the expected verdict.
 
