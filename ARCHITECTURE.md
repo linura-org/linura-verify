@@ -87,6 +87,8 @@ The [J2 reference checks](docs/decisions/0011-admission-model.md#j2-reference-bi
 
 [J8](docs/decisions/0011-admission-model.md#j8-direct-object-resolution) checks that the local bytes account for every direct external reference, with one binding per identity. [J9](docs/decisions/0011-admission-model.md#j9-object-dependencies) extends that check to every dependency reachable through a consumer-supplied decoder. [J10](docs/decisions/0011-admission-model.md#j10-bounded-object-reads) checks the declared inventory budget before reading external objects and connects the returned bytes to J9.
 
+[J11](docs/decisions/0011-admission-model.md#j11-statement-binding) checks the statements in that snapshot against a separate consumer plan for the exact request. It compares each target, claim, assumption list, premise list and statement byte string in order.
+
 The consumer must still establish that each decoder reports all dependencies and that the objects mean what the checker expects. The [admission contract](docs/admission.md#3-decision-procedure) also covers the decoder, kernel and policy checks that supply those inputs.
 
 - **Coverage.** Given valid kernel findings, prove that `ACCEPTED` implies a nonempty set of required roots for every requested target. Each root, bridge and transitive premise must have matching evidence under the approved semantics and assumptions. A fact from another subject needs a checked bridge. No import can justify itself.

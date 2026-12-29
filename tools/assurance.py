@@ -1,4 +1,4 @@
-"""J1–J10 development comparisons only. The Lean result cannot authorize a request."""
+"""J1–J11 development comparisons only. The Lean result cannot authorize a request."""
 
 from copy import deepcopy
 from graphlib import TopologicalSorter
@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 import subprocess
 
-from tools import closure_checks, evidence, identity_checks, object_checks, reader_checks, reference_checks, trust
+from tools import closure_checks, evidence, identity_checks, object_checks, reader_checks, reference_checks
+from tools import statement_checks, trust
 from tools.evidence import canonical, reference
 from tools.repository import require, unique_object
 
@@ -278,6 +279,18 @@ def record_fixtures():
         if name not in {"model", "both", "roots-63", "v1"}:
             continue
         yield name, records, approved
+        if name == "both":
+            # Give J1 a self-consistent but possibly stale typed witness.
+            # Only J11 has the consumer's independently selected bytes.
+            for entry in evidence.REGISTRY["functions"]:
+                request = dict(records[0], entry=entry)
+                for label, values in object_checks.projection_variants(request):
+                    changed = (request, *deepcopy(records[1:]))
+                    plan = {k: reference("statement", canonical(v)) for k, v in values.items()}
+                    for node in changed[1]["nodes"]:
+                        node["statement"] = plan[evidence.key(node)]
+                    relink(changed)
+                    yield f"projection-{entry}-{label}", changed, plan
         if name == "roots-63":
             many = deepcopy(records)
             set_outcomes(many, 0, ["CHECKED"] * 8)
@@ -517,22 +530,34 @@ def record_suite():
     return checks, trials
 
 
+def store_input(values, indices, key, value):
+    if key not in indices:
+        indices[key] = len(values)
+        values.append(value)
+    return indices[key]
+
+
+def sample_transport(inputs):
+    batches, wires, samples = [], [], []
+    batch_ids, wire_ids = {}, {}
+    for item in inputs:
+        batch, wire = item["batch"], item["wire"]
+        samples.append(dict(caseId=item["caseId"],
+                            batchId=store_input(batches, batch_ids, canonical(batch), batch),
+                            wireId=store_input(wires, wire_ids, canonical(wire), wire)))
+    return dict(batches=batches, wires=wires, samples=samples)
+
+
 def transport(checks, trials):
     """Share exact typed inputs only. Do not pool results or match by digest."""
     batches, blobs, rows, requests = [], [], [], []
     batch_ids, blob_ids = {}, {}
 
-    def store(values, indices, key, value):
-        if key not in indices:
-            indices[key] = len(values)
-            values.append(value)
-        return indices[key]
-
     def store_bytes(raw):
-        return store(blobs, blob_ids, bytes(raw), raw)
+        return store_input(blobs, blob_ids, bytes(raw), raw)
 
     for i, (_, case, _) in enumerate(checks):
-        batch_id = store(batches, batch_ids, canonical(case["batch"]), case["batch"])
+        batch_id = store_input(batches, batch_ids, canonical(case["batch"]), case["batch"])
         ids = {f"{k}Id": store_bytes(raw) for k, raw in case["packet"].items()}
         rows.append(dict(caseId=i, batchId=batch_id, context=case["context"], wire=case["wire"], **ids))
     for i, (_, trial, _) in enumerate(trials):
@@ -572,7 +597,7 @@ def run(compiler, root, work, run_tool):
     env = dict(LEAN_PATH=str(work), PATH="/usr/bin:/bin", HOME=str(work), TMPDIR=str(work), LANG="C.UTF-8")
     flags = [compiler, "-DwarningAsError=true"]
     modules = ("Admission", "Reference", "RecordBinding", "RequestBinding", "RecordIdentity", "ObjectResolution",
-               "ObjectClosure", "ObjectReader")
+               "ObjectClosure", "ObjectReader", "StatementBinding")
     for name in (*modules, "AdmissionTests"):
         filename = f"{name}.lean"
         (work / filename).write_bytes((root / "lean" / filename).read_bytes())
@@ -589,7 +614,7 @@ def run(compiler, root, work, run_tool):
         inputs.append(dict(caseId=len(inputs), batch=symbols(accepted), wire=wire))
         cases.append((name, accepted, dict(verdict, wireDisposition="INVALID")))
     probes = list(reference_probes())
-    data = canonical(inputs)
+    data = canonical(sample_transport(inputs))
     raw = canonical([dict(caseId=i, **probe) for i, (_, probe, _) in enumerate(probes)])
     checks, trials = record_suite()
     suite = transport(checks, trials)
@@ -600,6 +625,8 @@ def run(compiler, root, work, run_tool):
     suite["closures"] = [dict(caseId=i, **data) for i, (_, data, _) in enumerate(closures)]
     reads = list(reader_checks.probes(suite, closures, store, work))
     suite["reads"] = [dict(caseId=i, **data) for i, (_, data, _) in enumerate(reads)]
+    selections = list(statement_checks.probes(suite, reads, store_input))
+    suite["selections"] = [dict(caseId=i, **data) for i, (_, data, _) in enumerate(selections)]
     records = canonical(suite)
     require(len(data) + len(raw) + len(records) <= 8 * evidence.MAX_RECORD, "oversized admission corpus")
     (work / "cases.json").write_bytes(data)
@@ -624,7 +651,9 @@ def run(compiler, root, work, run_tool):
     reference_checks.compare(objects, lines[boundary:boundary + len(objects)], stage="J8")
     boundary += len(objects)
     reference_checks.compare(closures, lines[boundary:boundary + len(closures)], stage="J9")
-    reference_checks.compare_fields(reads, lines[boundary + len(closures):], stage="J10")
+    boundary += len(closures)
+    reference_checks.compare_fields(reads, lines[boundary:boundary + len(reads)], stage="J10")
+    reference_checks.compare_fields(selections, lines[boundary + len(reads):], stage="J11")
     print(f"J1 admission model matched {len(samples)} Python cases.", flush=True)
     print(f"J2 rejected {len(controls)} typed reference substitutions.", flush=True)
     print(f"J3 matched {len(probes)} reference slices and rejected "
@@ -635,3 +664,4 @@ def run(compiler, root, work, run_tool):
     print(f"J8 matched {len(objects)} direct object inventories.", flush=True)
     print(f"J9 matched {len(closures)} dependency closures.", flush=True)
     print(f"J10 matched {len(reads)} bounded object reads.", flush=True)
+    print(f"J11 matched {len(selections)} consumer statement selections.", flush=True)

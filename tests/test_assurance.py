@@ -1,15 +1,17 @@
-"""J1–J10 comparisons are development checks, never evidence for replay."""
+"""J1–J11 comparisons are development checks, never evidence for replay."""
 
 from collections import Counter
 from copy import deepcopy
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools import assurance, closure_checks, evidence, identity_checks, native, object_checks, reference_checks  # noqa: E402
+from tools import reader_checks, statement_checks  # noqa: E402
 
 
 def differences(case):
@@ -18,6 +20,10 @@ def differences(case):
                  bundleGraph=expected["graph"])
     return {(link, field) for link, ref in links.items() for field in ref
             if ref[field] != case["observed"][link][field]}
+
+
+PROJECTIONS = {f"projection-{entry}-{variant}" for entry in ("credit", "remaining")
+               for variant in ("original", "weaker", "reversed", "swapped")}
 
 
 class AdmissionTests(unittest.TestCase):
@@ -202,6 +208,7 @@ class AdmissionTests(unittest.TestCase):
                          "lean/ObjectResolution.lean", "tools/object_checks.py",
                          "lean/ObjectClosure.lean", "tools/closure_checks.py",
                          "lean/ObjectReader.lean", "tools/object_reader.py", "tools/reader_checks.py",
+                         "lean/StatementBinding.lean", "tools/statement_checks.py",
                          "tools/reference_checks.py"}.isdisjoint(native.CONSUMER_INPUTS))
 
 
@@ -217,7 +224,7 @@ class RecordChecks(unittest.TestCase):
 
     def test_acceptance_and_limits(self):
         self.assertEqual({name for name, (_, ok) in self.checks.items() if ok},
-                         {"model", "roots-63", "both", "wide", "eight", "declared-request",
+                         {*PROJECTIONS, "model", "roots-63", "both", "wide", "eight", "declared-request",
                           "model-credit", "roots-63-credit", "missing-bridge",
                           "digest-request", "digest-graph", "digest-bundle"})
         for name, count in (("model", 5), ("roots-63", 6), ("both", 12), ("wide", 96), ("eight", 6)):
@@ -281,7 +288,7 @@ class RecordChecks(unittest.TestCase):
 
     def test_request_profiles_and_names(self):
         accepted = {name for name, (_, result) in self.requests.items() if result["identity"] is not None}
-        self.assertEqual(accepted, {"model", "roots-63", "both", "wide", "eight",
+        self.assertEqual(accepted, {*PROJECTIONS, "model", "roots-63", "both", "wide", "eight",
                                     "model-credit", "roots-63-credit"})
         pairs = set()
         for name in accepted:
@@ -338,12 +345,56 @@ class RecordChecks(unittest.TestCase):
         for _, trial, _ in self.trials:
             self.assertIn(("request", bytes(trial["raw"])), seen)
 
+    def test_sample_transport_preserves_every_batch_and_wire(self):
+        inputs = [dict(caseId=i, batch=assurance.symbols(case), wire=reference_checks.wire(case))
+                  for i, (_, case, _) in enumerate(assurance.corpus())]
+        data = json.loads(evidence.canonical(assurance.sample_transport(inputs)))
+        rebuilt = [dict(caseId=row["caseId"], batch=data["batches"][row["batchId"]],
+                        wire=data["wires"][row["wireId"]]) for row in data["samples"]]
+        self.assertEqual(rebuilt, inputs)
+        self.assertLess(len(data["wires"]), len(inputs))
+
+    def test_selection_is_independent_of_relinked_statements(self):
+        suite = assurance.transport(self.records, self.trials)
+        direct = list(object_checks.probes(self.records, self.trials))
+        store = object_checks.extend(suite, direct)
+        closures = list(closure_checks.probes(direct, self.trials, self.records, store))
+        suite["closures"] = [data for _, data, _ in closures]
+        with TemporaryDirectory() as work:
+            reads = list(reader_checks.probes(suite, closures, store, work))
+        probes = list(statement_checks.probes(suite, reads, assurance.store_input))
+        by_name = {name: (data, result["reference"]) for name, data, result in probes}
+        self.assertEqual(len(probes), len(by_name))
+        for i, (name, _, prior) in enumerate(reads):
+            data, ref = by_name[name]
+            self.assertEqual(data["readId"], i)
+            if name.startswith("flat-projection-") and not name.endswith("-original"):
+                self.assertIsNotNone(prior["reference"])
+                self.assertIsNone(ref)
+                baseline = name.rsplit("-", 1)[0] + "-original"
+                self.assertEqual(data["planId"], by_name[baseline][0]["planId"])
+            else:
+                self.assertEqual(ref, prior["reference"])
+        changes = set(by_name) - {name for name, _, _ in reads}
+        self.assertEqual(len(changes), 80)
+        for label in changes:
+            data, ref = by_name[label]
+            self.assertIsNotNone(reads[data["readId"]][2]["reference"])
+            self.assertIsNone(ref)
+        for name in ("flat-wide", "flat-both", "flat-model", "flat-roots-63"):
+            data, ref = by_name[name]
+            self.assertIsNotNone(ref)
+            plan = suite["plans"][data["planId"]]
+            raw = suite["blobs"][plan["rawId"]]
+            rows = [suite["choices"][i] for i in plan["rows"]]
+            self.assertEqual(dict(request=raw, rows=rows), statement_checks.selection(evidence.decode(bytes(raw)), False))
+
     def test_resolution_uses_each_direct_object_once(self):
         probes = list(object_checks.probes(self.records, self.trials))
         by_name = {name: (data, expected) for name, data, expected in probes}
         self.assertEqual(len(by_name), len(probes))
         self.assertEqual({name: len(data[1]) for name, (data, ref) in by_name.items() if ref},
-                         {"roots-63": 19, "reordered": 19, "roots-63-credit": 19, "model": 16,
+                         {**dict.fromkeys(PROJECTIONS, 26), "roots-63": 19, "reordered": 19, "roots-63-credit": 19, "model": 16,
                           "model-credit": 16, "both": 20, "wide": 34, "eight": 26})
         (_, full), decision = by_name["roots-63"]
         self.assertEqual(by_name["reordered"][1], decision)

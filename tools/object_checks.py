@@ -1,7 +1,7 @@
 """J8 development inventory. Derive direct references from decoded v1 records."""
 
-from tools import evidence, identity_checks, reference_checks
-from tools.repository import require
+from tools import evidence, identity_checks, reference_checks, source_decision
+from tools.repository import read_json, require
 
 CHECKER_BYTES = b"simulated J1 checker"
 ORIGIN_BYTES = b"J1 regression"
@@ -13,6 +13,30 @@ def payload(index):
 
 def sample_bytes(kind, label=""):
     return f"sample/{kind}/{label}\n".encode("ascii")
+
+
+def projections(request):
+    """Use the R0 planner's actual projection layout on simulated J1 inputs."""
+    root = evidence.ROOT
+    contract = read_json(root / "contracts/arithmetic-v1.json")
+    entry = request["entry"]
+    formula = dict(profile=contract["profile"], spec=f"Fixtures.{entry}",
+                   witnesses=contract["models"][entry]["witnesses"],
+                   cases=source_decision.cases(root / "contracts/source-cases.json",
+                                               evidence.REGISTRY["functions"])[entry])
+    req = evidence.record_ref("request", request)
+    return {evidence.key(row): source_decision.projection(entry, req, row, formula)
+            for row in evidence.obligations(request)}
+
+
+def projection_variants(request):
+    expected = projections(request)
+    yield "original", expected
+    first, second = (t["target"] for t in request["targets"])
+    bridge, function = (first, "B"), (second, "F")
+    yield "reversed", expected | {bridge: dict(expected[bridge], direction="model-to-source")}
+    yield "weaker", expected | {function: dict(expected[function], field="model.safe")}
+    yield "swapped", expected | {bridge: expected[second, "B"], (second, "B"): expected[bridge]}
 
 
 def fixture_bytes(request, graph):
@@ -67,6 +91,11 @@ def probes(checks, trials):
                   if ref["kind"] not in metadata}
         local = {evidence.canonical(evidence.reference(kind, raw)): raw
                  for kind, raw in fixture_bytes(request, graph)}
+        if name.startswith("projection-"):
+            for _, statements in projection_variants(request):
+                for value in statements.values():
+                    raw = evidence.canonical(value)
+                    local[evidence.canonical(evidence.reference("statement", raw))] = raw
         bindings = [(ref, local[key]) for key, ref in direct.items()]
         expected = evidence.record_ref("decision", decision)
         evidence.check_inventory(evidence.references([expected, *records]))
