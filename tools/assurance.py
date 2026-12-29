@@ -1,4 +1,4 @@
-"""J1–J6 development comparisons only. The Lean result cannot authorize a request."""
+"""J1–J7 development comparisons only. The Lean result cannot authorize a request."""
 
 from copy import deepcopy
 from graphlib import TopologicalSorter
@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from tools import evidence, reference_checks, trust
+from tools import evidence, identity_checks, reference_checks, trust
 from tools.evidence import canonical, reference
 from tools.repository import require, unique_object
 
@@ -327,23 +327,23 @@ def record_fixture(name, records, approved, *, reported=None):
 
     revoked = dict(batch, revoked=[batch["approved"][0]["sha256"]])
     yield "revoked", dict(base, batch=revoked), False
-    # A self-consistent length error survives the six link comparisons.
-    # Repair downstream identities to isolate the actual byte count.
+    # Change every copy of one identity and repair all downstream links.
+    # J5 sees graph and bundle sizes, J6 adds request size, J7 checks digests.
     for index, role in enumerate(("request", "graph", "bundle"), start=1):
         ref = decision[role]
-        stale = dict(ref, bytes=ref["bytes"] + 1)
-        altered = deepcopy((request, graph, bundle, decision))
-        for child in altered[index:]:
-            child[role] = stale
-        relink(altered, index)
-        witness = project(altered, approved)
-        witness["expected"][role] = stale
-        changed, table = intern(witness)
-        require(table == names, "unexpected symbol change")
-        payload = {r["kind"]: list(canonical(r)) for r in altered[1:]}
-        # J5 only sees three records. The request length becomes observable at J6.
-        changed_case = dict(batch=changed, context=context, wire=reference_checks.wire(witness), packet=payload)
-        yield f"declared-{role}", changed_case, role == "request"
+        for field, label in (("bytes", "declared"), ("sha256", "digest")):
+            stale = ref | {field: mutations(ref)[field]}
+            altered = deepcopy((request, graph, bundle, decision))
+            for child in altered[index:]:
+                child[role] = stale
+            relink(altered, index)
+            witness = project(altered, approved)
+            witness["expected"][role] = stale
+            changed, table = intern(witness)
+            require(table == names, "unexpected symbol change")
+            payload = {r["kind"]: list(canonical(r)) for r in altered[1:]}
+            changed_case = dict(batch=changed, context=context, wire=reference_checks.wire(witness), packet=payload)
+            yield f"{label}-{role}", changed_case, field == "sha256" or role == "request"
 
     for label, key, changed in record_mutations(raw, graph, bundle, decision):
         require(changed != raw[key], f"ineffective record mutation: {label}")
@@ -497,7 +497,9 @@ def record_suite():
     def add(label, index, intent, raw):
         _, case, ok = checks[index]
         data = dict(recordId=index, intent=request_intent(intent), raw=list(raw))
-        trials.append((label, data, request_result(case, ok, intent, raw)))
+        result = request_result(case, ok, intent, raw)
+        result["identity"] = identity_checks.decision(case, raw, result["accepted"])
+        trials.append((label, data, result))
 
     for name, records, approved in record_fixtures():
         request = records[0]
@@ -536,7 +538,8 @@ def transport(checks, trials):
     for i, (_, trial, _) in enumerate(trials):
         requests.append(dict(caseId=i, recordId=trial["recordId"], intent=trial["intent"],
                              rawId=store_bytes(trial["raw"])))
-    return canonical(dict(batches=batches, blobs=blobs, checks=rows, requests=requests))
+    hashes = list(identity_checks.hashes(blobs, rows, requests, store_bytes))
+    return dict(batches=batches, blobs=blobs, checks=rows, requests=requests, hashes=hashes)
 
 
 def compare_requests(trials, lines):
@@ -568,7 +571,7 @@ def run(compiler, root, work, run_tool):
     work.mkdir()
     env = dict(LEAN_PATH=str(work), PATH="/usr/bin:/bin", HOME=str(work), TMPDIR=str(work), LANG="C.UTF-8")
     flags = [compiler, "-DwarningAsError=true"]
-    modules = ("Admission", "Reference", "RecordBinding", "RequestBinding")
+    modules = ("Admission", "Reference", "RecordBinding", "RequestBinding", "RecordIdentity")
     for name in (*modules, "AdmissionTests"):
         filename = f"{name}.lean"
         (work / filename).write_bytes((root / "lean" / filename).read_bytes())
@@ -588,7 +591,9 @@ def run(compiler, root, work, run_tool):
     data = canonical(inputs)
     raw = canonical([dict(caseId=i, **probe) for i, (_, probe, _) in enumerate(probes)])
     checks, trials = record_suite()
-    records = transport(checks, trials)
+    suite = transport(checks, trials)
+    identities = list(identity_checks.probes(suite))
+    records = canonical(suite)
     require(len(data) + len(raw) + len(records) <= 8 * evidence.MAX_RECORD, "oversized admission corpus")
     (work / "cases.json").write_bytes(data)
     (work / "references.json").write_bytes(raw)
@@ -604,10 +609,13 @@ def run(compiler, root, work, run_tool):
     boundary = len(cases) + len(probes)
     reference_checks.compare(probes, lines[len(cases):boundary])
     compare_records(checks, lines[boundary:boundary + len(checks)])
-    compare_requests(trials, lines[boundary + len(checks):])
+    boundary += len(checks)
+    compare_requests(trials, lines[boundary:boundary + len(trials)])
+    reference_checks.compare(identities, lines[boundary + len(trials):], stage="J7")
     print(f"J1 admission model matched {len(samples)} Python cases.", flush=True)
     print(f"J2 rejected {len(controls)} typed reference substitutions.", flush=True)
     print(f"J3 matched {len(probes)} reference slices and rejected "
           f"{len(cases) - len(samples) - len(controls)} wire substitutions.", flush=True)
     print(f"J5 matched {len(checks)} whole-record checks.", flush=True)
     print(f"J6 matched {len(trials)} request checks.", flush=True)
+    print(f"J7 matched {len(identities)} framed identities and {len(trials)} decision results.", flush=True)

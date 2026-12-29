@@ -88,11 +88,28 @@ The consumer supplies the intended entry, profile, content references and target
 
 The [comparisons](../../tests/test_assurance.py) include both entries under both profiles, same-length substitutions, swapped configurations, missing and extra source fields, duplicate and reordered targets, a unanimous request length error and the missing bridge above. The Python oracle uses the schema and claim registry. Lean receives no expected results. The harness stores identical typed batches and record bytes once. The tests reconstruct every input and the harness checks the record index on every request result.
 
-The theorem assumes that the consumer selected the intended request, statements, configurations, policy and trust snapshot correctly. It establishes coverage by name. Proving that a statement implements a particular configuration, computing the digests from object bytes and verifying the executable decoder remain open. The comparison uses simulated findings and grants no deployment authority.
+The theorem assumes that the consumer selected the intended request, statements, configurations, policy and trust snapshot correctly. It establishes coverage by name. J7 adds the identity check for the four records. Proving that a statement implements a particular configuration and verifying the executable decoder remain open. The comparison uses simulated findings and grants no deployment authority.
+
+## J7 record identities
+
+All copies of a request reference can carry the same stale digest. Recompute the graph and bundle references after that change and the six links still agree with one another. J6 can accept those bytes if its input identities contain the same mistake. The [J7 check](../../lean/RecordIdentity.lean) recomputes the request, graph and bundle references using the actual records. It returns a decision reference only after those three comparisons and J6 succeed. There is no additional field in the decision.
+
+The consumer supplies a function from framed bytes to lowercase hexadecimal digest bytes. The [v1 header](../evidence-format.md#content-references) includes the record kind, revision 1 and decimal length. The record follows the last zero byte in full, including its final LF. A missing or malformed digest cannot produce a reference. Framing operates on bytes and can identify malformed records. The J6 check still governs the accepted layout.
+
+| Lean result | Consequence |
+| --- | --- |
+| `frameExact` | The decimal byte count reads back to the actual length. Splitting at the header length recovers the header and the entire original payload. |
+| `identifyExact` | A successful result has the selected kind, revision, actual size and digest of the framed bytes. The input and digest must meet their bounds and byte rules. |
+| `checkExact` | A result requires J6 acceptance, three matching reconstructed references and a successful identification of the decision. Those conditions also suffice. |
+| `derivedLinks` | Every one of the six observed links agrees with the reference constructed from its record. |
+
+The [development adapter](../../tools/identity_checks.py) uses Python's SHA-256 implementation to supply answers for a finite set of exact byte strings. Lean looks up the entire frame, including its payload. An unknown frame has no answer. The harness compares computed references against the existing Python constructor. Tests include the published vectors, binary data under all four kinds, decimal transitions and stale digests repeated at every occurrence with downstream identities repaired.
+
+The proofs quantify over the supplied function. They establish how the checker uses it. SHA-256 implementation correctness, the adapter and its inputs remain trusted. No proof assumes that equal digests imply equal bytes. External object resolution, origin authentication and the public Python implementation remain outside this proof.
 
 ## Comparing implementations
 
-Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, J2 substitutions, J3 reference results, J5 record checks and J6 request checks before the Rust corpus results.
+Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, J2 substitutions, J3 reference results, J5 record checks, J6 request checks and J7 identity results before the Rust corpus results.
 
 The [adapter](../../tools/assurance.py) starts from the [four published records](../../contracts/vectors/README.md). It reconstructs expected links from canonical bytes and obtains required dependencies from the registry. It assigns equal identifiers the same natural number within each case. The [adapter tests](../../tests/test_assurance.py) check that the assignment preserves both equality and inequality. The Lean program receives the typed inputs without the expected verdict.
 
@@ -104,4 +121,4 @@ Compare the disposition, global issues and per-row reason sets on completed deci
 
 The proof assumes that the consumer chose the right subject, target configurations, registry, mandatory bridge, assumptions and statements. It treats the checker and payload identifiers as opaque and assumes that the supplied outcomes came from checking those candidates. In particular, a fabricated `CHECKED` input cannot serve as a proof in public replay.
 
-Whole-record decoding, identity computation, symbol assignment, positional pairing, resource checks, mapping of issues to flags, freshness checks and Python implementation remain outside the refinement proof. Both sides share some inputs and the tests use simulated outcomes. An independent kernel and a proof connecting the decoder and executable checker to this model remain future work. The build driver is part of the existing checker identity, so review new plans and [migrate prior evidence](0010-local-trust.md#migration-and-evaluation) before policy-bound use.
+Whole-record decoding, the concrete digest implementation, symbol assignment, positional pairing, resource checks, mapping of issues to flags, freshness checks and Python implementation remain outside the refinement proof. Both sides share some inputs and the tests use simulated outcomes. An independent kernel and a proof connecting the decoder and executable checker to this model remain future work. The build driver is part of the existing checker identity, so review new plans and [migrate prior evidence](0010-local-trust.md#migration-and-evaluation) before policy-bound use.

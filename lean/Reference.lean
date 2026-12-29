@@ -9,7 +9,7 @@ def maxWidth : Nat := 130
 
 def ascii (s : String) : List Nat := s.toUTF8.data.toList.map UInt8.toNat
 
-private def decimal (n : Nat) : Bool := decide (48 ≤ n ∧ n ≤ 57)
+def decimal (n : Nat) : Bool := decide (48 ≤ n ∧ n ≤ 57)
 
 private def hexDigit (n : Nat) : Bool :=
   decimal n || decide (97 ≤ n ∧ n ≤ 102)
@@ -27,11 +27,18 @@ private def fixedKinds : List String :=
    "contract", "semantics", "policy", "trust", "coverage", "statement", "checker",
    "origin", "audit"]
 
+def validDigest (digest : List Nat) : Prop :=
+  digest.length = 64 ∧ digest.all hexDigit = true
+
+instance (digest : List Nat) : Decidable (validDigest digest) := by
+  unfold validDigest
+  infer_instance
+
 def allowed (role : String) (r : ContentRef) : Prop :=
   ((role = "payload" ∧ oneOf r.kind ["proof", "witness"] = true) ∨
    (oneOf role fixedKinds = true ∧ r.kind = role)) ∧
   r.revision = 1 ∧ 0 < r.bytes ∧ r.bytes ≤ limit role ∧
-  r.sha256.length = 64 ∧ r.sha256.all hexDigit = true
+  validDigest r.sha256
 
 instance (role : String) (r : ContentRef) : Decidable (allowed role r) := by
   unfold allowed
@@ -39,7 +46,7 @@ instance (role : String) (r : ContentRef) : Decidable (allowed role r) := by
 
 -- V1 admits at most eight decimal digits. Keep formatting inside the
 -- same fixed bound as extraction, including on a rejected candidate.
-private def digitsOf : Nat → Nat → List Nat
+def digitsOf : Nat → Nat → List Nat
   | 0, _ => []
   | fuel + 1, n =>
     (if n < 10 then [] else digitsOf fuel (n / 10)) ++ [48 + n % 10]
@@ -50,7 +57,7 @@ def encode (r : ContentRef) : List Nat :=
   ascii "{\"bytes\":" ++ digitsOf 8 r.bytes ++ kindSeparator ++ ascii r.kind ++
     ascii "\",\"revision\":1,\"sha256\":\"" ++ r.sha256 ++ ascii "\"}"
 
-private def accumulate (acc d : Nat) := acc * 10 + (d - 48)
+def accumulate (acc d : Nat) := acc * 10 + (d - 48)
 
 -- Only a payload has two possible kinds. The canonical comparison still
 -- checks the entire name, even though extraction only needs the first byte.
@@ -124,7 +131,7 @@ private theorem appendDigit (xs : List Nat) (d acc : Nat)
 
 -- Establish the bound and inverse for every decimal width, including
 -- internal zeroes. Fuel zero represents only the empty high part of zero.
-private theorem digitFacts (fuel n : Nat) (h : n < 10 ^ fuel) :
+theorem digitFacts (fuel n : Nat) (h : n < 10 ^ fuel) :
     (digitsOf fuel n).length ≤ fuel ∧ (digitsOf fuel n).all decimal = true ∧
     (digitsOf fuel n).foldl accumulate 0 = n := by
   induction fuel generalizing n with
