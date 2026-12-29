@@ -95,7 +95,8 @@ class Distributions(unittest.TestCase):
             root = Path(tmp).resolve()
             inputs = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "lean-toolchain", "ARCHITECTURE.md",
                       "ROADMAP.md", "docs/qualification.md", "tools/assurance.py", "lean/Admission.lean",
-                      "lean/AdmissionTests.lean", "tools/benchmark.py", "contracts/vectors/v1/request.json",
+                      "lean/AdmissionTests.lean", "tools/benchmark.py", "tools/scaling.py",
+                      "tools/incremental.py", "contracts/vectors/v1/request.json",
                       "crates/example/src/main.rs", "examples/check_design.py", "profiles/a1/threshold.rs")
             for name in inputs:
                 (root / name).parent.mkdir(parents=True, exist_ok=True)

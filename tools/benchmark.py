@@ -145,6 +145,8 @@ def summarize(samples):
 
 def validate_run(record):
     """The live suite must cover the baseline even if every repetition misses the same step."""
+    from tools import scaling
+
     summarize([record])
     observed = {row["phase"]: row["details"] for row in record["measurements"]}
     required = {"suite", "j1.admission", "m0.produce_tests", "m0.replay_tests", "m0.cold", "r0.cold", "r0.plan",
@@ -162,6 +164,7 @@ def validate_run(record):
             and observed["m0.cold"]["packet"] == context["packet"]
             and observed["r0.stored"]["manifest_bytes"] == context["manifest_bytes"],
             "baseline inputs changed")
+    scaling.validate(observed)
 
 
 def _worker():
