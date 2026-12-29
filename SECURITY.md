@@ -30,6 +30,8 @@ The [A3 worker](docs/decisions/0016-component-composition.md) additionally check
 
 The [F1 worker](docs/decisions/0017-checked-lowering.md) uses the same restrictions and axiom policy. Review the target semantics, observation relation and renderer. Only the typed program executes in the model. An F1 report cannot authorize a native binary.
 
+[Call lowering](docs/decisions/0018-call-lowering.md) runs within the A3 worker. Review the table indices, call frames, argument order and revision binding. Only reviewed arithmetic and direct-call syntax enters the typed execution model. The worker reads the staged module as data and checks its exact rendering.
+
 ## Build threat model
 
 The [S0.3 build](docs/engineering.md#offline-build) executes repository code. Its inputs are the reviewed checkout, pinned compilers, host tools and public fixtures. Protect the developer account, CI credentials, source bytes and build results. Run unreviewed changes only on disposable hosts without secrets. Do not pass user-supplied Rust or Lean programs to this build.

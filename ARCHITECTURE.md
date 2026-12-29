@@ -219,6 +219,8 @@ For example, a provider proved correct for wrapping addition can return 0 for `(
 
 The [F1 pass](docs/decisions/0017-checked-lowering.md) carries the complete source behavior through a typed stack program. Replay binds the exact instruction rendering. The proof covers the structured program and leaves a separate obligation for each subsequent translation or interpreter.
 
+[F2](docs/decisions/0018-call-lowering.md) extends this relation to each entry in an acyclic module. Calls can reuse earlier functions and pass local results to later calls. The complete module and each public caller guarantee remain bound to the selected provider and contract revision.
+
 For a binary-level safety claim require a checked relation of the form
 
 ```text

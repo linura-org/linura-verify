@@ -98,6 +98,8 @@ def doctor(*, replay_only=False):
                  "lean/A1Export.lean", "profiles/a1/threshold.rs",
                  "lean/A1Bridge.lean", "lean/F1.lean", "lean/F1Artifact.lean", "lean/F1Replay.lean",
                  "lean/F1Corpus.lean", "lean/F1Tests.lean", "tools/f1.py", "tests/test_f1.py",
+                 "lean/F2.lean", "lean/F2Artifact.lean", "lean/F2Tests.lean", "lean/F2Corpus.lean",
+                 "tools/f2.py", "tests/test_f2.py",
                  "lean/Admission.lean", "lean/AdmissionTests.lean", "tools/assurance.py", "tests/test_assurance.py",
                  "tools/benchmark.py", "tests/test_benchmark.py",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",

@@ -1,5 +1,5 @@
 import A2Bridge
-import A3Distance
+import F2Artifact
 
 namespace A3
 open Lean Elab Command
@@ -39,7 +39,30 @@ run_cmd do
       | throwError "A3 broken composition passed"
   let report := Json.mkObj [("calls", calls.report), ("root", toJson "Replay.distance"),
     ("creditAxioms", toJson (creditAxioms.map Name.toString)), ("axioms", toJson (axs.map Name.toString))]
-  IO.FS.writeFile "inventory.json" report.compress
+  -- Carry the actual source terms into a single closed target claim. The
+  -- staged module is data. No instruction or proof is read as Lean code.
+  let rev := mkConst (if revision == "v1" then ``F2.Revision.first else ``F2.Revision.second)
+  let bytes := mkStrLit (← A1.readSource "module.ir")
+  let code := mkApp (mkConst ``F2.compiled) calls.unit
+  let rendered := mkApp3 (mkConst ``F2.image) calls.unit rev code
+  let imageGoal := mkApp3 (mkConst ``Eq [Level.succ Level.zero]) (mkConst ``String) rendered bytes
+  let exactBytes := mkApp2 (mkConst ``Eq.refl [Level.succ Level.zero]) (mkConst ``String) bytes
+  match ← ProofReplay.checkOne `Replay.moduleImage imageGoal exactBytes with
+  | .ok _ => pure ()
+  | .error reason => throwError "F2 image: {reason}"
+  let inputs := args ++ #[rev, bytes]
+  let targetGoal := mkApp (mkAppN (mkConst ``F2.Certified) inputs) code
+  let partialTarget := mkAppN (mkConst ``F2.certify) (inputs ++ #[root, calls.supplied])
+  let term := mkApp3 partialTarget a b exactBytes
+  let used ← match ← ProofReplay.checkOne `Replay.compiled targetGoal term with
+    | .ok used => pure used
+    | .error reason => throwError "F2 target: {reason}"
+  for bad in [root, mkApp2 partialTarget a b, mkApp3 partialTarget b a exactBytes] do
+    let .error "kernel rejected proof" ← ProofReplay.checkOne `Replay.compiled targetGoal bad
+      | throwError "F2 incomplete or miswired proof passed"
+  let compiled := Json.mkObj [("root", toJson "Replay.compiled"), ("axioms", toJson (used.map Name.toString))]
+  let result := Json.mkObj [("source", report), ("target", compiled)]
+  IO.FS.writeFile "inventory.json" result.compress
   IO.FS.writeFile "checked.json" data
 
 end A3

@@ -9,6 +9,7 @@ open Lean Elab Command
 structure CheckedCalls where
   text : Expr
   unit : Expr
+  supplied : Expr
   promised : Expr
   callers : Array (Expr × Expr)
   report : Json
@@ -58,6 +59,6 @@ def checkCalls (provider revision : String) (selected : Array String) (proof : E
   let result := Json.mkObj [("provider", toJson provider), ("revision", toJson revision),
     ("localAxioms", toJson (axs.map Name.toString)), ("importAxioms", toJson (imports.map Name.toString)),
     ("callers", toJson report)]
-  return ⟨text, unit, promised, callers, result⟩
+  return ⟨text, unit, supplied, promised, callers, result⟩
 
 end A2
