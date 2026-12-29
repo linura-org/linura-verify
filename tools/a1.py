@@ -209,6 +209,9 @@ def exercise(compiler, root, out, run):
     with phase("a1.produce", subject=subject, entries=len(models)):
         packet = produce(compiler, root, out)
     rows = consume(work, isolated, packet, models, subject=subject)
+    # Exercise the shared source theorem after replay, outside the consumer's imports.
+    build("SourceTests")
+    print("Source behavior regressions passed (Q03, Q04, Q21).", flush=True)
     require(paths == requested(native.ROOT), "A1 scope changed")
     for name, path in paths.items():
         require(sources[name] == storage.read_regular(units[name], r0.MAX_SOURCE, "staged A1 source")
