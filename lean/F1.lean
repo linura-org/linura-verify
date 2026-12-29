@@ -18,7 +18,7 @@ def wrap (x y : Byte) : Byte :=
 def Op.apply : Op → Byte → Byte → Outcome
   | .add => checkedAdd
   | .sub => checkedSub
-  | .wrap => fun x y => .ok (wrap x y)
+  | .wrap => fun x y => .ok (F1.wrap x y)
 
 inductive Code (n : Nat) : Nat → Nat → Type where
   | push {d} (value : Byte) : Code n d (d + 1)
@@ -45,12 +45,14 @@ inductive Block : Nat → Type where
   | ret {n} (code : Code n 0 1) : Block n
   | store {n} (code : Code n 0 1) (next : Block (n + 1)) : Block n
 
+private def emptyStack : Stack 0 := ()
+
 def Block.exec : {n : Nat} → Block n → Env n → Outcome
   | _, .ret code, env => do
-    let s ← code.exec env ()
+    let s ← code.exec env emptyStack
     return s.1
   | _, .store code next, env => do
-    let s ← code.exec env ()
+    let s ← code.exec env emptyStack
     next.exec (extend env s.1)
 
 def run (target : Block 2) (x y : Byte) : Outcome :=
@@ -105,10 +107,12 @@ theorem lower_correct {n} (body : Body n) (env : Env n) :
     (lower body).exec env = body.eval env := by
   induction body with
   | result e =>
-    rw [lower, Block.exec, emit_correct, Body.eval]
+    rw [lower, Block.exec, Body.eval]
+    rw [emit_correct e env 0 emptyStack]
     cases e.eval env <;> rfl
   | bind e rest ih =>
-    rw [lower, Block.exec, emit_correct, Body.eval]
+    rw [lower, Block.exec, Body.eval]
+    rw [emit_correct e env 0 emptyStack]
     cases e.eval env with
     | error _ => rfl
     | ok v => exact ih (extend env v)

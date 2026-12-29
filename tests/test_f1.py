@@ -36,6 +36,11 @@ class Lowering(unittest.TestCase):
             with self.assertRaises(ValueError):
                 f1.findings(report, self.rows)
 
+    def test_wrapping_control_requires_the_source(self):
+        self.report["entries"].pop(0)
+        with self.assertRaisesRegex(ValueError, "missing F1 saturation proof"):
+            f1.findings(self.report, self.rows[1:])
+
     def test_artifact_set(self):
         with TemporaryDirectory() as tmp:
             work = Path(tmp).resolve()

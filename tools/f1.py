@@ -14,6 +14,7 @@ def findings(report, rows):
     """Only process a fresh successful replay with the same ordered source inventory."""
     require(type(report) is dict and set(report) == {"entries", "controls", "wrappingAxioms"}
             and replay.allowed_axioms(report["wrappingAxioms"]), "wrong F1 report")
+    require(any(row["entry"] == "credit" for row in rows), "missing F1 saturation proof")
     entries = report["entries"]
     require(type(entries) is list and len(entries) == len(rows) > 0, "wrong F1 scope")
     for entry, row in zip(entries, rows, strict=True):
