@@ -10,7 +10,10 @@ import sys
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools import evidence, native, r0, storage, verification  # noqa: E402
+from tools import evidence, native, r0, storage, trust, verification  # noqa: E402
+
+
+OPERATIONS = ("plan", "replay", "explain", "diff", "qualify", "activate", "migrate", "evaluate")
 
 
 class Once(argparse.Action):
@@ -23,10 +26,19 @@ class Once(argparse.Action):
 def parse(argv):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="operation", required=True)
-    for name in ("plan", "replay", "explain", "diff", "qualify"):
+    for name in OPERATIONS:
         command = commands.add_parser(name, help=getattr(verification, name).__doc__, allow_abbrev=False)
         command.add_argument("--json", action="store_true", help="emit one JSON report on standard output")
-        if name in ("replay", "qualify"):
+        if name in ("activate", "migrate", "evaluate"):
+            command.add_argument("--trust", type=Path, action=Once, required=True, help="private policy directory")
+            if name == "activate":
+                command.add_argument("--policy", type=Path, action=Once, required=True)
+                command.add_argument("--previous-epoch", type=int, action=Once, required=True)
+            else:
+                command.add_argument("--from-store", type=Path, action=Once, required=True)
+                if name == "evaluate":
+                    command.add_argument("--action", choices=("evaluate",), action=Once, required=True)
+        elif name in ("replay", "qualify"):
             source = command.add_mutually_exclusive_group()
             source.add_argument("--packet", type=Path, action=Once, help="local reviewed M0 proof packet")
             source.add_argument("--from-store", type=Path, action=Once, help="recheck a stored replay and packet")
@@ -49,6 +61,8 @@ def human(report):
         where = f"{entry} at byte {report['offset']} ({report['detail']})" if "offset" in report else ""
         return f"{report['reason']}{where}. No decision was issued."
     lines = [f"R0 · {operation} · experimental · {native.HOST}"]
+    if operation == "replay":
+        lines.append("Proof check only. Use evaluate to check the active policy.")
     if operation in ("plan", "replay"):
         for entry, item in report["plans"].items():
             rows = item["graph"]["nodes"]
@@ -61,6 +75,9 @@ def human(report):
             lines.append(f"{entry} {status} · {labels} · required cases {item['statements']['F']['cases']}")
     elif operation == "explain":
         lines.append(f"Recorded {report['source']} only. No fresh replay.")
+        lines.append(f"Plan {report['plan']}")
+        if "checker" in report:
+            lines.append(f"Checker {report['checker']}")
         for entry, item in report["entries"].items():
             lines.append(f"{entry} · required cases {item['cases']}")
             if "root" in item:
@@ -79,6 +96,11 @@ def human(report):
             changes = row["changed_assumptions"]
             lines.append(f"  Changed assumptions {changes if changes is not None else 'require two replays'}")
             lines.append(f"  Cases added {row['added']} · removed {row['removed']}")
+    elif operation in ("activate", "migrate", "evaluate"):
+        lines.append(f"Policy {report['policy']} at epoch {report['epoch']}")
+        if operation != "activate":
+            lines.append(f"Receipt {report['receipt']}")
+            lines.append(f"Replay {report['replay']}")
     elif operation == "qualify":
         lines.append(f"{report['disposition']} · {report['reason']}")
         lines.append("Pending gates · " + ", ".join(report["pending_gates"]))
@@ -91,14 +113,15 @@ def human(report):
 
 def execute(operation, **options):
     try:
-        function = {"plan": verification.plan, "replay": verification.replay,
-                    "diff": verification.diff, "explain": verification.explain,
-                    "qualify": verification.qualify}[operation]
-        report = function(**options)
+        if operation not in OPERATIONS:
+            raise ValueError("unknown operation")
+        report = getattr(verification, operation)(**options)
         if report["operation"] != operation:
             raise ValueError("wrong operation")
         if operation in ("plan", "replay"):
             verification.validate_snapshot(report)
+        if operation in ("activate", "migrate", "evaluate"):
+            verification.check_policy_report(report, operation=operation, from_store=options.get("from_store"))
         if operation == "qualify":
             if report["disposition"] != "INCONCLUSIVE":
                 raise ValueError("no qualified release")
@@ -112,6 +135,10 @@ def execute(operation, **options):
                 error["entry"] = exc.entry
             return error, verification.STATUS[exc.kind]
         reason, code = "CHECK_FAILED_OR_INTERRUPTED", 1
+    except trust.Denied as exc:
+        reason, code = str(exc), 2
+    except trust.Unavailable as exc:
+        reason, code = str(exc), 5
     except native.PlanMismatch:
         reason, code = "PLAN_MISMATCH", 2
     except (native.MissingPrerequisite, FileNotFoundError):

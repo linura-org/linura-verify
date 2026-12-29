@@ -8,12 +8,13 @@ The project is in design review. The [repository checks](CONTRIBUTING.md#local-c
 
 | Area | Evidence in the repository | Limit and next step |
 | --- | --- | --- |
-| S0 · Records and build | [Two encoders](tests/test_evidence.py) check the v1 vectors. [CI](.github/workflows/ci.yml) provisions tools, then runs the build without network access. | The vectors exercise a fixed vocabulary. Test version changes and recovery of older records in S3.3. |
+| S0 · Records and build | [Two encoders](tests/test_evidence.py) check the v1 vectors. [CI](.github/workflows/ci.yml) provisions tools, then runs the build without network access. | The vectors exercise a fixed vocabulary. The [local migration](docs/decisions/0010-local-trust.md) keeps v1 records intact. Portable bundle evolution remains open. |
 | S1 · Model | [Lean proofs](lean/ArithmeticProofs.lean) cover both arithmetic models. [Replay tests](lean/ReplayTests.lean) challenge the expected statements and axioms. | Replay runs without the producer but uses the same Lean kernel. Track J evaluates a second kernel separately from the admission rules. |
 | S2 · Source | [Preservation](lean/R0.lean) applies to resolved R0 syntax. The [source consumer](lean/SourceReplay.lean) checks exact text against [two reviewed trees](lean/SourceUnits.lean). | The [driver](tools/native.py), [registry checks](tools/repository.py) and [goal table](lean/ProofReplay.lean) name the examples. [Adding cases](docs/decisions/0007-source-decisions.md#try-a-contract-change) leaves the universal formulas fixed. Track A generalizes entry selection. |
 | S3.1 · Decisions | [Interface tests](tests/test_interface.py) cover pinned plans, partial results and interruptions. [Decision tests](tests/test_evidence.py) cover conflicting findings and attempts to pool targets. | The [Python evaluator](tools/evidence.py) remains trusted. Track J will check its decision invariants. |
 | S3.2 · Recovery | [Storage tests](tests/test_storage.py) cover killed writers, synchronization failures and named attempts. [Cold replay](tools/native.py) removes the original packet and checks both graphs again. | The reservation survives only while its local marker is retained. [Q14](#selective-replay) compares selective and full replay in one process. Stored replay still checks the entire request. |
-| S3.3 and S4 · Release | [Qualification reporting](tools/verification.py) returns `INCONCLUSIVE` after replay and lists the outstanding gates. | Trust recovery, measured budgets and independent qualification of a release artifact remain open. |
+| S3.3 · Trust | [Policy tests](tests/test_trust.py) and [recovery](tools/trust_checks.py) exercise Q12, Q16 and Q20 against the [local policy](docs/decisions/0010-local-trust.md). | The consumer must protect its policy directory and clock independently of the evidence store. Only experimental evaluation is supported. |
+| S4 · Release | [Qualification reporting](tools/verification.py) returns `INCONCLUSIVE` after replay and lists the outstanding gates. | Independent host recovery, measured budgets and independent qualification of a release artifact remain open. |
 
 ## First release
 
@@ -36,7 +37,7 @@ flowchart TD
 
 ### Delivery order
 
-S3.3 is the next trust and recovery milestone. Keep the S3.2 regressions running as trust policy changes. Start three existing [expansion tracks](#expansion-tracks) before selecting an S4 candidate.
+Keep the storage and local trust regressions running as the evidence format evolves. Start three existing [expansion tracks](#expansion-tracks) before selecting an S4 candidate.
 
 1. **J · Check the admission rules.** Formalize [acceptance and precedence](ARCHITECTURE.md#checking-the-admission-rules) first. Use a missing bridge, a dependency cycle, a relinked bundle, complementary targets and a revoked premise as counterexamples to weakened rules. Record which invariants have proofs, which have differential tests and which still rely on trusted code.
 2. **A · Generalize entry selection.** Extend the [entry inventory](ARCHITECTURE.md#extending-the-rust-subset) in a separate experimental profile. Then add `threshold(value, limit)` without editing the common evaluator, packet reader or CLI. It returns `value` if `value > limit` and zero otherwise. Check all byte pairs and replay the proof offline. Swap the parameters, substitute another proof and omit the entry in separate rejection tests.
@@ -97,7 +98,7 @@ Run `make check` and inspect the `Q14` lines for expected and observed work. The
 | Deny the shared context, then restore earlier bytes | Refuse both imports before replay. Lifting the test denial requires a fresh run. |
 | Interrupt after M0 or require a false result | Withhold both source decisions. Retry from scratch after interruption. Both paths must reject the false clause. |
 
-The [comparison](ARCHITECTURE.md#reusing-evidence-across-changes) runs fresh Lean processes with the same pinned modules, proof packet and inputs. It compares the full canonical plans, inventories, assumptions, audits, findings, reasons and decisions before retaining one generation in memory. A second traversal checks the local denial. [Graph tests](tests/test_q14.py) cover incomplete graphs, cycles, disagreement and interruption. The experiment measures correctness only. Persistent trust, revocation and recovery belong to S3.3.
+The [comparison](ARCHITECTURE.md#reusing-evidence-across-changes) runs fresh Lean processes with the same pinned modules, proof packet and inputs. It compares the full canonical plans, inventories, assumptions, audits, findings, reasons and decisions before retaining one generation in memory. A second traversal checks the local denial. [Graph tests](tests/test_q14.py) cover incomplete graphs, cycles, disagreement and interruption. The experiment measures correctness only. The [S3.3 policy](docs/decisions/0010-local-trust.md) governs fresh evaluation separately.
 
 ### S4 · Release qualification
 

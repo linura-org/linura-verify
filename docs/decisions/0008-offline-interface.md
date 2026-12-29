@@ -42,11 +42,11 @@ The library returns the same objects emitted by `--json`. It raises on unsuccess
 
 ## Process and data boundaries
 
-The CLI writes one report to standard output. Use `--json` after the command name for compact, sorted JSON terminated by LF. Tool traces go to standard error. Never combine the streams for machine input. The local envelope has format `linura-verify.local/v1` and an explicit operation. It contains the existing [metadata records](../evidence-format.md) for both entries. Files larger than 1 MiB, duplicate fields, unknown revisions, truncated records and inconsistent links fail inspection.
+The CLI writes one report to standard output. Use `--json` after the command name for compact, sorted JSON terminated by LF. Tool traces go to standard error. Never combine the streams for machine input. Command reports use the local envelope with format `linura-verify.local/v1` and an explicit operation. Plan and replay reports contain the existing [metadata records](../evidence-format.md) for both entries. Policy and receipt files have [separate format identifiers](0010-local-trust.md). Files larger than 1 MiB, duplicate fields, unknown revisions, truncated records and inconsistent links fail inspection.
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | The selected operation completed. Only `replay` with a complete matching pair of `ACCEPTED` decisions establishes an experimental result. |
+| 0 | The selected operation completed. A complete `replay` establishes an experimental proof result. Only `evaluate` also checks current local policy at use. |
 | 1 | Interruption, worker failure, failed output or internal error. |
 | 2 | Invalid input, unsupported record revision, malformed evidence or argument error. |
 | 3 | Reserved for a checked refutation. The two supported source claims currently have positive proofs only. |
@@ -59,4 +59,4 @@ After argument parsing, failures can produce a report with operation `error` and
 
 The CLI and library join the source checker inventory. The driver checks a bounded local packet and invokes the existing restricted kernel worker. Keep the [checkout and toolchain](../../SECURITY.md#experimental-proof-packets) under consumer control. Only the two reviewed R0 examples, pinned configuration and local development packet format are supported. There is no network fetch, producer fallback, packet installation or deployment action.
 
-Saved reports are diagnostic. A report can be internally consistent and still be fabricated. Inspection checks the declared relationships and cannot establish authenticity, freshness or proof validity. A saved plan can only constrain a fresh check. Neither a plan nor a saved decision can supply proof, policy or trust. [Local evidence storage](0009-local-evidence.md) supports fresh replay. Portable bundle import and trust recovery remain open.
+Saved reports are diagnostic. A report can be internally consistent and still be fabricated. Inspection checks the declared relationships and cannot establish authenticity, freshness or proof validity. A saved plan can only constrain a fresh check. Neither a plan nor a saved decision can supply proof, policy or trust. [Local evidence storage](0009-local-evidence.md) supports fresh replay. See [local policy and recovery](0010-local-trust.md) for the separate policy-bound evaluation commands. Portable bundle import remains open.

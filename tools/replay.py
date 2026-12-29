@@ -37,6 +37,10 @@ def allowed_axioms(axioms):
     return axioms in ([], ["propext"])
 
 
+def check_quarantine(incident):
+    require(not incident.exists() and not incident.is_symlink(), "M0 policy quarantined")
+
+
 def reconcile(rows, packet, policy, store):
     """Compare Safe(p) only within this replay and the same local model universe."""
     require(isinstance(rows, list) and 0 < len(rows) <= 32, "missing or excessive findings")
@@ -65,7 +69,7 @@ def reconcile(rows, packet, policy, store):
             (path / "reason").write_text("INVALID PROOF_AND_REFUTATION\n", encoding="ascii")
             path.rename(incident / ("case-" + path.name))
         raise ValueError("INVALID PROOF_AND_REFUTATION: quarantined M0 policy")
-    require(not incident.exists() and not incident.is_symlink(), "M0 policy quarantined")
+    check_quarantine(incident)
     require(tuple(observed) == ROOTS, "wrong statements or missing replay findings")
     return {model: "PROVED" if safe else "REFUTED" for model, safe in seen.items()}
 
