@@ -21,11 +21,13 @@ structure Packet where
 private abbrev Bytes := List Nat
 
 -- Array's default equality decision imports function extensionality.
--- Compare the underlying bytes in tail position, including both ends.
+-- Keep all four cases explicit. A catch-all generates a sparse matcher
+-- whose auxiliary bit operations pull in Classical.choice.
 private def same : Bytes → Bytes → Bool
   | [], [] => true
+  | [], _ :: _ => false
+  | _ :: _, [] => false
   | x :: xs, y :: ys => if x = y then same xs ys else false
-  | _, _ => false
 
 private theorem sameExact (xs ys : Bytes) : same xs ys = true ↔ xs = ys := by
   induction xs generalizing ys with
