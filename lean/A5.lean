@@ -116,9 +116,10 @@ def compile (prior : List Function) : Program → Option (List Function)
 def signature (f : Function) := f.result :: f.args
 def declared (row : Row) := row.2.1
 
-theorem signatures (prior : List Function) (rows : Program) (fs : List Function)
+theorem inventory {α : Type} (project : String → List Nat → α) (prior : List Function) (rows : Program) (fs : List Function)
     (h : compile prior rows = some fs) :
-    fs.map signature = prior.map signature ++ rows.map declared := by
+    fs.map (fun f => project f.name (signature f)) =
+      prior.map (fun f => project f.name (signature f)) ++ rows.map (fun r => project r.1 (declared r)) := by
   induction rows generalizing prior with
   | nil =>
     rw [compile] at h
@@ -135,6 +136,11 @@ theorem signatures (prior : List Function) (rows : Program) (fs : List Function)
       | some run =>
         rw [eq] at h
         rw [ih (prior ++ [⟨name, params, result, F3.finish run⟩]) h, List.map_append, List.append_assoc] <;> rfl
+
+theorem signatures (prior : List Function) (rows : Program) (fs : List Function)
+    (h : compile prior rows = some fs) :
+    fs.map signature = prior.map signature ++ rows.map declared :=
+  inventory (fun _ types => types) prior rows fs h
 
 def valid (rows : Program) := !rows.isEmpty && rows.length ≤ 128 && (compile [] rows).isSome
 

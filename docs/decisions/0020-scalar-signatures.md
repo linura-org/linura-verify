@@ -29,3 +29,5 @@ The grid exhausts every domain of at most 131,072 tuples. Larger domains use det
 ## Trust and scope
 
 The Rust front end, resolver, instruction emission, type tag mapping and test harness remain trusted. Kernel checks begin at the normalized program. The prior F2 lowering theorem remains scoped to byte tables. A5 adds a typed interpreter and makes no claim about native compilation or release qualification. Pointer-sized integers, casts, floats, tuples beyond unit, references, ownership, loops, generics, recursion and dynamic dispatch require further profiles.
+
+[F3](0021-scalar-lowering.md) extends the assembler with a separate preservation proof for a typed intermediate target. The source inspector retains its existing scope.

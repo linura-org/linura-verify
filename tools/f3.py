@@ -67,5 +67,53 @@ def check_target(work, isolated, rows, data, subject):
         require(type(report) is dict and set(report) == {"entries", "axioms", "target"}
                 and replay.allowed_axioms(report["target"]), "incorrect F3 audit")
         require(storage.read_regular(path, native.MAX_PACKET, "F3 image") == image, "changed F3 image")
-        return report, dict(profile=PROFILE, subject=subject, image=artifact,
-                            axioms=report.pop("target"), rejected=len(controls) + 2)
+        target = dict(profile=PROFILE, subject=subject, image=artifact,
+                      axioms=report["target"], rejected=len(controls) + 2)
+        return dict(entries=report["entries"], axioms=report["axioms"]), target
+
+
+def stress_cases():
+    """One mixed, reversed call per arity, plus conflicting faults and skipped branches."""
+    code, axes, expected = [], {}, {}
+    for n in range(a5.ARITY + 1):
+        types = [a5.TYPES[i % len(a5.TYPES)] for i in range(n)]
+        args = [f"x{i}" for i in range(n)]
+        inputs = [i % (a5.bounds(ty)[1] + 1) for i, ty in enumerate(types)]
+        result = types[-1] if n else "()"
+        for name, order, body in (
+                (f"pick{n}", list(reversed(range(n))), args[-1] if n else "()"),
+                (f"call{n}", list(range(n)), f"pick{n}({','.join(reversed(args))})")):
+            params = ",".join(f"{args[i]}:{types[i]}" for i in order)
+            code.append(f"fn {name}({params})->{result}{{{body}}}")
+            axes[name] = [[inputs[i]] for i in order]
+            expected[name] = str(inputs[-1] if n else 0)
+
+    extras = {
+        "take": ("(x:i8,y:i8)", "x", [[3], [4]], "3"),
+        "upper": ("()", "take(127i8+1i8,-128i8-1i8)", [], "overflow"),
+        "lower": ("()", "take(-128i8-1i8,127i8+1i8)", [], "underflow"),
+        "unused": ("()", "let v:i8=lower();3i8", [], "underflow"),
+        "lazy": ("()", "if true{take(3i8,1i8)}else{upper()}", [], "3"),
+        "nested": ("()", "let v:i8=lazy();v+take(v+1i8,2i8)", [], "7"),
+        "fault": ("()", "take(3i8,upper())", [], "overflow"),
+    }
+    for name, (params, body, grid, outcome) in extras.items():
+        code.append(f"fn {name}{params}->i8{{{body}}}")
+        axes[name], expected[name] = grid, outcome
+    plan = a5.extract({"lib.rs": "\n".join(code).encode("ascii")}, list(axes))
+    order = plan["order"]
+    return (plan["program"], [axes[k] for k in order],
+            "".join(expected[k] + "\n" for k in order).encode("ascii"))
+
+
+def exercise_calls(work, execute):
+    rows, cases, expected = stress_cases()
+    # Separate synthetic data from the reviewed artifact and its replay.
+    tests = work / "calls"
+    tests.mkdir()
+    (tests / "expected.json").write_bytes(canonical(rows))
+    (tests / "grids.json").write_bytes(canonical(cases))
+    with phase("f3.calls", entries=len(rows), arities=a5.ARITY + 1):
+        values = execute(work / "A5Corpus.lean", cwd=tests, limit=len(expected))
+        require(values == expected, "F3 call composition disagreement")
+        inspect(storage.read_regular(tests / "scalar.f3", native.MAX_PACKET, "F3 calls"), rows)

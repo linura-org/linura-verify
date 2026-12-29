@@ -165,6 +165,7 @@ def exercise(work, stage, build, isolated, execute, run, parent):
         inputs[key] = (native.ROOT / key).read_bytes()
     checker = replay.identity(dict(inputs, parent=parent.encode("ascii")))
     subject = replay.identity(dict(checker=checker.encode("ascii"), graph=canonical(plan), flags=canonical(flags)))
+    f3.exercise_calls(work, execute)
     order = plan["order"]
     (work / "expected.json").write_bytes(canonical(plan["program"]))
     cases, full = grids(order)

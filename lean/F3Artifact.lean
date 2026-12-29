@@ -46,8 +46,8 @@ def Matches (f : Function) : Prop :=
 
 theorem matchesEntry (f : Function) : Matches f := by
   intro env result events
+  change observes (run f.entry.target env) result events ↔ observes (f.entry.source env) result events
   rw [f.entry.agrees]
-  exact Iff.rfl
 
 /-- Transport any proved postcondition, including one relating different
     arguments or distinguishing the two arithmetic faults. -/
@@ -61,12 +61,15 @@ structure Certified (rows target : Program) : Prop where
   source : A5.Certified rows
   exactImage : image rows = target
   allEntries : ∃ fs, compile [] rows = some fs ∧ fs.map exportRow = target ∧
-    fs.map signature = rows.map declared ∧ ∀ f ∈ fs, Matches f
+    fs.map A5.Function.name = rows.map Prod.fst ∧ fs.map signature = rows.map declared ∧
+    ∀ f ∈ fs, Matches f ∧ ∀ P : Frame f.args → Result f.result → Prop,
+      (∀ env, P env (f.run env)) → ∀ env, P env (run f.entry.target env)
 
 theorem certify (rows target : Program) (source : A5.Certified rows)
     (binding : image rows = target) : Certified rows target := by
   obtain ⟨fs, eq, sigs, _⟩ := source.complete
-  refine ⟨source, binding, fs, eq, ?_, sigs, fun f _ => matchesEntry f⟩
+  refine ⟨source, binding, fs, eq, ?_, A5.inventory (fun name _ => name) [] rows fs eq,
+    sigs, fun f _ => ⟨matchesEntry f, transfer f⟩⟩
   unfold image at binding
   rw [eq] at binding
   exact binding

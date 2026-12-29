@@ -20,6 +20,8 @@ Inspect the [Rust call graph](docs/decisions/0019-rust-extraction.md) of a multi
 
 Use `--profile a5` to inspect [mixed scalar signatures](docs/decisions/0020-scalar-signatures.md), including signed and unsigned integers through 128 bits.
 
+The full offline check also [lowers scalar calls](docs/decisions/0021-scalar-lowering.md) and verifies that the typed stack program preserves results and arithmetic faults.
+
 ## Run the example
 
 The example requires Python 3.10 or later. Run it from the repository root.

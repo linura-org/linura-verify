@@ -67,6 +67,10 @@ def put {s : Shape} {c : Cell} (st : Stack s) (value : Eval (Payload c)) : Eval 
   let v ← value
   return (v, st)
 
+private def takeResult {t : Nat} (result : Eval (Stack [.scalar t])) : Result t := do
+  let st ← result
+  return st.1
+
 def exec : {ctx : List Nat} → {i j : Shape} → Instr ctx i j → Frame ctx → Stack i → Eval (Stack j)
   | _, _, _, .push v, _, st => .ok (v, st)
   | _, _, _, .load i, env, st => .ok (i.read env, st)
@@ -76,9 +80,8 @@ def exec : {ctx : List Nat} → {i j : Shape} → Instr ctx i j → Frame ctx �
   | _, _, _, .store next, env, st => exec next (st.1, env) st.2
   | _, _, _, .empty, _, st => .ok ((), st)
   | _, _, _, .pair, _, st => .ok ((st.2.1, st.1), st.2.2)
-  | _, _, _, .invoke _ callee, _, st => do
-    let result ← exec callee st.1 bottom
-    return (result.1, st.2)
+  | _, _, _, .invoke _ callee, _, st =>
+    put st.2 (takeResult (exec callee st.1 bottom))
   | _, _, _, .seq first next, env, st => do
     let mid ← exec first env st
     exec next env mid
@@ -167,9 +170,8 @@ def pair (first : Scalar ctx t) (rest : Arguments ctx ts) : Arguments ctx (t :: 
 
 abbrev Block (params : List Nat) (result : Nat) := Instr params [] [.scalar result]
 
-def run (code : Block ts t) (env : Frame ts) : Result t := do
-  let st ← exec code env bottom
-  return st.1
+def run (code : Block ts t) (env : Frame ts) : Result t :=
+  takeResult (exec code env bottom)
 
 theorem preserves (e : Scalar ctx t) (env : Frame ctx) : run (e.emit []) env = e.run env := by
   unfold run
@@ -192,10 +194,6 @@ def invoke (index : Nat) (f : Entry ts t) (args : Arguments ctx ts) : Scalar ctx
     rw [exec, args.sound]
     cases args.run env with
     | error _ => rfl
-    | ok frame =>
-      change exec (.invoke index f.target) env (pushCell (c := .args ts) st frame) = put (c := .scalar t) st (f.source frame)
-      rw [← f.agrees, exec]
-      unfold run
-      cases exec f.target frame bottom <;> rfl
+    | ok frame => exact congrArg (put (c := .scalar t) st) (f.agrees frame)
 
 end F3
