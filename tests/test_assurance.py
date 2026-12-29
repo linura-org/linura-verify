@@ -1,4 +1,4 @@
-"""J1–J8 comparisons are development checks, never evidence for replay."""
+"""J1–J9 comparisons are development checks, never evidence for replay."""
 
 from collections import Counter
 from copy import deepcopy
@@ -9,7 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import assurance, evidence, identity_checks, native, object_checks, reference_checks  # noqa: E402
+from tools import assurance, closure_checks, evidence, identity_checks, native, object_checks, reference_checks  # noqa: E402
 
 
 def differences(case):
@@ -200,6 +200,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertTrue({"lean/Reference.lean", "lean/RecordBinding.lean", "lean/RequestBinding.lean",
                          "lean/RecordIdentity.lean", "tools/identity_checks.py",
                          "lean/ObjectResolution.lean", "tools/object_checks.py",
+                         "lean/ObjectClosure.lean", "tools/closure_checks.py",
                          "tools/reference_checks.py"}.isdisjoint(native.CONSUMER_INPUTS))
 
 
@@ -377,6 +378,51 @@ class RecordChecks(unittest.TestCase):
             self.assertEqual((trial["caseId"], trial["requestId"]), (i, request))
             recovered = [(objects[j]["ref"], bytes(objects[j]["raw"])) for j in trial["objectIds"]]
             self.assertEqual(recovered, [(reference_checks.literal(ref), raw) for ref, raw in supplied])
+
+    def test_closure_extends_every_direct_case_and_preserves_the_decision(self):
+        direct = list(object_checks.probes(self.records, self.trials))
+        suite = {}
+        store = object_checks.extend(suite, direct)
+        probes = list(closure_checks.probes(direct, self.trials, self.records, store))
+        by_name = {name: (data, ref) for name, data, ref in probes}
+        self.assertEqual(len(probes), len(by_name))
+        self.assertEqual({name[5:] for name in by_name if name.startswith("flat-")},
+                         {name for name, _, _ in direct})
+        for name, (request_id, supplied), expected in direct:
+            data, value = by_name[f"flat-{name}"]
+            self.assertEqual((data["requestId"], value), (request_id, expected))
+            self.assertEqual([item["objectId"] for item in data["entries"]],
+                             [store(*obj) for obj in supplied])
+        decision = by_name["flat-roots-63"][1]
+        passing = {name: value for name, (_, value) in by_name.items()
+                   if not name.startswith("flat-") and value is not None}
+        self.assertEqual(passing, dict.fromkeys(("diamond", "reverse", "same-bytes", "repeated",
+                                                "extra-witness"), decision))
+        for name in ("self", "cycle", "back-to-root", "hidden-edge", "swapped-edge", "invented-edge",
+                     "missing-leaf", "undecoded-leaf", "stale-leaf", "wrong-level", "duplicate",
+                     "wrong-length", "extra-model", "wrong-decoder-kind", "extra-unknown"):
+            self.assertIsNone(by_name[name][1])
+
+    def test_closure_certificate_cannot_define_consumer_answers(self):
+        direct = list(object_checks.probes(self.records, self.trials))
+        suite = {}
+        store = object_checks.extend(suite, direct)
+        cases = {name: data for name, data, _ in closure_checks.probes(direct, self.trials, self.records, store)}
+        base = cases["diamond"]
+        for name, data in cases.items():
+            self.assertEqual(set(data), {"entries", "decoder", "requestId"})
+            for field in ("entries", "decoder"):
+                fields = {"objectId", "deps"} | ({"level"} if field == "entries" else set())
+                for row in data[field]:
+                    self.assertEqual(set(row), fields)
+                    self.assertIn(row["objectId"], range(len(suite["objects"])))
+        for name in ("hidden-edge", "swapped-edge", "invented-edge", "wrong-level"):
+            self.assertEqual(base["decoder"], cases[name]["decoder"])
+            self.assertNotEqual(base["entries"], cases[name]["entries"])
+        for name in ("undecoded-leaf", "wrong-decoder-kind", "unreported-import"):
+            self.assertEqual(base["entries"], cases[name]["entries"])
+            self.assertNotEqual(base["decoder"], cases[name]["decoder"])
+        self.assertEqual(base["entries"][::-1], cases["reverse"]["entries"])
 
     def test_valid_request_can_disagree_with_an_accepted_packet(self):
         for label in ("declared-request", "missing-bridge", "roots-63-retargeted", "both-configuration-swap"):
