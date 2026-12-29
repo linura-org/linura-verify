@@ -51,11 +51,28 @@ instance (hash : Digest) (refs : List ContentRef) (metadata : Nat) (xs : List Bi
   unfold resolves
   infer_instance
 
+-- Defer the inventory check until the record identity is available.
+def gate (result : Option ContentRef) (test : Unit → Bool) : Option ContentRef :=
+  match result with
+  | none => none
+  | some d => if test () then some d else none
+
+theorem gateExact (result : Option ContentRef) (test : Unit → Bool) (d : ContentRef) :
+    gate result test = some d ↔ result = some d ∧ test () = true := by
+  cases result with
+  | none => exact ⟨fun e => (nomatch e), fun e => nomatch e.1⟩
+  | some found =>
+    change (if test () then some found else none) = some d ↔ _
+    split
+    · rename_i ok
+      exact ⟨fun e => ⟨e, ok⟩, fun e => e.1⟩
+    · rename_i bad
+      exact ⟨fun e => (nomatch e), fun e => (bad e.2).elim⟩
+
 def check (hash : Digest) (b : Batch) (c : Context) (r : Request)
     (raw : Array Nat) (w : WireLinks) (p : Packet) (xs : List Binding) : Option ContentRef :=
-  match RecordIdentity.check hash b c r raw w p with
-  | none => none
-  | some d => if resolves hash (required b c r) (recordBytes raw p) xs then some d else none
+  gate (RecordIdentity.check hash b c r raw w p) fun _ =>
+    decide (resolves hash (required b c r) (recordBytes raw p) xs)
 
 theorem checkExact (hash : Digest) (b : Batch) (c : Context) (r : Request)
     (raw : Array Nat) (w : WireLinks) (p : Packet) (xs : List Binding) (d : ContentRef) :
@@ -63,16 +80,7 @@ theorem checkExact (hash : Digest) (b : Batch) (c : Context) (r : Request)
       RecordIdentity.check hash b c r raw w p = some d ∧
       resolves hash (required b c r) (recordBytes raw p) xs := by
   unfold check
-  cases h : RecordIdentity.check hash b c r raw w p with
-  | none => exact ⟨fun e => (nomatch e), fun e => nomatch e.1⟩
-  | some found =>
-    change (if resolves hash (required b c r) (recordBytes raw p) xs then some found else none) =
-      some d ↔ _
-    split
-    · rename_i ok
-      exact ⟨fun e => ⟨e, ok⟩, fun e => e.1⟩
-    · rename_i bad
-      exact ⟨fun e => (nomatch e), fun e => (bad e.2).elim⟩
+  rw [gateExact, decide_eq_true_iff]
 
 theorem declared {hash : Digest} {refs : List ContentRef} {metadata : Nat} {xs : List Binding}
     (ok : resolves hash refs metadata xs) (x : Binding) (hx : x ∈ xs) :

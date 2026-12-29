@@ -125,9 +125,27 @@ The [Python comparison](../../tools/object_checks.py) walks decoded records inde
 
 The proof covers an in-memory snapshot. It assumes the same digest function as J7. It does not authenticate origins, decode payloads, follow transitive dependencies or bound allocations during I/O. A matching object still needs independent approval and replay. Public replay and the wire format are unchanged.
 
+## J9 object dependencies
+
+Two proof objects may both import the same model. Keeping one copy of the model is enough. Dropping one import from the proposed graph is still an error, even if the other import keeps the model reachable.
+
+[J9](../../lean/ObjectClosure.lean) takes the direct J8 references as roots. Each inventory entry proposes a list of dependencies. The checker applies the J8 byte, identity, count and uniqueness checks to the roots and all proposed dependencies together. Only then does it ask the consumer's decoder for the imports of each object, using its kind and exact bytes. The lists must agree, including order and repeated references. A decoder failure withholds the decision. A successful empty list identifies a leaf.
+
+A supplied level must increase strictly along each import. Unrelated objects can share a level and the inventory can arrive in any order. The checker need not trust whoever assigned the levels. Following incoming edges to smaller levels must eventually lead to a root. This rules out disconnected groups that refer only to one another.
+
+| Result | Guarantee |
+| --- | --- |
+| `checkExact` | J9 returns the J7 decision identity exactly when J7 succeeds and the expanded inventory and certificate pass. |
+| `closureExact` | A reference is reachable through the consumer's decoded imports exactly when the inventory contains a matching binding. J8 gives uniqueness within that inventory. |
+| `acyclic` | No nonempty chain of decoded imports returns to its starting reference. |
+
+The [development comparison](../../tools/closure_checks.py) uses a separate graph traversal and topological sort. It replays every J8 case with empty import lists and tests shared dependencies, missing answers, hidden imports, cycles and identical binary bytes under different roles.
+
+These are proofs about a supplied decoder and an in-memory snapshot. The consumer still has to qualify each codec, enforce budgets before allocation and check the meaning and provenance of each object. The tests use finite decoder tables. They introduce no public payload format or deployment authority.
+
 ## Comparing implementations
 
-Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, J2 substitutions, J3 reference results, J5 record checks, J6 request checks, J7 identity results and J8 inventory results before the Rust corpus results.
+Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, J2 substitutions, J3 reference results, J5 record checks, J6 request checks, J7 identity results, J8 inventory results and J9 dependency results before the Rust corpus results.
 
 The [adapter](../../tools/assurance.py) starts from the [four published records](../../contracts/vectors/README.md). It reconstructs expected links from canonical bytes and obtains required dependencies from the registry. It assigns equal identifiers the same natural number within each case. The [adapter tests](../../tests/test_assurance.py) check that the assignment preserves both equality and inequality. The Lean program receives the typed inputs without the expected verdict.
 

@@ -81,15 +81,17 @@ def probes(checks, trials):
 def extend(suite, probes):
     """Share exact inputs across cases. Never send the oracle's verdict to Lean."""
     objects, resolutions, indices = [], [], {}
+    def store(ref, raw):
+        key = evidence.canonical(ref), raw
+        if key not in indices:
+            indices[key] = len(objects)
+            objects.append(dict(ref=reference_checks.literal(ref), raw=list(raw),
+                                **identity_checks.answer(ref["kind"], raw)))
+        return indices[key]
+
     for i, (_, (request_id, supplied), _) in enumerate(probes):
-        ids = []
-        for ref, raw in supplied:
-            key = evidence.canonical(ref), raw
-            if key not in indices:
-                indices[key] = len(objects)
-                objects.append(dict(ref=reference_checks.literal(ref), raw=list(raw),
-                                    **identity_checks.answer(ref["kind"], raw)))
-            ids.append(indices[key])
+        ids = [store(ref, raw) for ref, raw in supplied]
         resolutions.append(dict(caseId=i, requestId=request_id, objectIds=ids))
     require(objects and resolutions, "missing J8 inputs")
     suite.update(objects=objects, resolutions=resolutions)
+    return store

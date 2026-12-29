@@ -1,4 +1,4 @@
-import ObjectResolution
+import ObjectClosure
 
 open Lean Admission
 
@@ -25,6 +25,11 @@ run_cmd do
       ``Admission.ObjectResolution.check, ``Admission.ObjectResolution.checkExact,
       ``Admission.ObjectResolution.declared, ``Admission.ObjectResolution.resolved,
       ``Admission.ObjectResolution.uniqueBinding,
+      ``Admission.ObjectClosure.valid, ``Admission.ObjectClosure.closed,
+      ``Admission.ObjectClosure.check, ``Admission.ObjectClosure.checkExact,
+      ``Admission.ObjectClosure.decoded, ``Admission.ObjectClosure.edgeFacts,
+      ``Admission.ObjectClosure.closureExact, ``Admission.ObjectClosure.increasing,
+      ``Admission.ObjectClosure.acyclic,
       ``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
       ``Admission.referenceBinding, ``Admission.requiredGoal, ``Admission.checkedCandidate,
       ``Admission.rowFacts, ``Admission.coverage, ``Admission.evidenceBound, ``Admission.premise,
@@ -101,6 +106,24 @@ private structure ResolutionCase where
   objectIds : List Nat
   deriving FromJson
 
+private structure ImportInput where
+  objectId : Nat
+  deps : List ContentRef
+  deriving FromJson
+
+private structure EntryInput where
+  objectId : Nat
+  deps : List ContentRef
+  level : Nat
+  deriving FromJson
+
+private structure ClosureCase where
+  caseId : Nat
+  requestId : Nat
+  entries : List EntryInput
+  decoder : List ImportInput
+  deriving FromJson
+
 private structure Suite where
   batches : Array Batch
   blobs : Array (Array Nat)
@@ -109,11 +132,33 @@ private structure Suite where
   hashes : Array HashInput
   objects : Array ObjectInput
   resolutions : Array ResolutionCase
+  closures : Array ClosureCase
   deriving FromJson
 
 private def blob (suite : Suite) (index : Nat) : IO (Array Nat) := do
   let some raw := suite.blobs[index]? | throw (IO.userError "unknown record bytes")
   return raw
+
+private def binding (suite : Suite) (i : Nat) : IO ObjectResolution.Binding := do
+  let some x := suite.objects[i]? | throw (IO.userError "unknown external object")
+  return ⟨x.ref, x.raw⟩
+
+-- Decoder fixtures are keyed by role and actual bytes. No fallback to
+-- an empty dependency list when the consumer has no answer.
+private def certificate (suite : Suite) (trial : ClosureCase) :
+    IO (ObjectClosure.Decoder × ObjectClosure.Level × List ObjectClosure.Entry) := do
+  let answers ← trial.decoder.mapM fun item => do
+    let x ← binding suite item.objectId
+    return (x, item.deps)
+  let entries ← trial.entries.mapM fun item => do
+    let x ← binding suite item.objectId
+    return (ObjectClosure.Entry.mk x item.deps, item.level)
+  let read : ObjectClosure.Decoder := fun kind raw =>
+    (answers.find? fun row => decide (row.1.ref.kind = kind) &&
+      RecordBinding.same row.1.raw.toList raw.toList).map Prod.snd
+  let level : ObjectClosure.Level := fun ref =>
+    ((entries.find? fun row => decide (row.1.binding.ref = ref)).map Prod.snd).getD 0
+  return (read, level, entries.map Prod.fst)
 
 -- The development adapter supplies SHA-256 answers for exact byte strings.
 -- Never select a digest using only a record index, kind or declared size.
@@ -220,9 +265,16 @@ def main : IO Unit := do
     let some req := suite.requests[trial.requestId]? | throw (IO.userError "unknown request")
     let some (item, b, packet) := inputs[req.recordId]? | throw (IO.userError "unknown record")
     let raw ← blob suite req.rawId
-    let bindings ← trial.objectIds.mapM fun i => do
-      let some x := suite.objects[i]? | throw (IO.userError "unknown external object")
-      return ObjectResolution.Binding.mk x.ref x.raw
+    let bindings ← trial.objectIds.mapM (binding suite)
     let ref := ObjectResolution.check resolveHash b item.context req.intent raw item.wire packet bindings
+    let result := Json.mkObj [("caseId", toJson trial.caseId), ("reference", toJson ref)]
+    IO.println result.compress
+
+  for trial in suite.closures do
+    let some req := suite.requests[trial.requestId]? | throw (IO.userError "unknown request")
+    let some (item, b, packet) := inputs[req.recordId]? | throw (IO.userError "unknown record")
+    let raw ← blob suite req.rawId
+    let (read, level, entries) ← certificate suite trial
+    let ref := ObjectClosure.check resolveHash read level b item.context req.intent raw item.wire packet entries
     let result := Json.mkObj [("caseId", toJson trial.caseId), ("reference", toJson ref)]
     IO.println result.compress
