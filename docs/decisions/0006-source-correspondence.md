@@ -13,6 +13,19 @@ Run `make proofs` once and then `make verify-source` offline. The source command
 
 The canonical printer deliberately narrows the worked examples. The parser can understand more than one spelling, but even adding one space invalidates the exact source proof. Checking a different file requires its own reviewed source tree and proof. An optimizer could preserve every addition result after swapping the arguments. That transformation still fails the structural check.
 
+## Reviewing the caller guarantee
+
+Start from the [S0.1 requirements](../first-profile.md), then read the two goals in [SourceReplay](../../lean/SourceReplay.lean). For the exact text of each function, [`R0.Guarantee`](../../lean/SourceClaims.lean) specifies the complete observation for every pair of bytes. Its forward direction excludes any other return, arithmetic fault or external event. Its reverse direction requires the specified execution to exist. Structural recursion supplies termination in this interpretation with adequate resources.
+
+| Requirement and expected result | Replayed model and source bridge | Caller goal | Distinguishing input |
+| --- | --- | --- | --- |
+| [Credit](../first-profile.md#saturating-addition) returns `min(255, used + amount)` over natural numbers | `Replay.credit` → `Replay.creditBridge` | `creditGoal` | At (0, 0) constant 255 fails. At (254, 2) wrapping gives 0 instead of 255. |
+| [Remaining](../first-profile.md#clamped-subtraction) returns the natural difference, floored at zero | `Replay.remaining` → `Replay.remainingBridge` | `remainingGoal` | At (5, 2) reversed operands give 0 instead of 3. |
+
+The [shared bridge](../../lean/SourceBridge.lean) applies `R0.observable` to the same composed proof term and checks the resulting theorem in a fresh kernel declaration. This discharges the model and mapping premises. The check must add no axioms to the audited bridge. The two small goal expressions deliberately spell out the caller's formulas independently of the M0 goal table. Changing a definition behind an unchanged name must still satisfy the reviewed formula by definitional equality. A mathematically equivalent reformulation may require review. The [A1 experiment](0012-entry-inventory.md) uses the same theorem with the specification from each typed entry.
+
+Replay substitutes the other function's formula at the caller boundary while preserving all six internal obligations. The kernel must reject it at that boundary before the worker can publish results. During `make check`, the [source regressions](../../lean/SourceTests.lean) challenge the guarantee with a constant return, a deleted input, an empty relation, reversed arguments, an extra fault and an extra event. These are focused Q03, Q04 and Q21 checks. For [independent review](../qualification.md#1-maturity-and-release-evidence), record the exact revision, goal, assumptions, witnesses and any unmet requirements. The [diagnostic explanation](0008-offline-interface.md#reviewing-a-guarantee) helps locate each root. It cannot establish that the requirement itself is adequate.
+
 ## Reading the result
 
 After both units pass, the driver checks the staged inputs against the checkout and rereads the saved packet. It withholds the R0 report if either changed. A successful command prints one `R0 correspondence` record and [per-function decisions](0007-source-decisions.md). The earlier `M0 inventory` can appear even if source replay subsequently fails.

@@ -11,8 +11,9 @@ private def checkEntry (i : Nat) (name source : String) (proof : Expr) :
   let bound := mkApp2 (mkConst ``Eq.refl [Level.succ Level.zero]) (mkConst ``Bool) (mkConst ``Bool.true)
   let entry := mkApp2 (mkConst ``atIndex) (mkRawNatLit i) bound
   let field := fun key => mkApp (mkConst key) entry
+  let expected := mkApp3 (mkConst ``R0.Guarantee) (mkStrLit source) (field ``Entry.unit) (field ``Entry.spec)
   SourceReplay.composeProof (.str `Replay (name ++ "Bridge")) source
-    (field ``Entry.unit) (field ``Entry.model) (field ``Entry.spec) (field ``Entry.cases) proof
+    (field ``Entry.unit) (field ``Entry.model) (field ``Entry.spec) (field ``Entry.cases) proof expected
 
 run_cmd do
   let data ← IO.FS.readFile "proofs.json"

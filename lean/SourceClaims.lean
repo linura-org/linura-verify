@@ -21,4 +21,31 @@ theorem compose (text : String) (f : Function) (p : M0.Program)
   have same := (mapping.preservation x y result events execution).1
   exact ⟨v, ⟨execution.1.trans (same.trans hv), rfl⟩, correct⟩
 
+/-- The complete set of observations, including progress. The reverse
+    implication requires a real execution even if the relation is empty. -/
+def Behavior (step : M0.Byte → M0.Byte → M0.Outcome → List String → Prop)
+    (spec : Nat → Nat → Nat) : Prop :=
+  ∀ x y : Fin 256, ∃ v : Fin 256, v.val = spec x.val y.val ∧
+    ∀ result events, step x y result events ↔ result = .ok v ∧ events = []
+
+/-- A caller needs no model, proof packet, branch cases or internal premises. -/
+def Guarantee (text : String) (f : Function) (spec : Nat → Nat → Nat) : Prop :=
+  f.render = text ∧ Behavior (Executes f) spec
+
+theorem observable (text : String) (f : Function) (p : M0.Program)
+    (spec : Nat → Nat → Nat) (cases : M0.BranchCases)
+    (verified : Verified text f p spec cases) : Guarantee text f spec := by
+  refine ⟨verified.mapping.exactSource, ?_⟩
+  intro x y
+  obtain ⟨v, execution, correct⟩ := verified.returns x y
+  refine ⟨v, correct, ?_⟩
+  intro result events
+  constructor
+  · intro other
+    have actual := verified.mapping.preservation x y result events other
+    have expected := verified.mapping.preservation x y (.ok v) [] execution
+    exact ⟨actual.1.trans expected.1.symm, actual.2⟩
+  · rintro ⟨rfl, rfl⟩
+    exact execution
+
 end R0
