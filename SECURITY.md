@@ -26,6 +26,8 @@ The [A1 experiment](docs/decisions/0012-entry-inventory.md) runs only in the ful
 
 The [A2 experiment](docs/decisions/0015-shared-contracts.md) uses the same isolation and axiom policy. Review the caller and provider files in `profiles/a2`, the versioned interface, and the driver’s Rust import binding. Only reviewed files may enter the native harness. The caller proofs depend on this binding and the source interpretation.
 
+The [A3 worker](docs/decisions/0016-component-composition.md) additionally checks a top-level source and two model terms. Review `profiles/a3`, the import mapping and the direction of each compatibility proof. The worker uses the same restricted outputs as A2. A local finding alone cannot authorize a system result.
+
 ## Build threat model
 
 The [S0.3 build](docs/engineering.md#offline-build) executes repository code. Its inputs are the reviewed checkout, pinned compilers, host tools and public fixtures. Protect the developer account, CI credentials, source bytes and build results. Run unreviewed changes only on disposable hosts without secrets. Do not pass user-supplied Rust or Lean programs to this build.
