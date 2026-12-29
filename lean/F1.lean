@@ -27,9 +27,11 @@ inductive Code (n : Nat) : Nat → Nat → Type where
   | branch {d k} (yes no : Code n d k) : Code n (d + 2) k
   | seq {i j k} (first : Code n i j) (second : Code n j k) : Code n i k
 
+private def pushStack {d} (s : Stack d) (v : Byte) : Stack (d + 1) := (v, s)
+
 def put {d} (s : Stack d) (value : Outcome) : Except Fault (Stack (d + 1)) := do
   let v ← value
-  return (v, s)
+  return pushStack s v
 
 def Code.exec {n} (env : Env n) : {i j : Nat} → Code n i j → Stack i → Except Fault (Stack j)
   | _, _, .push v, s => .ok (v, s)
@@ -81,26 +83,38 @@ theorem emit_correct {n} (e : Expr n) (env : Env n) (d : Nat) (s : Stack d) :
   induction e generalizing d with
   | byte _ => rfl
   | slot _ => rfl
+  -- Reduce one bind at a time. Rewriting under the continuation would
+  -- introduce function extensionality into the checked proof.
   | add a b ha hb =>
-    cases x : a.eval env <;> cases y : b.eval env <;>
-      simp only [emit, Code.exec, ha, hb, Expr.eval, x, y] <;> rfl
-  | sub a b ha hb =>
-    cases x : a.eval env <;> cases y : b.eval env <;>
-      simp only [emit, Code.exec, ha, hb, Expr.eval, x, y] <;> rfl
-  | ifGt a b yes no ha hb ht hf =>
-    cases x : a.eval env with
-    | error _ =>
-      simp only [emit, Code.exec, ha, Expr.eval, x]
-      rfl
+    rw [emit, Code.exec, ha, Expr.eval]
+    cases a.eval env with
+    | error _ => rfl
     | ok u =>
-      cases y : b.eval env with
-      | error _ =>
-        simp only [emit, Code.exec, ha, hb, Expr.eval, x, y]
-        rfl
+      change (Code.seq (emit b (d + 1)) (.op .add)).exec env (pushStack s u) = _
+      rw [Code.exec, hb]
+      cases b.eval env <;> rfl
+  | sub a b ha hb =>
+    rw [emit, Code.exec, ha, Expr.eval]
+    cases a.eval env with
+    | error _ => rfl
+    | ok u =>
+      change (Code.seq (emit b (d + 1)) (.op .sub)).exec env (pushStack s u) = _
+      rw [Code.exec, hb]
+      cases b.eval env <;> rfl
+  | ifGt a b yes no ha hb ht hf =>
+    rw [emit, Code.exec, ha, Expr.eval]
+    cases a.eval env with
+    | error _ => rfl
+    | ok u =>
+      change (Code.seq (emit b (d + 1)) (.branch (emit yes d) (emit no d))).exec env
+        (pushStack s u) = _
+      rw [Code.exec, hb]
+      cases b.eval env with
+      | error _ => rfl
       | ok v =>
-        simp only [emit, Code.exec, ha, hb, ht, hf, Expr.eval, x, y]
-        change (if u.val > v.val then put s (yes.eval env) else put s (no.eval env)) =
+        change (if u.val > v.val then (emit yes d).exec env s else (emit no d).exec env s) =
           put s (if u.val > v.val then yes.eval env else no.eval env)
+        rw [ht, hf]
         split <;> rfl
 
 theorem lower_correct {n} (body : Body n) (env : Env n) :
