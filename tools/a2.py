@@ -14,25 +14,31 @@ PROVIDERS = ("remaining", "strict", "credit")
 REVISIONS = ("v1", "v2")
 
 
-class CallParser(r0.Parser):
-    """One resolved tail call. Keep R0's parameter declarations and use spans."""
+class DirectCalls(r0.Parser):
+    """Resolve calls to a closed set of symbols. Keep R0 declarations and use spans."""
+
+    symbols = ("adjust",)
 
     def expression_tree(self):
         self.take("crate")
         self.take(":")
         self.take(":")
-        name, start, end = self.take("adjust")
+        if self.word not in self.symbols:
+            self.fail("unresolved component", "UNSUPPORTED")
+        name, start, end = self.take()
         self.take("(")
         args = []
         for i in range(2):
             if i:
                 self.take(",")
             if self.word not in self.declarations or self.word == self.entry[0]:
-                self.fail("expected a parameter", "UNSUPPORTED")
+                self.fail("expected a resolved argument", "UNSUPPORTED")
             args.append(self.atom(1)[1])
         self.take(")")
         return [name, start, end, *args]
 
+
+class CallParser(DirectCalls):
     def unit(self, entry):
         mapping = super().unit(entry)
         require(not mapping["bindings"] and mapping["parameters"] == ["x", "y"], "unsupported A2 signature")
@@ -88,15 +94,13 @@ def replay_calls(work, isolated, provider, revision, selected, source, packet, r
         return findings(result, request)
 
 
-def differential(checker, calls, providers, evaluate):
-    """Only the two caller roots can be reused. Each includes its entire provider proof."""
+def compare_bindings(roots, providers, plan, evaluate, changes):
+    """Recheck the affected roots and independently reconstruct the complete observation."""
     trial = Trial()
     observations = {}
-    for case, name, revision in (("initial", "remaining", "v1"), ("unchanged", "remaining", "v1"),
-                                 ("replacement", "strict", "v1"), ("definition", "strict", "v2"),
-                                 ("restore", "remaining", "v1")):
+    for case, name, revision in changes:
         source, packet = providers[name]
-        graph = dependencies(checker, calls, name, source, packet, revision)
+        graph = plan(name, source, packet, revision)
         subject = replay.identity({key: canonical([fact.value.hex(), fact.edges]) for key, fact in graph.items()})
 
         def check(selected, prior):
@@ -104,27 +108,47 @@ def differential(checker, calls, providers, evaluate):
                 prior.update(evaluate(name, revision, selected, source, packet))
             return prior, canonical(dict(subject=subject, rows={k: json.loads(v) for k, v in prior.items()}))
 
-        trace = trial.compare(graph, frozenset(CALLERS), check)
+        trace = trial.compare(graph, frozenset(roots), check)
         cached = case == "unchanged"
-        require(trace["rechecked"] == ([] if cached else list(CALLERS))
-                and trace["reused"] == (list(CALLERS) if cached else []) and not trace["refused"],
-                "unexpected A2 invalidation")
+        require(trace["rechecked"] == ([] if cached else list(roots))
+                and trace["reused"] == (list(roots) if cached else []) and not trace["refused"],
+                "unexpected component invalidation")
         observations[case] = trace
     baseline = observations["initial"]["observation"]
+    distinct = {(name, revision) for _, name, revision in changes}
     require(baseline == observations["restore"]["observation"] == observations["unchanged"]["observation"]
-            and len({row["observation"] for row in observations.values()}) == 3, "A2 observation mismatch")
+            and len({row["observation"] for row in observations.values()}) == len(distinct),
+            "component observation mismatch")
     return observations
+
+
+CHANGES = (("initial", "remaining", "v1"), ("unchanged", "remaining", "v1"),
+           ("replacement", "strict", "v1"), ("definition", "strict", "v2"),
+           ("restore", "remaining", "v1"))
+
+
+def differential(checker, calls, providers, evaluate):
+    def plan(*args):
+        return dependencies(checker, calls, *args)
+
+    return compare_bindings(CALLERS, providers, plan, evaluate, CHANGES)
+
+
+def rust_binding(provider):
+    require(provider in ("remaining", "strict"), "unsupported Rust provider")
+    return (f'#[path = "{provider}.rs"] mod implementation;', f"use implementation::{provider} as adjust;")
 
 
 def exercise(compiler, root, out, run, work, packet, models, inputs, version, corpus):
     sources, calls = inventory(native.ROOT)
     stage, build, isolated, _ = native.lean_tools(compiler, root / "lean", work)
     build("A2Contracts")
+    build("A2Bridge")
     stage("A2Replay")
     for name, data in sources.items():
         (work / f"{name}.rs").write_bytes(data)
     context = dict(inputs)
-    for name in ("A2Contracts", "A2Replay"):
+    for name in ("A2Contracts", "A2Bridge", "A2Replay"):
         context[f"lean/{name}.lean"] = (work / f"{name}.lean").read_bytes()
     for path in ("tools/a2.py", "tools/incremental.py"):
         context[path] = (native.ROOT / path).read_bytes()
@@ -163,8 +187,10 @@ def exercise(compiler, root, out, run, work, packet, models, inputs, version, co
                 args = (x, y)
                 expected.append(table[256 * args[left] + args[right]])
     for provider in ("remaining", "strict"):
-        imports = (f'#[path = "{provider}.rs"] mod implementation;', f"use implementation::{provider} as adjust;")
-        a1.rust_corpus(run, work, calls, expected, imports=imports)
+        a1.rust_corpus(run, work, calls, expected, imports=rust_binding(provider))
+    from tools import a3
+
+    system = a3.exercise(work, stage, build, isolated, run, checker, calls, providers)
     require(inventory(native.ROOT) == (sources, calls), "A2 inventory changed")
     for name, data in {**sources, **{k: v[0] for k, v in providers.items()}}.items():
         require(storage.read_regular(work / f"{name}.rs", r0.MAX_SOURCE, "A2 source") == data,
@@ -177,3 +203,4 @@ def exercise(compiler, root, out, run, work, packet, models, inputs, version, co
         require(storage.read_regular(native.ROOT / key, len(original), "A2 checker") == original,
                 "A2 checker changed")
     print("A2 replay " + json.dumps(results, sort_keys=True), flush=True)
+    print("A3 replay " + json.dumps(system, sort_keys=True), flush=True)
