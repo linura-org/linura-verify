@@ -1,4 +1,4 @@
-"""J1 and J2 comparisons are development checks, never evidence for replay."""
+"""J1–J3 comparisons are development checks, never evidence for replay."""
 
 from collections import Counter
 from copy import deepcopy
@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import assurance, evidence, native  # noqa: E402
+from tools import assurance, evidence, native, reference_checks  # noqa: E402
 
 
 def differences(case):
@@ -121,7 +121,11 @@ class AdmissionTests(unittest.TestCase):
             seen = {}
 
             def check(original, symbol, field=None):
-                if field in ("kind", "code", "issues", "revision", "bytes"):
+                if field == "sha256":
+                    self.assertEqual(bytes(symbol).decode("ascii"), original)
+                elif field == "revoked":
+                    self.assertEqual([bytes(row).decode("ascii") for row in symbol], original)
+                elif field in ("kind", "code", "issues", "revision", "bytes"):
                     self.assertIs(type(original), type(symbol))
                     self.assertEqual(original, symbol)
                 elif isinstance(original, str):
@@ -142,13 +146,14 @@ class AdmissionTests(unittest.TestCase):
     def test_comparison_refuses_disagreement_or_truncated_output(self):
         case, result = self.cases["both"]
         rows = [("both", case, result)]
-        result = dict(result, caseId=0)
+        result = dict(result, caseId=0, wireDisposition=result["disposition"])
         data = evidence.canonical(result)
         assurance.compare(rows, data)
         changed = deepcopy(result)
         changed["reasons"][0] = ["TIMEOUT"]
         for bad in (data[:-1], data * 2, b"", evidence.canonical(changed),
                     evidence.canonical(dict(result, disposition="INVALID")),
+                    evidence.canonical(dict(result, wireDisposition="INVALID")),
                     evidence.canonical(dict(result, issues=["STALE_TRUST"]))):
             with self.assertRaises(ValueError):
                 assurance.compare(rows, bad)
@@ -157,15 +162,95 @@ class AdmissionTests(unittest.TestCase):
         rows = list(assurance.binding_controls(self.cases["roots-63"][0]))[:2]
 
         def line(index):
-            return evidence.canonical(dict(caseId=index, disposition="INVALID", issues=[], reasons=[["CHECKED"]] * 6))
+            return evidence.canonical(dict(caseId=index, disposition="INVALID", wireDisposition="INVALID",
+                                           issues=[], reasons=[["CHECKED"]] * 6))
 
         assurance.compare(rows, line(0) + line(1))
         with self.assertRaisesRegex(ValueError, "incomplete J1 rows"):
             assurance.compare(rows, line(0) + evidence.canonical(dict(caseId=1, disposition="INVALID",
-                                                                     issues=[], reasons=[])))
+                                                                     wireDisposition="INVALID", issues=[], reasons=[])))
         for data in (line(0) * 2, line(1) + line(0), line(False) + line(True)):
             with self.assertRaisesRegex(ValueError, "wrong J1 output"):
                 assurance.compare(rows, data)
 
+    def test_wire_controls_change_one_slice_and_keep_the_typed_verdict(self):
+        batch, verdict = self.cases["roots-63"]
+        before = deepcopy(batch)
+        links = reference_checks.wire(batch)
+        controls = list(reference_checks.controls(batch))
+        self.assertEqual(len(controls), 12)
+        for name, wire in controls:
+            link, change = name.split("-")
+            self.assertEqual([k for k in links if links[k] != wire[k]], [link])
+            original = batch["observed"][link]
+            expected = (links[link][:-1] if change == "truncated" else
+                        list(reference_checks.fragment(dict(original, bytes=original["bytes"] + 1))))
+            self.assertEqual(wire[link], expected)
+        self.assertEqual(batch, before)
+        case = dict(verdict, wireDisposition="INVALID")
+        rows = [("control", batch, case)]
+        assurance.compare(rows, evidence.canonical(dict(case, caseId=0)))
+        for field, value in (("disposition", "INVALID"), ("wireDisposition", "ACCEPTED")):
+            with self.assertRaisesRegex(ValueError, "disagreement"):
+                assurance.compare(rows, evidence.canonical(dict(case, caseId=0, **{field: value})))
+
     def test_assurance_files_do_not_enter_public_replay(self):
         self.assertFalse(any("Admission" in path or "assurance" in path for path in native.CONSUMER_INPUTS))
+        self.assertTrue({"lean/Reference.lean", "tools/reference_checks.py"}.isdisjoint(native.CONSUMER_INPUTS))
+
+
+class ReferenceProbes(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        probes = list(assurance.reference_probes())
+        cls.probes = {name: (probe, expected) for name, probe, expected in probes}
+        if len(probes) != len(cls.probes):
+            raise ValueError("duplicate probe")
+
+    def test_all_embedded_kinds_and_limits(self):
+        kinds = set(evidence.SCHEMA["$defs"]["ref"]["properties"]["kind"]["enum"]) - {"decision"}
+        self.assertEqual(len(kinds), 18)
+        for kind in kinds:
+            limit = evidence.MAX_RECORD if kind in ("request", "graph", "bundle") else evidence.MAX_OBJECT
+            for size in (0, 1, limit, limit + 1):
+                probe, result = self.probes[f"{kind}-size-{size}"]
+                self.assertEqual(probe["role"], "payload" if kind in ("proof", "witness") else kind)
+                if 1 <= size <= limit:
+                    self.assertEqual((result["kind"], result["bytes"]), (kind, size))
+                    self.assertEqual(bytes(probe["raw"]), evidence.canonical(result)[:-1])
+                else:
+                    self.assertIsNone(result)
+            self.assertIsNotNone(self.probes[f"{kind}-original"][1])
+            for label in ("wrong-role", "revision"):
+                self.assertIsNone(self.probes[f"{kind}-{label}"][1])
+        with self.assertRaisesRegex(ValueError, "incomplete reference coverage"):
+            list(reference_checks.probes(assurance.vectors()))
+
+    def test_all_digest_bytes_and_truncations(self):
+        full, _ = self.probes["configuration-size-16777216"]
+        self.assertEqual(len(full["raw"]), 130)
+        for cut in range(130):
+            probe, result = self.probes[f"configuration-prefix-{cut}"]
+            self.assertEqual(len(probe["raw"]), cut)
+            self.assertIsNone(result)
+        for byte in range(256):
+            probe, result = self.probes[f"configuration-digest-{byte}"]
+            self.assertEqual(probe["raw"][-3], byte)
+            self.assertEqual(result is not None, byte in b"0123456789abcdef")
+        for label in ("duplicate", "unknown", "space", "extra-lf", "escaped", "long-digest"):
+            probe, result = self.probes[f"model-{label}"]
+            self.assertLessEqual(len(probe["raw"]), 130)
+            self.assertIsNone(result)
+
+    def test_output_requires_exact_fields_and_order(self):
+        names = ("model-original", "model-duplicate")
+        probes = [(name, *self.probes[name]) for name in names]
+        first = dict(probes[0][2], sha256=list(probes[0][2]["sha256"].encode("ascii")))
+        ok = evidence.canonical(dict(caseId=0, reference=first))
+        refusal = evidence.canonical(dict(caseId=1, reference=None))
+        reference_checks.compare(probes, [ok, refusal])
+        for bad in ([ok], [ok, ok], [refusal, ok], [ok, refusal, refusal],
+                    [evidence.canonical(dict(caseId=False, reference=first)), refusal],
+                    [evidence.canonical(dict(caseId=0, reference=dict(first, revision=True))), refusal]):
+            with self.assertRaises(ValueError):
+                reference_checks.compare(probes, bad)

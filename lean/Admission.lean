@@ -15,13 +15,13 @@ inductive Code where
   | MISSING_BRIDGE | OPEN_GOAL | PROOF_AND_REFUTATION
   deriving DecidableEq, FromJson, ToJson
 
--- A digest is an equality symbol. Neither length nor revision is interned.
+-- Keep the literal digest for comparison with the decoded reference.
 structure ContentRef where
   kind : String
   revision : Nat
   bytes : Nat
-  sha256 : Nat
-  deriving DecidableEq, FromJson
+  sha256 : List Nat
+  deriving DecidableEq, FromJson, ToJson
 
 structure Key where
   target : Nat
@@ -83,7 +83,7 @@ structure Batch where
   expected : Records
   observed : Links
   approved : List ContentRef
-  revoked : List Nat
+  revoked : List (List Nat)
   rows : List Row
   issues : List Code
   deriving FromJson
@@ -112,7 +112,8 @@ def keys (b : Batch) : List Key :=
 
 def eligible (b : Batch) (c : Candidate) : Prop :=
   c.checker ∈ b.approved ∧
-  b.revoked.contains c.checker.sha256 = false ∧ b.revoked.contains c.payload.sha256 = false
+  (b.revoked.any fun digest => decide (digest = c.checker.sha256)) = false ∧
+  (b.revoked.any fun digest => decide (digest = c.payload.sha256)) = false
 
 instance (b : Batch) (c : Candidate) : Decidable (eligible b c) := by
   unfold eligible
