@@ -90,7 +90,8 @@ def pack {ctx} : (ts : List Nat) → List (Code ctx) →
       let head ← first env
       let tail ← others env
       return (head, tail)
-  | _, _ => none
+  | [], _ :: _ => none
+  | _ :: _, [] => none
 
 abbrev Steps := List (List Nat)
 
@@ -98,37 +99,50 @@ abbrev Steps := List (List Nat)
     initializer before extending the caller frame. Unselected arms stay lazy. -/
 def build (prior : List Function) (ctx : List Nat) (stack : List (Code ctx)) :
     Steps → Option (Code ctx)
-  | [] => match stack with
-    | [e] => some e
-    | _ => none
+  | [] => if stack.length == 1 then stack.head? else none
   | op :: rest => do
-    match op, stack with
-    | [0, t, sign, n], _ =>
+    -- Dispatch by tag and check exact operand counts. Avoid sparse pattern
+    -- matchers whose generated bit operations can import classical axioms.
+    let tag ← op.head?
+    if tag == 0 then
+      guard (op.length == 4)
+      let t ← op[1]?
+      let sign ← op[2]?
+      let n ← op[3]?
       guard (t < 12 && sign < 2 && (sign == 0 || (n > 0 && t > 1 && t % 2 == 1)))
-      let .ok v := checked t (if sign == 0 then Int.ofNat n else -Int.ofNat n) | none
-      build prior ctx (⟨t, fun _ => .ok v⟩ :: stack) rest
-    | [1, i], _ =>
-      let v ← load ctx i
+      match checked t (if sign == 0 then Int.ofNat n else -Int.ofNat n) with
+      | .error _ => none
+      | .ok v => build prior ctx (⟨t, fun _ => .ok v⟩ :: stack) rest
+    else if tag == 1 then
+      guard (op.length == 2)
+      let v ← load ctx (← op[1]?)
       build prior ctx (v :: stack) rest
-    | [5], no :: yes :: test :: more =>
-      let v ← selectArm test yes no
-      build prior ctx (v :: more) rest
-    | [6, i], _ =>
+    else if tag == 6 then
+      guard (op.length == 2)
+      let i ← op[1]?
       let f ← prior[i]?
       let args ← pack f.args (stack.take f.args.length).reverse
       let call : Code ctx := ⟨f.result, fun env => do f.run (← args env)⟩
       build prior ctx (call :: stack.drop f.args.length) rest
-    | [7, t], [value] =>
+    else if tag == 7 then
+      guard (op.length == 2 && stack.length == 1)
+      let t ← op[1]?
+      let value ← stack.head?
       let init ← value.expect t
       let body ← build prior (t :: ctx) [] rest
       return ⟨body.ty, fun env => do
         let v ← init env
         body.run (v, env)⟩
-    | [kind], right :: left :: more =>
-      guard (2 ≤ kind && kind ≤ 4)
-      let v ← binary kind left right
-      build prior ctx (v :: more) rest
-    | _, _ => none
+    else
+      guard (op.length == 1 && 2 ≤ tag && tag ≤ 5)
+      let right ← stack.head?
+      let left ← stack[1]?
+      if tag == 5 then
+        let v ← selectArm (← stack[2]?) left right
+        build prior ctx (v :: stack.drop 3) rest
+      else
+        let v ← binary tag left right
+        build prior ctx (v :: stack.drop 2) rest
 
 abbrev Row := String × List Nat × Steps
 abbrev Program := List Row
