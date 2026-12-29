@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 
 from tools import native, replay, source_decision
+from tools.benchmark import phase
 from tools.evidence import canonical
 from tools.incremental import Fact, Refusal, Trial
 from tools.repository import require
@@ -55,7 +56,7 @@ def exercise(root, work, packet, policy, build, checked):
 
         calls = []
 
-        def evaluate(pending, rows):
+        def replay_roots(pending, rows):
             calls.append([])
             if "M0" in pending:
                 calls[-1].append("M0")
@@ -82,13 +83,29 @@ def exercise(root, work, packet, policy, build, checked):
             results = source_decision.complete(root, plans, packet, report, checker, native.HOST, entries)
             return rows, canonical(dict(model=model, safety=safety, plans=plans, report=report, results=results))
 
-        try:
-            observed = trial.compare(graph, ROOTS, evaluate, revoked=revoke)
-        except TimeoutError as exc:
-            require(interrupt and str(exc) == "Q14 interrupted before source replay"
-                    and calls == [["M0"]] and trial.index is None, "unexpected interruption")
-            print("Q14 interruption after M0 withheld both source decisions.", flush=True)
-            return
+        case = "q14." + label.replace(" ", "_")
+        subject = sha256(canonical(plans)).hexdigest()
+
+        def evaluate(pending, rows):
+            # Time the same callback on both paths. Selection and comparison
+            # are included only in the enclosing trial duration.
+            if interrupt or reason:
+                return replay_roots(pending, rows)
+            mode = "full" if calls else "selective"
+            with phase(f"{case}.{mode}", plans=subject, selected=sorted(pending), reused=sorted(rows)):
+                return replay_roots(pending, rows)
+
+        with phase(case, plans=subject, facts=len(graph), edges=sum(len(f.edges) for f in graph.values()),
+                   packet=sha256(packet).hexdigest()) as details:
+            try:
+                observed = trial.compare(graph, ROOTS, evaluate, revoked=revoke)
+            except TimeoutError as exc:
+                require(interrupt and str(exc) == "Q14 interrupted before source replay"
+                        and calls == [["M0"]] and trial.index is None, "unexpected interruption")
+                details.update(control="interrupted", calls=calls)
+                print("Q14 interruption after M0 withheld both source decisions.", flush=True)
+                return
+            details.update(control=observed.get("reason", "agreement"), calls=calls)
         require(not interrupt and (calls == [] if revoke else
                 len(calls) == 2 and sorted(calls[0]) == sorted(expected) and calls[1] == ["M0", *entries]),
                 f"unexpected Q14 kernel calls for {label}")

@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from tools import evidence, native, r0, replay, repository, source_decision, storage
 from tools.repository import require
+from tools.benchmark import phase
 
 PROFILE = "A1/v1"
 LIMIT = 16
@@ -125,7 +126,7 @@ def check_rows(rows, names):
                 and replay.allowed_axioms(row["axioms"]), "wrong A1 proof inventory")
 
 
-def consume(work, isolated, packet, models):
+def consume(work, isolated, packet, models, *, subject=None):
     outputs = [work / "checked.json", work / "inventory.json"]
 
     def attempt(data, rejection=None):
@@ -176,7 +177,9 @@ def consume(work, isolated, packet, models):
             attempt(packet, reason)
         finally:
             path.write_bytes(source)
-    return attempt(packet)
+    with phase("a1.replay", subject=subject, entries=len(models), packet=sha256(packet).hexdigest(),
+               proof_bytes=len(packet)):
+        return attempt(packet)
 
 
 def exercise(compiler, root, out, run):
@@ -202,8 +205,10 @@ def exercise(compiler, root, out, run):
                    (*native.DRIVER_INPUTS, *native.SOURCE_CHECKER, "tools/a1.py", "contracts/claims.json")})
     planned = plan(models, info, replay.identity(inputs))
     rust_corpus(run, work, models, corpus)
-    packet = produce(compiler, root, out)
-    rows = consume(work, isolated, packet, models)
+    subject = planned["subject"]["sha256"]
+    with phase("a1.produce", subject=subject, entries=len(models)):
+        packet = produce(compiler, root, out)
+    rows = consume(work, isolated, packet, models, subject=subject)
     require(paths == requested(native.ROOT), "A1 scope changed")
     for name, path in paths.items():
         require(sources[name] == storage.read_regular(units[name], r0.MAX_SOURCE, "staged A1 source")

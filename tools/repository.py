@@ -12,7 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CI = "https://github.com/linura-org/linura-verify/actions/workflows/ci.yml"
-COMMANDS = ("doctor", "docs", "test", "design", "bootstrap", "check", "status", "proofs", "verify", "plan-source", "verify-source")
+COMMANDS = ("doctor", "docs", "test", "design", "bootstrap", "check", "benchmark", "status", "proofs", "verify", "plan-source", "verify-source")
 
 
 def require(condition, message):
@@ -97,6 +97,7 @@ def doctor(*, replay_only=False):
                  "lean/A1Entries.lean", "lean/A1Corpus.lean", "lean/A1Replay.lean", "lean/A1Proofs.lean",
                  "lean/A1Export.lean", "profiles/a1/threshold.rs",
                  "lean/Admission.lean", "lean/AdmissionTests.lean", "tools/assurance.py", "tests/test_assurance.py",
+                 "tools/benchmark.py", "tests/test_benchmark.py",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
                  "rust-toolchain.toml", "lean-toolchain", "tools/lean-linux.sha256",
                  "lean/Arithmetic.lean", "lean/Corpus.lean", "lean/M0.lean",
@@ -326,12 +327,24 @@ def run_tests():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=COMMANDS)
-    command = parser.parse_args().command
+    parser.add_argument("--runs", type=int, help="number of complete offline benchmark runs (default 1)")
+    options = parser.parse_args()
+    command = options.command
+    if options.runs is not None and command != "benchmark":
+        parser.error("--runs requires benchmark")
+    if command == "benchmark":
+        sys.path.insert(0, str(ROOT))
+        from tools import benchmark
+
+        count = 1 if options.runs is None else options.runs
+        require(1 <= count <= benchmark.MAX_RUNS, "benchmark runs must be between 1 and 100")
     doctor(replay_only=command in ("verify", "plan-source", "verify-source"))
-    if command in ("design", "check", "docs", "status"):
+    if command in ("design", "check", "docs", "status", "benchmark"):
         check_docs(write=command == "status")
-    if command in ("design", "check", "test"):
+    if command in ("design", "check", "test", "benchmark"):
         run_tests()
+    if command == "benchmark":
+        benchmark.series(count)
     if command in ("check", "bootstrap", "proofs", "verify", "plan-source", "verify-source"):
         subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tools/native.py"), command],
                        check=True, cwd=ROOT)

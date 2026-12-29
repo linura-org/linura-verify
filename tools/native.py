@@ -556,6 +556,7 @@ def check_source_output(output, *, planning):
 def check_interface(root, env, packet, plans):
     """Exercise the public CLI in the same producer-free checkout as the build commands."""
     from tools import evidence, verification
+    from tools.benchmark import phase
 
     def call(*args):
         return run_tool([sys.executable, "-I", "-B", "tools/verify.py", *args, "--json"],
@@ -565,20 +566,25 @@ def check_interface(root, env, packet, plans):
     original = read_packet(packet)
     packet.rename(supplied)
     try:
-        planned = call("plan")
+        context = dict(plan=verification._plan_id(plans), entries=len(plans),
+                       goals=sum(len(p["graph"]["nodes"]) for p in plans.values()))
+        with phase("r0.plan", **context):
+            planned = call("plan")
         (root / "plan.json").write_bytes(planned)
-        checked = call("replay", "--packet", supplied.name, "--expect-plan", "plan.json", "--store", "evidence")
+        context.update(packet=sha256(original).hexdigest(), proof_bytes=len(original))
+        with phase("r0.direct_store", **context) as details:
+            checked = call("replay", "--packet", supplied.name, "--expect-plan", "plan.json", "--store", "evidence")
+            details["manifest_bytes"] = len(checked)
         saved = root / "evidence" / storage.manifest_name(checked)
         repository.require(saved.read_bytes() == checked, "stored manifest differs from replay")
         supplied.unlink()
-        start = monotonic()
-        restored = call("replay", "--from-store", str(saved.relative_to(root)))
-        elapsed = monotonic() - start
-        repository.require(restored == checked, "stored and direct cold replay differ")
+        with phase("r0.stored", **context, manifest_bytes=len(checked)):
+            restored = call("replay", "--from-store", str(saved.relative_to(root)))
+            repository.require(restored == checked, "stored and direct cold replay differ")
         print("Stored and direct cold replay agree without the producer or original packet.", flush=True)
         from tools import trust_checks
 
-        trust_checks.recover(root, call, saved, elapsed)
+        trust_checks.recover(root, call, saved, context)
         repository.require(not packet.exists(), "replay installed or generated a packet")
     finally:
         if supplied.exists():
@@ -634,6 +640,8 @@ def check_interface(root, env, packet, plans):
 
 def cold_replay(data):
     """Run both public consumers after discarding all producer and compiler output."""
+    from tools.benchmark import phase
+
     with TemporaryDirectory(prefix="linura-consumer-") as work:
         root = Path(work).resolve()
         inputs = [*DRIVER_INPUTS, *(f"lean/{module}.lean" for module in CONSUMER)]
@@ -641,7 +649,8 @@ def cold_replay(data):
         publish_packet(root / "target" / PACKET.name, data)
         cli = [sys.executable, "-I", "-B", "tools/repository.py"]
         env = {"HOME": str(Path.home()), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
-        run_tool([*cli, "verify"], env=env, cwd=root, timeout=600)
+        with phase("m0.cold", packet=sha256(data).hexdigest(), proof_bytes=len(data)):
+            run_tool([*cli, "verify"], env=env, cwd=root, timeout=600)
         copy_inputs(root, SOURCE_INPUTS)
         env.update({key: os.environ[key] for key in ("PATH", "RUSTUP_HOME") if key in os.environ})
         # Planning needs neither a packet nor the proof producer. Compare the
@@ -658,8 +667,11 @@ def cold_replay(data):
 
         planned, original = exercise("plan-source")
         publish_packet(packet, data)
-        _, replayed = exercise("verify-source")
-        repository.require(replayed == original, "standalone and replay plans differ")
+        from tools import verification
+        with phase("r0.cold", packet=sha256(data).hexdigest(), proof_bytes=len(data),
+                   plan=verification._plan_id(planned)):
+            _, replayed = exercise("verify-source")
+            repository.require(replayed == original, "standalone and replay plans differ")
 
         check_interface(root, env, packet, planned)
 
@@ -756,6 +768,7 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
                 print("R0 evaluations " + json.dumps(results, sort_keys=True), flush=True)
             return plans, results
         from tools import a1, assurance
+        from tools.benchmark import phase
 
         assurance.run(compiler, root, out / "assurance", run_tool)
         a1.exercise(compiler, root, out, run)
@@ -772,7 +785,9 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
             binary = out / "target" / profile / PACKAGE
             check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
 
-        data = proof_commands(compiler, root / "lean", out, command)
+        with phase("m0.build_and_test") as details:
+            data = proof_commands(compiler, root / "lean", out, command)
+            details.update(packet=sha256(data).hexdigest(), proof_bytes=len(data))
         # Q14 uses disposable contracts and never returns a replay report.
         trial = out / "trial"
         copy_inputs(trial, CONSUMER_INPUTS)
@@ -789,7 +804,22 @@ if __name__ == "__main__":
             raise ValueError("The initial toolchain target is Linux x86-64. Use WSL2 on Windows.")
         if sys.argv[1:] == ["bootstrap"]:
             bootstrap()
-        elif sys.argv[1:] in (["check"], ["proofs"], ["verify"], ["verify-source"], ["plan-source"]):
+        elif sys.argv[1:] in (["check"], ["sample"]):
+            from contextlib import redirect_stdout
+            from tools import benchmark
+
+            machine = sys.argv[1] == "sample"
+            output = sys.stdout
+
+            def emit(record):
+                prefix = "" if machine else "I1 sample "
+                print(prefix + json.dumps(record, sort_keys=True), file=output, flush=True)
+                if not machine and record["measurements"][0]["outcome"] == "completed":
+                    benchmark.summarize([record])
+
+            with redirect_stdout(sys.stderr if machine else output):
+                benchmark.sample(check, benchmark.environment(lean_pin(), rust_pin()), emit)
+        elif sys.argv[1:] in (["proofs"], ["verify"], ["verify-source"], ["plan-source"]):
             check(sys.argv[1])
         else:
             raise ValueError("Expected bootstrap, check, proofs, verify, plan-source or verify-source")

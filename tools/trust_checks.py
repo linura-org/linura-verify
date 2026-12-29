@@ -3,13 +3,15 @@
 import json
 import shutil
 import subprocess
-from time import monotonic, time
+from time import time
+
+from tools.benchmark import phase
 
 from tools import evidence, trust, verification
 from tools.repository import require
 
 
-def recover(root, call, saved, cold_seconds):
+def recover(root, call, saved, context):
     original = saved.read_bytes()
     identifiers = verification.explain(saved)
     now = int(time())
@@ -26,19 +28,22 @@ def recover(root, call, saved, cold_seconds):
                 "wrong active policy")
 
     activate(0)
-    migrated = json.loads(call("migrate", "--trust", directory.name, "--from-store", saved.relative_to(root)))
+    with phase("r0.migrate", **context):
+        migrated = json.loads(call("migrate", "--trust", directory.name, "--from-store", saved.relative_to(root)))
     require(saved.read_bytes() == original and migrated["replay"] == saved.name, "migration changed history")
     args = ("evaluate", "--trust", directory.name, "--from-store", saved.parent.relative_to(root) / migrated["receipt"],
             "--action", "evaluate")
     backup = root / "backup"
     shutil.copytree(saved.parent, backup)
-    start = monotonic()
-    finding = json.loads(call(*args))
-    duration = monotonic() - start
-    require(finding == dict(migrated, operation="evaluate"), "evaluation changed scope")
-    print(f"R0 offline sample in seconds. Stored replay {cold_seconds:.3f}, evaluation {duration:.3f}.", flush=True)
+    with phase("r0.evaluate", **context):
+        finding = json.loads(call(*args))
+        require(finding == dict(migrated, operation="evaluate"), "evaluation changed scope")
 
     def withheld(code, reason):
+        with phase("r0.deny." + reason.lower(), **context):
+            expect_denial(code, reason)
+
+    def expect_denial(code, reason):
         try:
             call(*args)
         except subprocess.CalledProcessError as exc:
