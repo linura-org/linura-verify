@@ -1,0 +1,227 @@
+import Lean
+
+/- J1 operates on typed observations of one request. The consumer supplies
+   the required goals and eligible identities independently of the bundle.
+   The kernel and the projection from wire records remain trusted. -/
+namespace Admission
+open Lean
+
+structure Key where
+  target : String
+  claim : String
+  deriving DecidableEq, FromJson
+
+structure Goal where
+  key : Key
+  statement : String
+  assumptions : List String
+  deps : List String
+  deriving DecidableEq, FromJson
+
+structure Candidate where
+  checker : String
+  payload : String
+  kind : String
+  deriving DecidableEq, FromJson
+
+structure Observation where
+  used : Candidate
+  code : String
+  deriving FromJson
+
+structure Row where
+  goal : Goal
+  submission : Key
+  finding : Key
+  candidates : List Candidate
+  results : List Observation
+  deriving FromJson
+
+structure Links where
+  request : String
+  graph : String
+  bundle : String
+  deriving DecidableEq, FromJson
+
+structure Batch where
+  targets : List String
+  claims : List String
+  order : List String
+  required : List Goal
+  expected : Links
+  observed : Links
+  approved : List String
+  revoked : List String
+  rows : List Row
+  issues : List String
+  deriving FromJson
+
+inductive Verdict where
+  | invalid | refuted | unsupported | inconclusive | accepted
+  deriving DecidableEq
+
+def priority (valid refuted unsupported complete : Bool) : Verdict :=
+  if !valid then .invalid
+  else if refuted then .refuted
+  else if unsupported then .unsupported
+  else if !complete then .inconclusive
+  else .accepted
+
+theorem precedence (v r u c : Bool) :
+    (priority v r u c = .invalid ↔ v = false) ∧
+    (priority v r u c = .refuted ↔ v = true ∧ r = true) ∧
+    (priority v r u c = .unsupported ↔ v = true ∧ r = false ∧ u = true) ∧
+    (priority v r u c = .inconclusive ↔ v = true ∧ r = false ∧ u = false ∧ c = false) ∧
+    (priority v r u c = .accepted ↔ v = true ∧ r = false ∧ u = false ∧ c = true) := by
+  cases v <;> cases r <;> cases u <;> cases c <;> decide
+
+def keys (b : Batch) : List Key :=
+  b.targets.flatMap fun t => b.claims.map fun k => ⟨t, k⟩
+
+def eligible (b : Batch) (c : Candidate) : Prop :=
+  c.checker ∈ b.approved ∧ c.checker ∉ b.revoked ∧ c.payload ∉ b.revoked
+
+instance (b : Batch) (c : Candidate) : Decidable (eligible b c) := by
+  unfold eligible
+  infer_instance
+
+def permitted (b : Batch) (o : Observation) : Bool :=
+  decide (eligible b o.used) &&
+    decide ((o.code = "CHECKED" → o.used.kind = "proof") ∧
+      (o.code = "COUNTEREXAMPLE" → o.used.kind = "witness") ∧
+      o.code ∈ ["CHECKED", "COUNTEREXAMPLE", "TIMEOUT", "UNRESOLVED_PREMISE", "UNSUPPORTED_FEATURE"])
+
+def codes (r : Row) := r.results.map Observation.code
+
+def proved (r : Row) := decide ("CHECKED" ∈ codes r)
+
+def counter (r : Row) := (codes r).contains "COUNTEREXAMPLE"
+
+def reasons (r : Row) : List String :=
+  if r.results.isEmpty then
+    [if r.goal.key.claim == "B" then "MISSING_BRIDGE" else "OPEN_GOAL"]
+  else if proved r && counter r then "PROOF_AND_REFUTATION" :: codes r
+  else codes r
+
+def rank (b : Batch) (claim : String) := b.order.idxOf claim
+
+def supports (b : Batch) (r : Row) (dep : String) (p : Row) : Bool :=
+  decide (p.goal.key = ⟨r.goal.key.target, dep⟩ ∧ rank b p.goal.key.claim < rank b r.goal.key.claim) && proved p
+
+def soundRow (b : Batch) (r : Row) : Bool :=
+  decide (r.submission = r.goal.key ∧ r.finding = r.goal.key ∧
+    r.results.map Observation.used = r.candidates) &&
+  (r.results.all (permitted b) &&
+  (!(proved r && counter r) &&
+  (!proved r || r.goal.deps.all fun d => b.rows.any (supports b r d))))
+
+def shape (b : Batch) : Prop :=
+  b.targets ≠ [] ∧ b.claims ≠ [] ∧ b.targets.Nodup ∧ b.claims.Nodup ∧ b.expected = b.observed ∧
+  b.required.map Goal.key = keys b ∧ b.rows.map Row.goal = b.required
+
+instance (b : Batch) : Decidable (shape b) := by
+  unfold shape
+  infer_instance
+
+def valid (b : Batch) : Bool :=
+  decide (shape b) && (b.rows.all (soundRow b) &&
+    b.issues.all fun i => i == "STALE_TRUST" || i == "UNSUPPORTED_SCOPE")
+
+def complete (b : Batch) : Bool :=
+  b.issues.isEmpty && b.rows.all fun r =>
+    proved r && r.results.all fun o => o.code == "CHECKED"
+
+def evaluate (b : Batch) : Verdict :=
+  priority (valid b) (b.rows.any counter)
+    (b.issues.contains "UNSUPPORTED_SCOPE" ||
+      b.rows.any fun r => (codes r).contains "UNSUPPORTED_FEATURE")
+    (complete b)
+
+theorem acceptance (b : Batch) (h : evaluate b = .accepted) :
+    valid b = true ∧ complete b = true := by
+  unfold evaluate at h
+  have facts := (precedence _ _ _ _).2.2.2.2.mp h
+  exact ⟨facts.1, facts.2.2.2⟩
+
+theorem aligned (b : Batch) (h : evaluate b = .accepted) : shape b := by
+  have ok := (acceptance b h).1
+  exact of_decide_eq_true (Bool.and_eq_true.mp ok).1
+
+theorem coverage (b : Batch) (h : evaluate b = .accepted)
+    (t k : String) (ht : t ∈ b.targets) (hk : k ∈ b.claims) :
+    ∃ r ∈ b.rows, r.goal.key = ⟨t, k⟩ := by
+  have mem : (⟨t, k⟩ : Key) ∈ keys b :=
+    List.mem_flatMap.mpr ⟨t, ht, List.mem_map.mpr ⟨k, hk, rfl⟩⟩
+  obtain ⟨_, _, _, _, _, goals, rows⟩ := aligned b h
+  rw [← goals, ← rows] at mem
+  obtain ⟨g, hg, he⟩ := List.mem_map.mp mem
+  obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hg
+  exact ⟨r, hr, he⟩
+
+theorem rowFacts (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows) :
+    soundRow b r = true ∧ proved r = true := by
+  obtain ⟨ok, done⟩ := acceptance b h
+  have rows := (Bool.and_eq_true.mp (Bool.and_eq_true.mp ok).2).1
+  have checked := (Bool.and_eq_true.mp done).2
+  exact ⟨List.all_eq_true.mp rows r hr,
+    (Bool.and_eq_true.mp (List.all_eq_true.mp checked r hr)).1⟩
+
+theorem evidenceBound (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows) :
+    r.submission = r.goal.key ∧ r.finding = r.goal.key ∧
+    r.results.map Observation.used = r.candidates ∧
+    ∃ c ∈ r.candidates, eligible b c ∧ c.kind = "proof" := by
+  obtain ⟨ok, checked⟩ := rowFacts b h r hr
+  have parts := Bool.and_eq_true.mp ok
+  obtain ⟨sub, found, alignedRows⟩ := of_decide_eq_true parts.1
+  have mem : "CHECKED" ∈ codes r := of_decide_eq_true checked
+  obtain ⟨o, ho, code⟩ := List.mem_map.mp mem
+  have allowed := List.all_eq_true.mp (Bool.and_eq_true.mp parts.2).1 o ho
+  have pair := Bool.and_eq_true.mp allowed
+  refine ⟨sub, found, alignedRows, o.used, ?_, of_decide_eq_true pair.1, ?_⟩
+  · rw [← alignedRows]
+    exact List.mem_map.mpr ⟨o, ho, rfl⟩
+  · exact (of_decide_eq_true pair.2).1 code
+
+/-- Edges are declared by target and claim, independently of rank. -/
+def Edge (b : Batch) (r p : Row) : Prop :=
+  r ∈ b.rows ∧ p ∈ b.rows ∧ p.goal.key.target = r.goal.key.target ∧
+  p.goal.key.claim ∈ r.goal.deps
+
+theorem premise (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows)
+    (d : String) (hd : d ∈ r.goal.deps) :
+    ∃ p ∈ b.rows, p.goal.key = ⟨r.goal.key.target, d⟩ ∧
+      rank b p.goal.key.claim < rank b r.goal.key.claim ∧ proved p = true := by
+  obtain ⟨ok, checked⟩ := rowFacts b h r hr
+  have deps := (Bool.and_eq_true.mp (Bool.and_eq_true.mp (Bool.and_eq_true.mp ok).2).2).2
+  rw [checked] at deps
+  have allDeps : (r.goal.deps.all fun d => b.rows.any (supports b r d)) = true := by
+    simpa using deps
+  obtain ⟨p, hp, support⟩ := List.any_eq_true.mp (List.all_eq_true.mp allDeps d hd)
+  have parts := Bool.and_eq_true.mp support
+  have keyRank := of_decide_eq_true parts.1
+  exact ⟨p, hp, keyRank.1, keyRank.2, parts.2⟩
+
+inductive Path (b : Batch) : Row → Row → Prop where
+  | one {r p} : Edge b r p → Path b r p
+  | step {r p q} : Edge b r p → Path b p q → Path b r q
+
+theorem descent (b : Batch) (h : evaluate b = .accepted) {r p : Row}
+    (edge : Edge b r p) : rank b p.goal.key.claim < rank b r.goal.key.claim := by
+  obtain ⟨w, _, key, lt, _⟩ := premise b h r edge.1 p.goal.key.claim edge.2.2.2
+  rw [key] at lt
+  exact lt
+
+theorem transitive (b : Batch) (h : evaluate b = .accepted) {r p : Row}
+    (path : Path b r p) :
+    rank b p.goal.key.claim < rank b r.goal.key.claim ∧
+    p.goal.key.target = r.goal.key.target ∧ p ∈ b.rows := by
+  induction path with
+  | one e => exact ⟨descent b h e, e.2.2.1, e.2.1⟩
+  | step e _ ih =>
+    exact ⟨Nat.lt_trans ih.1 (descent b h e), ih.2.1.trans e.2.2.1, ih.2.2⟩
+
+theorem acyclic (b : Batch) (h : evaluate b = .accepted) (r : Row) : ¬ Path b r r := by
+  intro loop
+  exact Nat.lt_irrefl _ (transitive b h loop).1
+
+end Admission
