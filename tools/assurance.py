@@ -1,4 +1,4 @@
-"""J1 differential tests only. The Lean result cannot authorize a request."""
+"""J1/J2 development comparisons only. The Lean result cannot authorize a request."""
 
 from copy import deepcopy
 from graphlib import TopologicalSorter
@@ -26,7 +26,7 @@ def key(row):
 
 
 def goal(row):
-    return dict(key=key(row), statement=row["statement"]["sha256"],
+    return dict(key=key(row), statement=row["statement"],
                 assumptions=row["assumptions"], deps=row["requires"])
 
 
@@ -39,20 +39,17 @@ def project(records, approved, revoked=()):
     required = [goal(dict(row, statement=approved[evidence.key(row)])) for row in expected]
     rows = []
     for node, submitted, found in zip(graph["nodes"], bundle["submissions"], decision["findings"], strict=True):
-        candidates = [dict(kind=c["payload"]["kind"], payload=c["payload"]["sha256"],
-                           checker=c["checker"]["sha256"]) for c in submitted["candidates"]]
-        results = [dict(used=c, code=code) for c, code in zip(candidates, found["outcomes"], strict=True)]
+        candidates = submitted["candidates"]
+        results = [dict(used=deepcopy(c), code=code) for c, code in zip(candidates, found["outcomes"], strict=True)]
         rows.append(dict(goal=goal(node), submission=key(submitted), finding=key(found),
                          candidates=candidates, results=results))
     # Keep the independently recomputed identities separate from reported links.
-    links = {item["kind"]: reference(item["kind"], canonical(item))["sha256"] for item in records[:3]}
-    observed = {kind: decision[kind]["sha256"] for kind in links}
-    links.update(graphRequest=links["request"], bundleRequest=links["request"], bundleGraph=links["graph"])
-    observed.update(graphRequest=graph["request"]["sha256"], bundleRequest=bundle["request"]["sha256"],
-                    bundleGraph=bundle["graph"]["sha256"])
-    return dict(targets=targets, claims=list(deps), required=required, order=list(TopologicalSorter(deps).static_order()),
-                expected=links, observed=observed,
-                approved=[CHECKER["sha256"]], revoked=list(revoked), rows=rows, issues=decision["issues"])
+    links = {item["kind"]: reference(item["kind"], canonical(item)) for item in records[:3]}
+    observed = {kind: decision[kind] for kind in links}
+    observed.update(graphRequest=graph["request"], bundleRequest=bundle["request"], bundleGraph=bundle["graph"])
+    return dict(targets=targets, claims=list(deps), required=deepcopy(required),
+                order=list(TopologicalSorter(deps).static_order()), expected=links, observed=observed,
+                approved=[deepcopy(CHECKER)], revoked=list(revoked), rows=rows, issues=decision["issues"])
 
 
 def set_outcomes(records, index, codes):
@@ -66,11 +63,34 @@ def set_outcomes(records, index, codes):
     bundle["submissions"][index]["candidates"] = candidates
 
 
-def relink(records):
-    request, graph, bundle, decision = records
-    graph["request"] = bundle["request"] = decision["request"] = reference("request", canonical(request))
-    bundle["graph"] = decision["graph"] = reference("graph", canonical(graph))
-    decision["bundle"] = reference("bundle", canonical(bundle))
+def relink(records, start=0):
+    """Recompute downstream references in request, graph, bundle, decision order."""
+    for index in range(start, len(records) - 1):
+        record = records[index]
+        ref = reference(record["kind"], canonical(record))
+        for child in records[index + 1:]:
+            child[record["kind"]] = ref
+
+
+def mutations(ref):
+    """Change exactly one reference field without changing the referenced object."""
+    return dict(bytes=ref["bytes"] + 1, revision=ref["revision"] + 1,
+                kind="audit" if ref["kind"] != "audit" else "origin",
+                sha256=reference(ref["kind"], b"unrelated J2 input")["sha256"])
+
+
+def link_cases(full, approved):
+    # Record order is topological. Repair all downstream links to isolate
+    # the selected edge, including when the damaged record is itself hashed.
+    for index, record in enumerate(full[1:], 1):
+        for source in full[:index]:
+            role = source["kind"]
+            for field, value in mutations(record[role]).items():
+                records = deepcopy(full)
+                records[index][role] = dict(record[role], **{field: value})
+                relink(records, index)
+                name = f"link-{record['kind']}-{role}-{field}"
+                yield name, records, approved, (), "INVALID"
 
 
 def cases():
@@ -136,13 +156,14 @@ def cases():
             # Recompute all downstream links, leaving just one stale edge.
             if name == "graph-request":
                 graph["request"] = reference("request", b"unrelated request")
-                bundle["graph"] = decision["graph"] = reference("graph", canonical(graph))
             elif name == "bundle-request":
                 bundle["request"] = reference("request", b"unrelated request")
             else:
                 bundle["graph"] = reference("graph", b"unrelated graph")
-            decision["bundle"] = reference("bundle", canonical(bundle))
+            relink(records, 1 if name == "graph-request" else 2)
         yield name, records, approved, (), "INVALID"
+
+    yield from link_cases(full, approved)
 
     # Simulate a revoked checker and a revoked premise independently of
     # the issued decision. The Lean model receives no synthetic issue flag.
@@ -168,7 +189,7 @@ def corpus():
         projected = project(records, approved, revoked)
         try:
             if revoked:
-                policy = dict(checker=CHECKER["sha256"], plan=projected["expected"]["graph"],
+                policy = dict(checker=CHECKER["sha256"], plan=projected["expected"]["graph"]["sha256"],
                               revoked=revoked, valid_from=0, expires=trust.MAX_EPOCH)
                 for row in bundle["submissions"]:
                     for candidate in row["candidates"]:
@@ -181,9 +202,13 @@ def corpus():
             require(revoked and str(exc) == "REVOKED", "unexpected trust failure")
             expected = dict(disposition="INVALID")
         except ValueError as exc:
-            require(str(exc) in {"open premise", "incorrect roots", "incorrect dependencies",
-                                 "incorrect assumptions", "incorrect coverage", "stale link"}
-                    and (rejection == "INVALID" or name.startswith("roots-")), f"unexpected rejection: {name}")
+            if name.startswith("link-"):
+                reason = "expected one matching shape" if name.endswith(("-kind", "-revision")) else "stale link"
+                require(str(exc) == reason, f"wrong link rejection: {name} ({exc})")
+            else:
+                require(str(exc) in {"open premise", "incorrect roots", "incorrect dependencies",
+                                     "incorrect assumptions", "incorrect coverage", "stale link"}
+                        and (rejection == "INVALID" or name.startswith("roots-")), f"unexpected rejection: {name}")
             expected = dict(disposition="INVALID")
         else:
             expected = dict(disposition=actual["disposition"], issues=actual["issues"],
@@ -192,12 +217,31 @@ def corpus():
         yield name, projected, expected
 
 
+def binding_controls(baseline):
+    """Model-only substitutions after projection. Keep the other side fixed."""
+    for role in ("statement", "approval", "checker", "origin", "payload"):
+        for field in ("kind", "revision", "bytes", "sha256"):
+            batch = deepcopy(baseline)
+            if role == "statement":
+                ref = batch["rows"][0]["goal"]["statement"]
+            elif role == "approval":
+                ref = batch["approved"][0]
+            else:
+                ref = batch["rows"][0]["results"][0]["used"][role]
+            ref[field] = mutations(ref)[field]
+            yield f"binding-{role}-{field}", batch, dict(disposition="INVALID")
+
+
 def compare(samples, output):
     lines = output.splitlines()
     require(len(lines) == len(samples) and output.endswith(b"\n"), "incomplete J1 output")
-    for (name, _, expected), line in zip(samples, lines, strict=True):
+    for index, ((name, batch, expected), line) in enumerate(zip(samples, lines, strict=True)):
         actual = json.loads(line, object_pairs_hook=unique_object)
-        require(set(actual) == {"disposition", "issues", "reasons"}, "wrong J1 output")
+        require(type(actual) is dict and set(actual) == {"caseId", "disposition", "issues", "reasons"}
+                and type(actual["caseId"]) is int and actual["caseId"] == index, f"wrong J1 output: {name}")
+        require(type(actual["issues"]) is list and type(actual["reasons"]) is list
+                and len(actual["reasons"]) == len(batch["rows"])
+                and all(type(row) is list and row for row in actual["reasons"]), f"incomplete J1 rows: {name}")
         actual["reasons"] = [sorted(row) for row in actual["reasons"]]
         require(all(actual[k] == v for k, v in expected.items()), f"admission disagreement: {name}")
 
@@ -207,7 +251,7 @@ def symbols(batch):
     table = {}
 
     def encode(value, field=None):
-        if field in ("kind", "code", "issues"):
+        if field in ("kind", "code", "issues", "revision", "bytes"):
             return value
         if isinstance(value, str):
             return table.setdefault(value, len(table))
@@ -228,7 +272,11 @@ def run(compiler, root, work, run_tool):
         (work / filename).write_bytes((root / "lean" / filename).read_bytes())
     run_tool([*flags, "-o", "Admission.olean", "Admission.lean"], env=env, cwd=work)
     samples = list(corpus())
-    data = canonical([symbols(case) for _, case, _ in samples])
+    accepted = next(batch for name, batch, result in samples
+                    if name == "roots-63" and result["disposition"] == "ACCEPTED")
+    controls = list(binding_controls(accepted))
+    cases = samples + controls
+    data = canonical([dict(caseId=i, batch=symbols(case)) for i, (_, case, _) in enumerate(cases)])
     require(len(data) <= 8 * evidence.MAX_RECORD, "oversized J1 corpus")
     (work / "cases.json").write_bytes(data)
     try:
@@ -236,5 +284,6 @@ def run(compiler, root, work, run_tool):
     except subprocess.CalledProcessError as exc:
         print((exc.output or b"")[:4096].decode("utf-8", "replace"), flush=True)
         raise
-    compare(samples, output)
+    compare(cases, output)
     print(f"J1 admission model matched {len(samples)} Python cases.", flush=True)
+    print(f"J2 rejected {len(controls)} typed reference substitutions.", flush=True)

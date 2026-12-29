@@ -15,8 +15,12 @@ inductive Code where
   | MISSING_BRIDGE | OPEN_GOAL | PROOF_AND_REFUTATION
   deriving DecidableEq, FromJson, ToJson
 
-inductive Kind where
-  | proof | witness
+-- A digest is an equality symbol. Neither length nor revision is interned.
+structure ContentRef where
+  kind : String
+  revision : Nat
+  bytes : Nat
+  sha256 : Nat
   deriving DecidableEq, FromJson
 
 structure Key where
@@ -26,15 +30,15 @@ structure Key where
 
 structure Goal where
   key : Key
-  statement : Nat
+  statement : ContentRef
   assumptions : List Nat
   deps : List Nat
   deriving DecidableEq, FromJson
 
 structure Candidate where
-  checker : Nat
-  payload : Nat
-  kind : Kind
+  checker : ContentRef
+  payload : ContentRef
+  origin : ContentRef
   deriving DecidableEq, FromJson
 
 structure Observation where
@@ -50,14 +54,25 @@ structure Row where
   results : List Observation
   deriving FromJson
 
+-- The consumer computes three references. The six reported links must
+-- agree with those three values, even when the reports agree with each other.
+structure Records where
+  request : ContentRef
+  graph : ContentRef
+  bundle : ContentRef
+  deriving FromJson
+
 structure Links where
-  graphRequest : Nat
-  bundleRequest : Nat
-  bundleGraph : Nat
-  request : Nat
-  graph : Nat
-  bundle : Nat
+  graphRequest : ContentRef
+  bundleRequest : ContentRef
+  bundleGraph : ContentRef
+  request : ContentRef
+  graph : ContentRef
+  bundle : ContentRef
   deriving DecidableEq, FromJson
+
+def Records.links (r : Records) : Links :=
+  ⟨r.request, r.request, r.graph, r.request, r.graph, r.bundle⟩
 
 structure Batch where
   targets : List Nat
@@ -65,9 +80,9 @@ structure Batch where
   claims : List Nat
   order : List Nat
   required : List Goal
-  expected : Links
+  expected : Records
   observed : Links
-  approved : List Nat
+  approved : List ContentRef
   revoked : List Nat
   rows : List Row
   issues : List Code
@@ -96,8 +111,8 @@ def keys (b : Batch) : List Key :=
   b.targets.flatMap fun t => b.claims.map fun k => ⟨t, k⟩
 
 def eligible (b : Batch) (c : Candidate) : Prop :=
-  b.approved.contains c.checker = true ∧
-  b.revoked.contains c.checker = false ∧ b.revoked.contains c.payload = false
+  c.checker ∈ b.approved ∧
+  b.revoked.contains c.checker.sha256 = false ∧ b.revoked.contains c.payload.sha256 = false
 
 instance (b : Batch) (c : Candidate) : Decidable (eligible b c) := by
   unfold eligible
@@ -105,8 +120,9 @@ instance (b : Batch) (c : Candidate) : Decidable (eligible b c) := by
 
 def permitted (b : Batch) (o : Observation) : Bool :=
   decide (eligible b o.used) &&
-    decide ((o.code = Code.CHECKED → o.used.kind = Kind.proof) ∧
-      (o.code = Code.COUNTEREXAMPLE → o.used.kind = Kind.witness) ∧
+    decide ((o.code = Code.CHECKED → o.used.payload.kind = "proof") ∧
+      (o.code = Code.COUNTEREXAMPLE → o.used.payload.kind = "witness") ∧
+      (o.used.payload.kind = "proof" ∨ o.used.payload.kind = "witness") ∧
       o.code ∈ [Code.CHECKED, Code.COUNTEREXAMPLE, Code.TIMEOUT, Code.UNRESOLVED_PREMISE, Code.UNSUPPORTED_FEATURE])
 
 def codes (r : Row) := r.results.map Observation.code
@@ -134,7 +150,7 @@ def soundRow (b : Batch) (r : Row) : Bool :=
   (!proved r || r.goal.deps.all fun d => b.rows.any (supports b r d))))
 
 def shape (b : Batch) : Prop :=
-  b.targets ≠ [] ∧ b.claims ≠ [] ∧ b.targets.Nodup ∧ b.claims.Nodup ∧ b.expected = b.observed ∧
+  b.targets ≠ [] ∧ b.claims ≠ [] ∧ b.targets.Nodup ∧ b.claims.Nodup ∧ b.expected.links = b.observed ∧
   b.required.map Goal.key = keys b ∧ b.rows.map Row.goal = b.required
 
 instance (b : Batch) : Decidable (shape b) := by
@@ -147,7 +163,7 @@ def valid (b : Batch) : Bool :=
 
 def complete (b : Batch) : Bool :=
   b.issues.isEmpty && b.rows.all fun r =>
-    proved r && r.results.all fun o => o.code == Code.CHECKED
+    proved r && r.results.all fun o => decide (o.code = Code.CHECKED)
 
 def evaluate (b : Batch) : Verdict :=
   priority (valid b) (b.rows.any counter)
@@ -207,6 +223,23 @@ theorem aligned (b : Batch) (h : evaluate b = .accepted) : shape b := by
   have ok := (acceptance b h).1
   exact of_decide_eq_true (partsOf ok).1
 
+theorem referenceBinding (b : Batch) (h : evaluate b = .accepted) :
+    b.observed.graphRequest = b.expected.request ∧
+    b.observed.bundleRequest = b.expected.request ∧
+    b.observed.bundleGraph = b.expected.graph ∧
+    b.observed.request = b.expected.request ∧
+    b.observed.graph = b.expected.graph ∧
+    b.observed.bundle = b.expected.bundle := by
+  obtain ⟨_, _, _, _, links, _, _⟩ := aligned b h
+  rw [← links]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem requiredGoal (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows) :
+    r.goal ∈ b.required := by
+  obtain ⟨_, _, _, _, _, _, rows⟩ := aligned b h
+  rw [← rows]
+  exact mapIn (f := Row.goal) hr
+
 -- Direct list induction keeps the coverage proof within the replay
 -- axiom budget. The general library flatMap lemma uses quotient soundness.
 private theorem memberProduct (ts ks : List Nat) (t k : Nat)
@@ -238,7 +271,7 @@ theorem rowFacts (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ 
 theorem evidenceBound (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows) :
     r.submission = r.goal.key ∧ r.finding = r.goal.key ∧
     r.results.map Observation.used = r.candidates ∧
-    ∃ c ∈ r.candidates, eligible b c ∧ c.kind = Kind.proof := by
+    ∃ c ∈ r.candidates, eligible b c ∧ c.payload.kind = "proof" := by
   obtain ⟨ok, checked⟩ := rowFacts b h r hr
   have parts := partsOf ok
   obtain ⟨sub, found, alignedRows⟩ := of_decide_eq_true parts.1
@@ -257,6 +290,18 @@ theorem allEligible (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r �
   obtain ⟨o, ho, rfl⟩ := mapOut hc
   have allowed := (partsOf (partsOf (rowFacts b h r hr).1).2).1
   exact of_decide_eq_true (partsOf (every allowed o ho)).1
+
+-- The matching observation covers the entire submitted candidate, including
+-- its origin. Kernel truth and the origin's authenticity remain external.
+theorem checkedCandidate (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows)
+    (c : Candidate) (hc : c ∈ r.candidates) :
+    eligible b c ∧ ∃ o ∈ r.results, o.used = c ∧ o.code = Code.CHECKED := by
+  refine ⟨allEligible b h r hr c hc, ?_⟩
+  rw [← (evidenceBound b h r hr).2.2.1] at hc
+  obtain ⟨o, ho, eq⟩ := mapOut hc
+  have done := (partsOf (acceptance b h).2).2
+  have checked := (partsOf (every done r hr)).2
+  exact ⟨o, ho, eq, of_decide_eq_true (every checked o ho)⟩
 
 theorem noConflict (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b.rows) :
     counter r = false := by
