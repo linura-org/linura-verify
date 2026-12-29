@@ -115,7 +115,7 @@ The [comparison](ARCHITECTURE.md#reusing-evidence-across-changes) runs fresh Lea
 
 ### S4 · Release qualification
 
-1. Freeze the exact R0 support matrix and performance budgets. Publish the language exclusions, remaining trust assumptions and observed failure modes.
+1. Freeze the exact R0 support matrix and performance budgets. In the [independent release review](docs/qualification.md#1-maturity-and-release-evidence), read the [instantiated theorem](ARCHITECTURE.md#reviewing-the-top-level-theorem) for each function against S0.1. Trace the S1 proofs through S2 correspondence. Use the existing Q03, Q04 and Q21 cases to challenge weakened guarantees, lost inputs and missing behavior. Publish the language exclusions, remaining trust assumptions and observed failure modes.
 2. Run all applicable [Q01–Q21 cases and release gates](docs/qualification.md) on the release artifacts. Link each case to its exact inputs, expected and observed outcomes, revision, reproduction command and independent review. Record any reviewed scope exclusions. Use the [measured baseline](#performance-and-tool-comparisons) and require clean replay by an independent reviewer.
 3. Exercise installation, offline use, update, migration, rollback, incident response and disaster recovery. Publish the versioned evidence, operating guide, limitations and support commitments.
 4. Authorize only the qualified profile and target combinations. Keep other profiles experimental. A regression can suspend a single combination without expanding trust elsewhere.
@@ -135,9 +135,20 @@ Each extension needs its own semantics, claims, passing and failing examples, re
 | E · Persistence and protocols | A's state semantics | Prove recovery of a small append-only log across modeled crashes. Then add retries and a replicated state machine. | State storage ordering, network and fault assumptions. Check repeated recovery. |
 | F · Compiler and binary | S2 | Validate one lowering pass for R0, then one complete path through linking to a fixed ISA and loaded image. Compare verified compilation with per-artifact validation. | Require matching intermediate semantics and a checked observation relation at each step. |
 | G · Devices and environment | F's target model for binary claims | Verify one GPU kernel's index safety, synchronization and launch preconditions. Add separate functional and numerical claims. | Identify trusted driver, compiler and device behavior. Keep CPU replay independent. |
-| H · Proof automation | S1 | Compare human, automated and optional AI-generated proofs under identical goals, budgets and checker rules. | Measure checked goals, proof size, maintenance cost and replay cost. Reject weaker specifications and extra assumptions. |
+| H · Proof automation | S1 | Compare human, automated and optional AI-generated proofs under identical goals, budgets and checker rules. | Use [H5](#ai-assisted-development) for cost and productivity. Reject weaker specifications and extra assumptions. |
 | I · Integration and scale | S3.1 | Measure replay first. Then add Cargo and CI adapters, editor diagnostics, optional isolated remote workers, policy distribution and registry mirrors. | Test disconnection, tenant isolation, stale results and local replay without services. |
 | J · Verifier assurance | S1 | Start with the [J1 admission model](docs/decisions/0011-admission-model.md). Connect it to the implementation, verify critical graph and policy checks, evaluate independent kernel replay and minimize trusted parsers. | Publish the remaining trust boundary and any common dependencies between checkers. |
+
+### Composing verified components
+
+These planned experiments exercise the [composition rules](ARCHITECTURE.md#compilation-and-composition) within existing tracks. Start each when its inputs are available. S4 retains its current scope and evidence format.
+
+| Owner and starting point | Deliverable | Exit test |
+| --- | --- | --- |
+| A · First profile with calls | Build on the [A1 inventory](docs/decisions/0012-entry-inventory.md) in a new profile to resolve one [shared contract](ARCHITECTURE.md#specifications-and-change-control) for two callers and a replaceable provider. | Replay a compatible replacement offline. Change an imported definition without changing its signature. Recheck both callers and match clean replay under Q14. |
+| F · First checked lowering | Compose the source and target proofs in Lean using the L8 observation relation. Reuse the [wrapping example](examples/check_design.py) and Q10 bridge mutations. | Prove the saturation case. Substitute a target proved correct for wrapping addition. Keep both local proofs. An open bridge yields `INCONCLUSIVE`, a false proof yields `INVALID` and a validated counterexample at `(254, 2)` alone yields `REFUTED` for the full-domain refinement. |
+| J · First replacement of a trusted implementation step | Use the [admission refinement](ARCHITECTURE.md#checking-the-admission-rules) to trace the affected roots before and after the change. | Independently replay the replacement. Withhold its proof and confirm that the reduced-trust profile cannot accept. Never fall back to a more permissive policy. Retain any shared decoder, checker or host assumption still in use. |
+| I · Existing S3.1 explanations and comparisons | Derive a [per-target comparison](ARCHITECTURE.md#measuring-verification-work) from the plan and replay results. | Splitting a lemma with the same assumptions changes proof details only. Narrow the domain or add a trusted premise under the same root name and require the report to flag the change. Reports remain diagnostic. |
 
 ### Workloads beyond arithmetic
 
@@ -198,7 +209,7 @@ The proposed case study takes the byte meter from the first release onto a singl
 - **E1** · Specify a complete device behavior, including invalid inputs, initialization, repeated events and progress. Map every requirement to a statement and every external dependency to an assumption.
 - **E2** · Connect qualified components, state transitions and target compilation through the final image. Check loader, entry state, memory map, runtime calls, interrupt model and I/O mapping. Add only the expansion tracks actually exercised.
 - **E3** · Validate the environmental contract and distinguish proved, monitored and trusted premises. Independently reproduce the full proof graph. Inject a failure at each boundary and confirm the claim is withheld or narrowed.
-- **E4** · Publish one end-to-end theorem for the exact platform and assumptions, together with replayable evidence and known limits. Repeat on a second unrelated use case before generalizing any interface.
+- **E4** · Publish one end-to-end theorem for the exact platform, loaded image and observable device traces. Include replayable evidence and known limits. Have an independent reviewer replay offline, trace each internal premise to its proof and identify every residual assumption. Omit one E2 link while keeping local proofs intact and confirm the system guarantee is withheld. Repeat on a second unrelated use case before generalizing any interface.
 
 This milestone remains open while a required link is unproved or the assumptions do not justify the claim. Individual source profiles can continue to ship independently.
 
