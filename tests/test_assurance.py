@@ -226,6 +226,26 @@ class ReferenceProbes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incomplete reference coverage"):
             list(reference_checks.probes(assurance.vectors()))
 
+    def test_every_decimal_transition_preserves_the_remaining_fields(self):
+        for name, (_, original) in self.probes.items():
+            if not name.endswith("-original"):
+                continue
+            kind = original["kind"]
+            limit = evidence.MAX_RECORD if kind in ("request", "graph", "bundle") else evidence.MAX_OBJECT
+            sizes = {original["bytes"], limit}
+            for label, (probe, result) in self.probes.items():
+                if not label.startswith(f"{kind}-decimal-"):
+                    continue
+                size = int(label.rsplit("-", 1)[1])
+                self.assertNotIn(size, sizes)
+                self.assertEqual(result, dict(original, bytes=size))
+                self.assertEqual(bytes(probe["raw"]), evidence.canonical(result)[:-1])
+                sizes.add(size)
+            power = 10
+            while power <= limit:
+                self.assertTrue({power - 1, power, power + 1} <= sizes)
+                power *= 10
+
     def test_all_digest_bytes_and_truncations(self):
         full, _ = self.probes["configuration-size-16777216"]
         self.assertEqual(len(full["raw"]), 130)
