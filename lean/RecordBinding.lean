@@ -32,16 +32,16 @@ private theorem sameExact (xs ys : Bytes) : same xs ys = true ↔ xs = ys := by
   | nil =>
     cases ys with
     | nil => exact ⟨fun _ => rfl, fun _ => rfl⟩
-    | cons => exact ⟨fun h => nomatch h, fun h => nomatch h⟩
+    | cons => exact ⟨fun h => (nomatch h), fun h => nomatch h⟩
   | cons x xs ih =>
     cases ys with
-    | nil => exact ⟨fun h => nomatch h, fun h => nomatch h⟩
+    | nil => exact ⟨fun h => (nomatch h), fun h => nomatch h⟩
     | cons y ys =>
       rw [same, List.cons.injEq]
       by_cases h : x = y
       · rw [ite_eq_left h, ih, and_iff_right h]
       · rw [ite_eq_right h]
-        exact ⟨fun bad => nomatch bad, fun pair => False.elim (h pair.1)⟩
+        exact ⟨fun bad => (nomatch bad), fun pair => False.elim (h pair.1)⟩
 
 private theorem arrayExact (xs ys : Array Nat) :
     same xs.toList ys.toList = true ↔ xs = ys := by

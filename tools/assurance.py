@@ -315,6 +315,25 @@ def record_fixture(name, records, approved):
 
     revoked = dict(batch, revoked=[batch["approved"][0]["sha256"]])
     yield "revoked", dict(base, batch=revoked), False
+    # A self-consistent length error survives the six link comparisons.
+    # Repair downstream identities to isolate the actual byte count.
+    for role in ("graph", "bundle"):
+        ref = decision[role]
+        stale = dict(ref, bytes=ref["bytes"] + 1)
+        altered = deepcopy((request, graph, bundle, decision))
+        for child in altered[2:]:
+            if role in child:
+                child[role] = stale
+        if role == "graph":
+            relink(altered, 2)
+        witness = project(altered, approved)
+        witness["expected"][role] = stale
+        changed, table = intern(witness)
+        require(table == names, "unexpected symbol change")
+        payload = {r["kind"]: list(canonical(r)) for r in altered[1:]}
+        yield f"declared-{role}", dict(batch=changed, context=context,
+                                       wire=reference_checks.wire(witness), packet=payload), False
+
     for label, key, changed in record_mutations(raw, graph, bundle, decision):
         require(changed != raw[key], f"ineffective record mutation: {label}")
         # A changed audit, for example, can still be a valid decision in

@@ -234,7 +234,7 @@ class RecordChecks(unittest.TestCase):
     def test_fixed_witness_and_single_record_mutations(self):
         base, _ = self.checks["roots-63"]
         for name, (case, ok) in self.checks.items():
-            if ok or name == "v1":
+            if ok or name == "v1" or name.startswith("declared-"):
                 continue
             with self.subTest(name=name):
                 fields = [k for k in base if base[k] != case[k]]
@@ -252,6 +252,23 @@ class RecordChecks(unittest.TestCase):
             changed = evidence.decode(after)
             self.assertEqual({k for k in original if original[k] != changed[k]}, {role})
             self.assertEqual(case["wire"], base["wire"])
+
+    def test_unanimous_stale_lengths(self):
+        for role in ("graph", "bundle"):
+            case, ok = self.checks[f"declared-{role}"]
+            self.assertFalse(ok)
+            self.assertFalse(differences(case["batch"]))
+            raw = {k: bytes(v) for k, v in case["packet"].items()}
+            decision = evidence.decode(raw["decision"])
+            for key in ("graph", "bundle"):
+                actual = evidence.reference(key, raw[key])
+                expected = case["batch"]["expected"][key]
+                if role == key:
+                    actual["bytes"] += 1
+                self.assertEqual(expected, reference_checks.literal(actual))
+                self.assertEqual(reference_checks.literal(decision[key]), expected)
+                self.assertEqual(bytes(case["wire"][key]), reference_checks.fragment(decision[key]))
+            self.assertEqual(evidence.decode(raw["bundle"])["graph"], decision["graph"])
 
     def test_exact_record_results(self):
         checks = [("accepted", {}, True), ("refused", {}, False)]
