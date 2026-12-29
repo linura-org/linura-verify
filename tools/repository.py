@@ -93,6 +93,7 @@ def doctor(*, replay_only=False):
                  "tools/verification.py", "tools/verify.py", "tests/test_interface.py",
                  "tools/trust.py", "tools/trust_checks.py", "tests/test_trust.py",
                  "tools/storage.py", "tests/test_storage.py", "tools/q14.py", "tools/incremental.py", "tests/test_q14.py",
+                 "lean/Admission.lean", "lean/AdmissionTests.lean", "tools/assurance.py", "tests/test_assurance.py",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
                  "rust-toolchain.toml", "lean-toolchain", "tools/lean-linux.sha256",
                  "lean/Arithmetic.lean", "lean/Corpus.lean", "lean/M0.lean",

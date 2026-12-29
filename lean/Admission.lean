@@ -276,8 +276,7 @@ theorem premise (b : Batch) (h : evaluate b = .accepted) (r : Row) (hr : r ∈ b
   obtain ⟨ok, checked⟩ := rowFacts b h r hr
   have deps := (partsOf (partsOf (partsOf ok).2).2).2
   rw [checked] at deps
-  have allDeps : (r.goal.deps.all fun d => b.rows.any (supports b r d)) = true := by
-    simpa using deps
+  have allDeps : (r.goal.deps.all fun d => b.rows.any (supports b r d)) = true := deps
   obtain ⟨p, hp, support⟩ := someMember (every allDeps d hd)
   have parts := partsOf support
   have keyRank := of_decide_eq_true parts.1
