@@ -60,7 +60,7 @@ def workload(root):
     paths = [root / name for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "lean-toolchain",
                                       "ARCHITECTURE.md", "ROADMAP.md", "docs/qualification.md")]
     for folder, suffixes in (("tools", {".py", ".sha256"}), ("lean", {".lean", ".toml", ".rs"}), ("contracts", {".json"}),
-                             ("crates", {".rs", ".toml", ".lean"}), ("profiles/a1", {".rs"}), ("examples", {".py"})):
+                             ("crates", {".rs", ".toml", ".lean"}), ("profiles", {".rs"}), ("examples", {".py"})):
         paths.extend(p for p in (root / folder).rglob("*") if p.suffix in suffixes)
     inputs = {}
     for path in paths:
@@ -151,7 +151,7 @@ def validate_run(record):
     observed = {row["phase"]: row["details"] for row in record["measurements"]}
     required = {"suite", "j1.admission", "m0.produce_tests", "m0.replay_tests", "m0.cold", "r0.cold", "r0.plan",
                 "r0.direct_store", "r0.stored", "r0.migrate", "r0.evaluate", "a1.produce", "a1.replay",
-                "q14.interrupted", "q14.revoked", "q14.false_result"}
+                "a2.produce", "a2.replay", "q14.interrupted", "q14.revoked", "q14.false_result"}
     require(required <= observed.keys(), "missing baseline phase")
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),

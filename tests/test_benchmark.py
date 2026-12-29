@@ -97,7 +97,8 @@ class Distributions(unittest.TestCase):
                       "ROADMAP.md", "docs/qualification.md", "tools/assurance.py", "lean/Admission.lean",
                       "lean/AdmissionTests.lean", "tools/benchmark.py", "tools/scaling.py",
                       "tools/incremental.py", "contracts/vectors/v1/request.json",
-                      "crates/example/src/main.rs", "examples/check_design.py", "profiles/a1/threshold.rs")
+                      "crates/example/src/main.rs", "examples/check_design.py", "profiles/a1/threshold.rs",
+                      "profiles/a2/available.rs")
             for name in inputs:
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_bytes(b"input")

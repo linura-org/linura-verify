@@ -86,10 +86,10 @@ def compare(models, expected, actual):
             raise ValueError(f"A1 {list(models)[entry]}({x}, {y}) returned {got}, expected {want}")
 
 
-def rust_corpus(run, work, models, expected):
+def rust_corpus(run, work, models, expected, *, imports=()):
     # Only checked identifiers appear in this generated harness. Compile the
     # same staged files as the type checker, one module per source unit.
-    lines = ["#![forbid(unsafe_code)]", "use std::io::Write;"]
+    lines = ["#![forbid(unsafe_code)]", "use std::io::Write;", *imports]
     for i, name in enumerate(models):
         lines.append(f'#[path = "{name}.rs"] mod unit{i};')
     lines.append("fn main() { let mut bytes = Vec::new();")
@@ -105,16 +105,16 @@ def rust_corpus(run, work, models, expected):
         compare(models, expected, run(binary, limit=len(models) * PAIRS, cwd=work))
 
 
-def produce(compiler, root, out):
+def produce(compiler, root, out, *, modules=BASE, proofs=("ArithmeticProofs", "A1Proofs"), exporter="A1Export"):
     with TemporaryDirectory(dir=out) as tmp:
         work = Path(tmp)
         stage, build, isolated, _ = native.lean_tools(compiler, root / "lean", work)
-        for module in BASE:
+        for module in modules:
             build(module)
-        for name in ("ArithmeticProofs", "A1Proofs", "ProofWriter"):
+        for name in (*proofs, "ProofWriter"):
             native.compile_producer(work, name, stage, isolated)
         (work / "proofs.json").touch(exist_ok=False)
-        isolated(stage("A1Export"))
+        isolated(stage(exporter))
         return native.read_packet(work / "proofs.json")
 
 
@@ -126,27 +126,32 @@ def check_rows(rows, names):
                 and replay.allowed_axioms(row["axioms"]), "wrong A1 proof inventory")
 
 
-def consume(work, isolated, packet, models, *, subject=None):
+def replay_packet(work, isolated, module, data, rejection=None):
+    """A negative control must hit its exact failure and publish no findings."""
     outputs = [work / "checked.json", work / "inventory.json"]
+    (work / "proofs.json").write_bytes(data)
+    for path in outputs:
+        path.write_bytes(b"")
+    try:
+        isolated(module)
+    except subprocess.CalledProcessError as exc:
+        error = (exc.output or b"").decode("utf-8", "replace")
+        errors = [line for line in error.splitlines() if "error:" in line]
+        if (exc.returncode != 1 or not rejection or len(errors) != 1 or not re.fullmatch(
+                re.escape(module) + r":\d+:\d+: error: " + re.escape(rejection), errors[0])):
+            raise ValueError(f"unexpected {module} replay failure: {error[:1024]!r}") from exc
+        require(not any(p.stat().st_size for p in outputs), "rejected terms left output")
+        return
+    require(rejection is None, "negative control passed")
+    require(native.read_packet(outputs[0], completed=True) == data, "changed proof bytes")
+    return replay.read_inventory(work)
 
+
+def consume(work, isolated, packet, models, *, subject=None):
     def attempt(data, rejection=None):
-        (work / "proofs.json").write_bytes(data)
-        for path in outputs:
-            path.write_bytes(b"")
-        try:
-            isolated("A1Replay.lean")
-        except subprocess.CalledProcessError as exc:
-            error = (exc.output or b"").decode("utf-8", "replace")
-            errors = [line for line in error.splitlines() if "error:" in line]
-            if (exc.returncode != 1 or not rejection or len(errors) != 1 or not re.fullmatch(
-                    r"A1Replay\.lean:\d+:\d+: error: " + re.escape(rejection), errors[0])):
-                raise ValueError(f"unexpected A1 replay failure: {error[:512]!r}") from exc
-            require(not any(p.stat().st_size for p in outputs), "rejected A1 terms left output")
-            return
-        require(rejection is None, "A1 negative control passed")
-        require(native.read_packet(outputs[0], completed=True) == packet, "changed A1 proof bytes")
-        rows = replay.read_inventory(work)
-        check_rows(rows, models)
+        rows = replay_packet(work, isolated, "A1Replay.lean", data, rejection)
+        if rejection is None:
+            check_rows(rows, models)
         return rows
 
     # Exercise the real consumer. Keep all other entries present and unchanged.
@@ -225,3 +230,6 @@ def exercise(compiler, root, out, run):
     print("A1 replay " + json.dumps(receipt, sort_keys=True), flush=True)
     print(f"A1 checked {len(rows)} entries over {PAIRS} pairs each. Omission, substitution and swap rejected.",
           flush=True)
+    from tools import a2
+
+    a2.exercise(compiler, root, out, run, work, packet, models, inputs, version, corpus)

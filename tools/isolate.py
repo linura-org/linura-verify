@@ -16,9 +16,11 @@ def checked(value):
     return value
 
 
-MODULES = {f"{name}.lean": f"compiled/{name}.olean" for name in ("ArithmeticProofs", "A1Proofs", "ProofWriter")}
+MODULES = {f"{name}.lean": f"compiled/{name}.olean" for name in ("ArithmeticProofs", "A1Proofs", "A2Proofs", "ProofWriter")}
 OUTPUTS = {
     **{name: () for name in MODULES},
+    "A2Export.lean": ("proofs.json",),
+    "A2Replay.lean": ("checked.json", "inventory.json"),
     "A1Export.lean": ("proofs.json",),
     "A1Replay.lean": ("checked.json", "inventory.json"),
     "ProofExport.lean": ("proofs.json",),
@@ -142,6 +144,8 @@ def main():
         raise RuntimeError("proof isolation probe unexpectedly succeeded")
     if not module:
         protected = "proofs.json" if "checked.json" in OUTPUTS[entry] else "ArithmeticProofs.olean"
+        if entry == "A2Export.lean":
+            protected = "A2Proofs.olean"
         try:
             os.open(protected, os.O_WRONLY)
         except PermissionError:
