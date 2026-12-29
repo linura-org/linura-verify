@@ -155,12 +155,12 @@ def exercise(work, stage, build, isolated, execute, run, parent):
         flags = r0.compiler_flags(native.HOST)
         run("rustc", *flags, "lib.rs", "-o", "lib.rmeta", cwd=crate)
         require((crate / "lib.rmeta").stat().st_size > 0, "missing A5 metadata")
-    for module in ("A5", "A5Codec"):
+    for module in ("A5Scalar", "F3", "A5", "F3Artifact", "A5Codec"):
         build(module)
     for module in ("A5Corpus", "A5Replay"):
         stage(module)
     inputs = {f"lean/{m}.lean": (work / f"{m}.lean").read_bytes()
-              for m in ("A5", "A5Codec", "A5Corpus", "A5Replay")}
+              for m in ("A5Scalar", "F3", "A5", "F3Artifact", "A5Codec", "A5Corpus", "A5Replay")}
     for key in ("tools/a4.py", "tools/a5.py", "tools/a5_checks.py"):
         inputs[key] = (native.ROOT / key).read_bytes()
     checker = replay.identity(dict(inputs, parent=parent.encode("ascii")))
