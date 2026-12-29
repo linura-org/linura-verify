@@ -1,0 +1,95 @@
+"""J8 development inventory. Derive direct references from decoded v1 records."""
+
+from tools import evidence, identity_checks, reference_checks
+from tools.repository import require
+
+CHECKER_BYTES = b"simulated J1 checker"
+ORIGIN_BYTES = b"J1 regression"
+
+
+def payload(index):
+    return f"fixture/{index}".encode("ascii")
+
+
+def sample_bytes(kind, label=""):
+    return f"sample/{kind}/{label}\n".encode("ascii")
+
+
+def fixture_bytes(request, graph):
+    """Recover the original test data independently of the typed Lean projection."""
+    yield "checker", CHECKER_BYTES
+    yield "origin", ORIGIN_BYTES
+    for i in range(8):
+        yield "proof", payload(i)
+    for node in graph["nodes"]:
+        yield "statement", sample_bytes("statement", node["claim"])
+    for target in request["targets"]:
+        yield "configuration", target["target"].encode("ascii")
+    for kind in ("configuration", "model", "source", "mapping", "semantics",
+                 "contract", "policy", "trust", "coverage", "audit"):
+        yield kind, sample_bytes(kind)
+
+
+def variants(name, bindings):
+    yield name, bindings
+    if name in ("both", "eight", "wide"):
+        kind = "proof" if name == "eight" else "configuration"
+        last = max(i for i, (ref, _) in enumerate(bindings) if ref["kind"] == kind)
+        yield f"{name}-missing-{kind}", bindings[:last] + bindings[last + 1:]
+    if name != "roots-63":
+        return
+    yield "reordered", bindings[::-1]
+    for i, (ref, raw) in enumerate(bindings):
+        before, after = bindings[:i], bindings[i + 1:]
+        label = f"{i}-{ref['kind']}"
+        yield f"missing-{label}", before + after
+        changed = bytes([raw[0] ^ 1]) + raw[1:]
+        yield f"changed-{label}", before + [(ref, changed)] + after
+    ref, raw = bindings[0]
+    yield "duplicate", bindings + bindings[:1]
+    yield "conflict", bindings + [(dict(ref, bytes=len(raw) + 1), raw + b"\0")]
+    yield "truncated", [(ref, raw[:-1])] + bindings[1:]
+    yield "revision", [(dict(ref, revision=2), raw)] + bindings[1:]
+    other = (evidence.reference("witness", raw), raw)
+    yield "wrong-kind", [other] + bindings[1:]
+    yield "undeclared", bindings + [other]
+
+
+def probes(checks, trials):
+    for i, (name, trial, result) in enumerate(trials):
+        if result["identity"] is None and name not in ("digest-request", "revoked", "v1"):
+            continue
+        packet = checks[trial["recordId"]][1]["packet"]
+        records = [evidence.decode(bytes(data)) for data in (trial["raw"], *packet.values())]
+        request, graph, _, decision = records
+        metadata = {record["kind"] for record in records}
+        direct = {evidence.canonical(ref): ref for ref in evidence.references(records)
+                  if ref["kind"] not in metadata}
+        local = {evidence.canonical(evidence.reference(kind, raw)): raw
+                 for kind, raw in fixture_bytes(request, graph)}
+        bindings = [(ref, local[key]) for key, ref in direct.items()]
+        expected = evidence.record_ref("decision", decision)
+        evidence.check_inventory(evidence.references([expected, *records]))
+        for label, supplied in variants(name, bindings):
+            actual = {evidence.canonical(evidence.reference(ref["kind"], raw)): ref
+                      for ref, raw in supplied}
+            valid = len(actual) == len(supplied) and actual == direct
+            ok = valid and result["identity"] is not None
+            yield label, (i, supplied), expected if ok else None
+
+
+def extend(suite, probes):
+    """Share exact inputs across cases. Never send the oracle's verdict to Lean."""
+    objects, resolutions, indices = [], [], {}
+    for i, (_, (request_id, supplied), _) in enumerate(probes):
+        ids = []
+        for ref, raw in supplied:
+            key = evidence.canonical(ref), raw
+            if key not in indices:
+                indices[key] = len(objects)
+                objects.append(dict(ref=reference_checks.literal(ref), raw=list(raw),
+                                    **identity_checks.answer(ref["kind"], raw)))
+            ids.append(indices[key])
+        resolutions.append(dict(caseId=i, requestId=request_id, objectIds=ids))
+    require(objects and resolutions, "missing J8 inputs")
+    suite.update(objects=objects, resolutions=resolutions)

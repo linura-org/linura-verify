@@ -107,9 +107,27 @@ The [development adapter](../../tools/identity_checks.py) uses Python's SHA-256 
 
 The proofs quantify over the supplied function. They establish how the checker uses it. SHA-256 implementation correctness, the adapter and its inputs remain trusted. No proof assumes that equal digests imply equal bytes. External object resolution, origin authentication and the public Python implementation remain outside this proof.
 
+## J8 direct object resolution
+
+A bundle can name a proof correctly even if the local copy has changed. The four metadata records still pass J7. [J8](../../lean/ObjectResolution.lean) checks the local copy against the reference before returning the decision identity.
+
+The consumer supplies an inventory for one evaluation. J8 derives the required references from the J5 and J6 inputs. These include the request inputs and target configurations, graph coverage and statements, every candidate's checker, origin and payload, and the decision audit. Unused entries in the consumer's trust policy do not create obligations. Several claims may use the same checker. Its bytes count once.
+
+| Result | Guarantee |
+| --- | --- |
+| `checkExact` | A decision reference is returned exactly when J7 returns it and the direct inventory passes. |
+| `resolved` | Every required reference has a local binding with the full reference, exact length and digest computed over the v1 frame. |
+| `declared` | Every supplied binding is required and passes the byte checks. |
+
+The inventory key omits length so two declarations with the same kind, revision and digest cannot hide a length conflict. The [v1 limits](../evidence-format.md#bytes-and-limits) include the four records and the actual sizes of the distinct external objects. A missing object and an invalid one both withhold the reference. Assigning a failure disposition remains separate work.
+
+The [Python comparison](../../tools/object_checks.py) walks decoded records independently of the typed projection. It tests missing and changed objects, extra bindings, repeated uses, reordered inputs and multi-target requests. The Lean driver also checks conflicting lengths under a constant test digest.
+
+The proof covers an in-memory snapshot. It assumes the same digest function as J7. It does not authenticate origins, decode payloads, follow transitive dependencies or bound allocations during I/O. A matching object still needs independent approval and replay. Public replay and the wire format are unchanged.
+
 ## Comparing implementations
 
-Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, J2 substitutions, J3 reference results, J5 record checks, J6 request checks and J7 identity results before the Rust corpus results.
+Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, J2 substitutions, J3 reference results, J5 record checks, J6 request checks, J7 identity results and J8 inventory results before the Rust corpus results.
 
 The [adapter](../../tools/assurance.py) starts from the [four published records](../../contracts/vectors/README.md). It reconstructs expected links from canonical bytes and obtains required dependencies from the registry. It assigns equal identifiers the same natural number within each case. The [adapter tests](../../tests/test_assurance.py) check that the assignment preserves both equality and inequality. The Lean program receives the typed inputs without the expected verdict.
 

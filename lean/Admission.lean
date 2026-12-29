@@ -201,13 +201,13 @@ theorem mapOut {α β : Type} {f : α → β} {xs : List α} {y : β}
       obtain ⟨a, ha, eq⟩ := ih mem
       exact ⟨a, List.Mem.tail _ ha, eq⟩
 
-private theorem every {α : Type} {f : α → Bool} {xs : List α}
+theorem every {α : Type} {f : α → Bool} {xs : List α}
     (h : xs.all f = true) (x : α) (hx : x ∈ xs) : f x = true := by
   induction hx with
   | head => exact (partsOf h).1
   | tail _ _ ih => exact ih (partsOf h).2
 
-private theorem someMember {α : Type} {f : α → Bool} {xs : List α}
+theorem someMember {α : Type} {f : α → Bool} {xs : List α}
     (h : xs.any f = true) : ∃ x ∈ xs, f x = true := by
   induction xs with
   | nil => contradiction

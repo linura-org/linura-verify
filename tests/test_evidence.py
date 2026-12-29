@@ -9,6 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 VECTORS = ROOT / "contracts/vectors/v1"
+from tools.object_checks import sample_bytes  # noqa: E402
 from tools.evidence import (MAX_COUNT, MAX_OBJECT, MAX_RECORD, MAX_TOTAL, SCHEMA,  # noqa: E402
                             canonical, check_chain, check_inventory, check_plan, decode, derive_decision,
                             reference, references, scan)
@@ -33,7 +34,7 @@ def encode_by_hand(value):
 
 def sample(kind, label=""):
     # A deterministic stand-in for an external object, never an actual proof.
-    return reference(kind, f"sample/{kind}/{label}\n".encode("ascii"))
+    return reference(kind, sample_bytes(kind, label))
 
 
 def candidate(kind):

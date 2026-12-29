@@ -18,9 +18,10 @@ private def oneOf (role : String) (names : List String) : Bool :=
   names.any fun name => decide (role = name)
 
 def maxRecord : Nat := 1048576
+def maxObject : Nat := 16777216
 
 def limit (role : String) : Nat :=
-  if oneOf role ["request", "graph", "bundle"] then maxRecord else 16777216
+  if oneOf role ["request", "graph", "bundle"] then maxRecord else maxObject
 
 private def fixedKinds : List String :=
   ["request", "graph", "bundle", "model", "source", "mapping", "configuration",
