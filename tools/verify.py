@@ -19,7 +19,7 @@ OPERATIONS = ("plan", "replay", "explain", "diff", "qualify", "activate", "migra
 class Once(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         if getattr(namespace, self.dest) is not None:
-            raise argparse.ArgumentError(self, "supply a single path")
+            raise argparse.ArgumentError(self, "supply a single value")
         setattr(namespace, self.dest, values)
 
 
@@ -51,6 +51,9 @@ def parse(argv):
         elif name == "diff":
             command.add_argument("before", type=Path)
             command.add_argument("after", type=Path)
+            command.add_argument("--objects", type=Path, action=Once, help="private I5 implementation store")
+            for side in ("before", "after"):
+                command.add_argument("--expect-" + side, action=Once, help="consumer-pinned SHA-256 of the " + side + " matrix")
             command.add_argument("--check-implication", action="store_true",
                                  help="check both directions of I4 contracts in the offline Lean kernel")
     return vars(parser.parse_args(argv))

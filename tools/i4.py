@@ -262,7 +262,14 @@ def human(report):
         lines.append(f"{report['after']['revision']} implies {report['before']['revision']} · "
                      f"{report['implication']}")
         lines.append(f"Before {report['before']['digest']} · after {report['after']['digest']}")
-        lines.append(f"Checker {report['checker']}" if report["checker"] else "No kernel checks performed.")
+        lines.append(f"Implication checker {report['checker']}" if report["checker"]
+                     else "No contract implication checks performed.")
+    if "history" in report:
+        history = report["history"]
+        lines.append("Authenticated against supplied pins · contract conformance unproved")
+        lines.append(f"Implementation checker {history['checker']} · model {history['model']}")
+        for item in history["implementations"]:
+            lines.append("  " + json.dumps(item, sort_keys=True))
     for row in report["entries"]:
         lines.append(" · ".join(row[k] for k in KEY))
         if report["operation"] == "explain":

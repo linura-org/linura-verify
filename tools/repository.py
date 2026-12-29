@@ -91,6 +91,7 @@ def doctor(*, replay_only=False):
                  "tests/test_evidence.py", "tools/evidence.py", "tools/source_decision.py", "tests/test_source_decision.py",
                  "contracts/source-cases.json", "contracts/evidence-v1.schema.json",
                  "tools/verification.py", "tools/verify.py", "tests/test_interface.py",
+                 "tools/i5.py", "examples/history.py", "tests/test_i5.py",
                  "tools/i4.py", "lean/I4.lean", "lean/I4Replay.lean", "tests/test_i4.py",
                  "profiles/i4/before.json", "profiles/i4/after.json",
                  "tools/trust.py", "tools/trust_checks.py", "tests/test_trust.py",

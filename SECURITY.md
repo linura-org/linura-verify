@@ -40,6 +40,8 @@ The same worker checks [F3](docs/decisions/0021-scalar-lowering.md) with its ori
 
 [I4 comparisons](docs/decisions/0022-checked-comparisons.md) require consumer-selected contract matrices. Review the declared scope, rank conversion, named definitions, goal construction and target bindings. The restricted worker checks implication or its negation independently per direction. Treat matrix metadata and reports as diagnostic. Never use a comparison to authenticate historical definitions or authorize a deployment.
 
+For [I5](docs/decisions/0023-historical-implementations.md) retain both expected matrix digests under independent consumer control. Protect the reviewed definition set and the private object directory from concurrent writes. Treat a matching archive as evidence of byte identity under those pins. Publisher identity, freshness, actual execution and contract conformance require separate checks.
+
 ## Build threat model
 
 The [S0.3 build](docs/engineering.md#offline-build) executes repository code. Its inputs are the reviewed checkout, pinned compilers, host tools and public fixtures. Protect the developer account, CI credentials, source bytes and build results. Run unreviewed changes only on disposable hosts without secrets. Do not pass user-supplied Rust or Lean programs to this build.
