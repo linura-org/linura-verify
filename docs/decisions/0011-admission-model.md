@@ -161,9 +161,25 @@ The [Linux comparison reader](../../tools/object_reader.py) uses the existing pr
 
 The model assumes a stable reader that returns the requested prefix up to end of file or reports failure. The file tests assume a stable private directory and trusted parents. The byte bound covers logical reads. It excludes filesystem read-ahead, memory overhead, parsing the plan, time and disk quotas. The operating system and the Python implementation remain trusted. The public store and replay protocol are unchanged.
 
+## J11 statement binding
+
+Swap the bridge statements for two targets, change the typed witness to agree and recompute every downstream reference. Both statement files remain present. All ten earlier checks can succeed on these simulated findings. They assume that the typed requirements already contain the right statement references.
+
+[J11](../../lean/StatementBinding.lean) takes a separate consumer selection. It contains the exact request bytes and an ordered list of target names, claim names, assumptions, direct prerequisites and statement bytes. The checker acquires one snapshot and applies J9 to it. For every row it compares the selected bytes with the binding named by that row's full reference. A statement shared across targets must match each target's independent selection.
+
+| Result | Guarantee |
+| --- | --- |
+| `boundRow` | Each matching row has a consumer choice with the same names and lists and a binding with the selected bytes. |
+| `checkExact` | J11 returns a decision identity exactly when J10 returns it, the request bytes agree and the same snapshot matches the full ordered selection. |
+| `namedStatement` | Every requested target and required claim has a proved row whose selected statement bytes came from the reader and passed the identity check. |
+
+The [comparison](../../tools/statement_checks.py) derives the choices from the registry and the request. It reruns the bounded reads and varies the selection separately. The [projection fixtures](../../tools/object_checks.py) use the [R0 planner](0007-source-decisions.md) to construct statements for both entries on two simulated targets. They reverse the bridge direction, replace the functional field with the safety field or swap bridge statements across targets. The expected selection stays fixed for each entry. The test transport shares identical inputs by their complete contents and carries no expected verdicts.
+
+The consumer must still protect the selection and establish that it describes the intended theorem. The model assumes valid kernel findings, a stable reader and a correct dependency decoder. The fixtures use simulated findings and do not add a supported target or change the public checker, evidence format or qualification status.
+
 ## Comparing implementations
 
-Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, J2 substitutions, J3 reference results, J5 record checks, J6 request checks, J7 identity results, J8 inventory results, J9 dependency results and J10 read results before the Rust corpus results.
+Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, J2 substitutions, J3 reference results, J5 record checks, J6 request checks, J7 identity results, J8 inventory results, J9 dependency results, J10 read results and J11 statement results before the Rust corpus results.
 
 The [adapter](../../tools/assurance.py) starts from the [four published records](../../contracts/vectors/README.md). It reconstructs expected links from canonical bytes and obtains required dependencies from the registry. It assigns equal identifiers the same natural number within each case. The [adapter tests](../../tests/test_assurance.py) check that the assignment preserves both equality and inequality. The Lean program receives the typed inputs without the expected verdict.
 

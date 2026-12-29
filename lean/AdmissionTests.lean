@@ -1,4 +1,4 @@
-import ObjectReader
+import StatementBinding
 
 open Lean Admission
 
@@ -35,6 +35,9 @@ run_cmd do
       ``Admission.ObjectReader.acquiredBudget,
       ``Admission.ObjectReader.check, ``Admission.ObjectReader.checkExact,
       ``Admission.ObjectReader.reachableBytes,
+      ``Admission.StatementBinding.agrees, ``Admission.StatementBinding.boundRow,
+      ``Admission.StatementBinding.check, ``Admission.StatementBinding.checkExact,
+      ``Admission.StatementBinding.namedStatement,
       ``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
       ``Admission.referenceBinding, ``Admission.requiredGoal, ``Admission.checkedCandidate,
       ``Admission.rowFacts, ``Admission.coverage, ``Admission.evidenceBound, ``Admission.premise,
@@ -70,8 +73,14 @@ private def label : Verdict → String
 
 private structure Sample where
   caseId : Nat
-  batch : Batch
-  wire : Admission.Reference.WireLinks
+  batchId : Nat
+  wireId : Nat
+  deriving FromJson
+
+private structure Samples where
+  batches : Array Batch
+  wires : Array Admission.Reference.WireLinks
+  samples : Array Sample
   deriving FromJson
 
 private structure RecordCase where
@@ -135,6 +144,17 @@ private structure ReadCase where
   sources : List (Option Nat)
   deriving FromJson
 
+private structure PlanInput where
+  rawId : Nat
+  rows : List Nat
+  deriving FromJson
+
+private structure SelectionCase where
+  caseId : Nat
+  readId : Nat
+  planId : Nat
+  deriving FromJson
+
 private structure Suite where
   batches : Array Batch
   blobs : Array (Array Nat)
@@ -145,6 +165,9 @@ private structure Suite where
   resolutions : Array ResolutionCase
   closures : Array ClosureCase
   reads : Array ReadCase
+  choices : Array StatementBinding.Choice
+  plans : Array PlanInput
+  selections : Array SelectionCase
   deriving FromJson
 
 private def blob (suite : Suite) (index : Nat) : IO (Array Nat) := do
@@ -257,12 +280,13 @@ private structure Probe where
 -- Only generated development inputs enter this process. No proof import.
 def main : IO Unit := do
   let data ← IO.FS.readFile "cases.json"
-  let cases ← IO.ofExcept (Json.parse data >>= (fromJson? (α := Array Sample)))
-  for sample in cases do
-    let b := sample.batch
+  let cases ← IO.ofExcept (Json.parse data >>= (fromJson? (α := Samples)))
+  for sample in cases.samples do
+    let some b := cases.batches[sample.batchId]? | throw (IO.userError "unknown sample batch")
+    let some wire := cases.wires[sample.wireId]? | throw (IO.userError "unknown sample links")
     let result := Json.mkObj [
       ("caseId", toJson sample.caseId),
-      ("wireDisposition", toJson (label (Admission.Reference.evaluateWire b sample.wire))),
+      ("wireDisposition", toJson (label (Admission.Reference.evaluateWire b wire))),
       ("disposition", toJson (label (Admission.evaluate b))),
       ("issues", toJson b.issues),
       ("reasons", toJson (b.rows.map fun r => (Admission.reasons b r).eraseDups))]
@@ -329,7 +353,7 @@ def main : IO Unit := do
     let result := Json.mkObj [("caseId", toJson trial.caseId), ("reference", toJson ref)]
     IO.println result.compress
     return (b, item, packet, req, raw, read, level, entries)
-  for trial in suite.reads do
+  let snapshots ← suite.reads.mapM fun trial => do
     let some (b, item, packet, req, raw, read, level, entries) := certificates[trial.closureId]?
       | throw (IO.userError "unknown closure")
     let get ← snapshot suite entries trial.sources
@@ -342,4 +366,18 @@ def main : IO Unit := do
     let ref := ObjectReader.check get resolveHash read level b item.context req.intent raw item.wire packet plan
     let result := Json.mkObj [("caseId", toJson trial.caseId), ("verified", toJson verified),
       ("reference", toJson ref)]
+    IO.println result.compress
+    return (get, plan, trial.closureId)
+  let plans ← suite.plans.mapM fun item => do
+    let rows ← item.rows.mapM fun i => do
+      let some v := suite.choices[i]? | throw (IO.userError "unknown statement")
+      return v
+    return StatementBinding.Selection.mk (← blob suite item.rawId) rows
+  for trial in suite.selections do
+    let some s := plans[trial.planId]? | throw (IO.userError "unknown selection")
+    let some (get, plan, i) := snapshots[trial.readId]? | throw (IO.userError "unknown snapshot")
+    let some (b, item, packet, req, raw, read, level, _) := certificates[i]?
+      | throw (IO.userError "unknown closure")
+    let ref := StatementBinding.check s get resolveHash read level b item.context req.intent raw item.wire packet plan
+    let result := Json.mkObj [("caseId", toJson trial.caseId), ("reference", toJson ref)]
     IO.println result.compress
