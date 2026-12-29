@@ -17,6 +17,10 @@ def remaining(balance, debit):
     return 0 if debit > balance else balance - debit
 
 
+def wrapping(used, amount):
+    return (used + amount) % 256
+
+
 def bad_guard(used, amount):
     room = 255 - used
     if room == 255:
@@ -34,7 +38,7 @@ def check_arithmetic():
     models = {
         "candidate": credit,
         "constant": lambda u, a: 255,
-        "wrapping": lambda u, a: (u + a) % 256,
+        "wrapping": wrapping,
         "guard_overflow": bad_guard,
         "equivalent": lambda u, a: u + a if 255 - u > a else 255,
     }

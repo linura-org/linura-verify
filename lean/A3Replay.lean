@@ -15,11 +15,11 @@ run_cmd do
   let calls ← A2.checkCalls provider revision #["available", "shortfall"]
     (← IO.ofExcept (ProofReplay.decode providerNodes))
   let [(left, a), (right, b)] := calls.callers.toList | throwError "incomplete A3 callers"
-  let finish ← A2.readSource "credit.rs"
-  let .ok (creditAxioms, creditProof) ← A2.projectEntry `Replay.finish ``A1.creditEntry finish
+  let finish ← A1.readSource "credit.rs"
+  let .ok (creditAxioms, creditProof) ← A1.projectEntry `Replay.finish (mkConst ``A1.creditEntry) finish
       (← IO.ofExcept (ProofReplay.decode creditNodes))
     | throwError "A3 credit proof failed"
-  let top := mkStrLit (← A2.readSource "distance.rs")
+  let top := mkStrLit (← A1.readSource "distance.rs")
   let binding := mkApp2 (mkConst ``Eq.refl [Level.succ Level.zero]) (mkConst ``String) top
   let args := #[top, calls.text, left, right, mkStrLit finish, calls.unit]
   let goal := mkAppN (mkConst ``A3.System) args
