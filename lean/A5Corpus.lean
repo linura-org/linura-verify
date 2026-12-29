@@ -15,7 +15,12 @@ def frames : (ts : List Nat) → List (List Int) → Except String (List (Frame 
     return out.toList
   | _, _ => .error "wrong case arity"
 
-def corpus (data grids : String) : Except String String := do
+def outcome {t} : Result t → String
+  | .ok v => toString v.val
+  | .error .overflow => "overflow"
+  | .error .underflow => "underflow"
+
+def corpus (data grids : String) : Except String (String × String) := do
   let rows ← readRows data
   let some fs := compile [] rows | throw "bad A5 code"
   let cases ← Json.parse grids >>= (fromJson? (α := List (List (List Int))))
@@ -23,15 +28,15 @@ def corpus (data grids : String) : Except String String := do
   let mut out := ""
   for f in fs, axes in cases do
     for args in ← frames f.args axes do
-      let value := match f.run args with
-        | .ok v => toString v.val
-        | .error .overflow => "overflow"
-        | .error .underflow => "underflow"
+      let value := outcome (f.run args)
+      if outcome (F3.run f.entry.target args) != value then throw "F3 execution mismatch"
       out := out ++ value ++ "\n"
-  return out
+  return (out, encodeImage (fs.map F3.exportRow))
 
 end A5
 
 def main : IO Unit := do
   let data ← IO.FS.readFile "expected.json"
-  IO.print (← IO.ofExcept (A5.corpus data (← IO.FS.readFile "grids.json")))
+  let (values, image) ← IO.ofExcept (A5.corpus data (← IO.FS.readFile "grids.json"))
+  IO.FS.writeFile "scalar.f3" image
+  IO.print values
