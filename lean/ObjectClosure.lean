@@ -66,6 +66,43 @@ theorem decoded (ok : closed hash read level roots metadata es) (e : Entry) (he 
   have h : valid read level e := of_decide_eq_true (every ok.2 e he)
   exact h.2.2.2.2
 
+-- The library proof of mem_flatMap depends on function extensionality.
+-- Decompose membership by induction within the admission axiom policy.
+private theorem splitAppend {r : ContentRef} {xs ys : List ContentRef}
+    (h : r ∈ xs ++ ys) : r ∈ xs ∨ r ∈ ys := by
+  induction xs with
+  | nil => exact .inr h
+  | cons x xs ih =>
+    change r ∈ x :: (xs ++ ys) at h
+    cases h with
+    | head => exact .inl (List.Mem.head _)
+    | tail _ rest =>
+      rcases ih rest with left | right
+      · exact .inl (List.Mem.tail _ left)
+      · exact .inr right
+
+private theorem memberDeps {r : ContentRef} {items : List Entry} :
+    r ∈ items.flatMap Entry.deps ↔ ∃ e ∈ items, r ∈ e.deps := by
+  induction items with
+  | nil =>
+    constructor
+    · intro h
+      cases h
+    · rintro ⟨_, h, _⟩
+      cases h
+  | cons e items ih =>
+    change r ∈ e.deps ++ items.flatMap Entry.deps ↔ _
+    constructor
+    · intro h
+      rcases splitAppend h with first | rest
+      · exact ⟨e, List.Mem.head _, first⟩
+      · obtain ⟨a, ha, child⟩ := ih.mp rest
+        exact ⟨a, List.Mem.tail _ ha, child⟩
+    · rintro ⟨a, ha, child⟩
+      cases ha with
+      | head => exact List.mem_append_left _ child
+      | tail _ rest => exact List.mem_append_right _ (ih.mpr ⟨a, rest, child⟩)
+
 theorem edgeFacts (ok : closed hash read level roots metadata es) {r s : ContentRef}
     (edge : Edge read (es.map Entry.binding) r s) :
     level r < level s ∧ s ∈ expanded roots es := by
@@ -75,7 +112,7 @@ theorem edgeFacts (ok : closed hash read level roots metadata es) {r s : Content
   have same := Option.some.inj (answer.symm.trans eq)
   rw [same] at child
   exact ⟨of_decide_eq_true (every lt s child),
-    List.mem_append_right _ (List.mem_flatMap.mpr ⟨e, he, child⟩)⟩
+    List.mem_append_right _ (memberDeps.mpr ⟨e, he, child⟩)⟩
 
 -- Follow incoming edges to a root by induction on the level. A disconnected
 -- component cannot justify itself by supplying its own list of references.
@@ -87,9 +124,9 @@ private theorem fromRoot (ok : closed hash read level roots metadata es) (n : Na
     exact (Nat.not_lt_zero _ lt).elim
   | succ n ih =>
     intro r hr lt
-    rcases List.mem_append.mp hr with root | more
+    rcases splitAppend (xs := roots) (ys := es.flatMap Entry.deps) hr with root | more
     · exact .root root
-    · obtain ⟨e, he, child⟩ := List.mem_flatMap.mp more
+    · obtain ⟨e, he, child⟩ := memberDeps.mp more
       have edge : Edge read (es.map Entry.binding) e.binding.ref r :=
         ⟨e.binding, mapIn he, rfl, e.deps, (decoded ok e he).1, child⟩
       have parent := (declared ok.1 e.binding (mapIn he)).1
