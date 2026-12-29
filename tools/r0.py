@@ -170,9 +170,19 @@ class Parser:
 
     def unit(self, entry):
         self.take("pub")
+        result = self.function(entry)
+        if self.word:
+            self.fail("trailing item", "UNSUPPORTED")
+        return result
+
+    def function(self, expected=None):
+        """Parse one item after its visibility. Each item has a new lexical scope."""
+        self.declarations = {}
+        self.uses = []
         self.take("fn")
         self.entry = self.name()
-        if self.entry[0] != entry:
+        entry = self.entry[0]
+        if expected is not None and entry != expected:
             raise SourceError("wrong entry point", self.entry[1])
         self.declarations[entry] = (-1, self.entry)
         self.take("(")
@@ -196,8 +206,6 @@ class Parser:
             bindings.append([token[0], initial])
         result = self.expression_tree()
         self.take("}")
-        if self.word:
-            self.fail("trailing item", "UNSUPPORTED")
         return dict(source=self.digest, entry=entry, parameters=params, bindings=bindings,
                     result=result, declarations=list(self.declarations.values()), uses=self.uses)
 

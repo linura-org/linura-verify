@@ -221,6 +221,8 @@ The [F1 pass](docs/decisions/0017-checked-lowering.md) carries the complete sour
 
 [F2](docs/decisions/0018-call-lowering.md) extends this relation to each entry in an acyclic module. Calls can reuse earlier functions and pass local results to later calls. The complete module and each public caller guarantee remain bound to the selected provider and contract revision.
 
+[Source extraction](docs/decisions/0019-rust-extraction.md) resolves declarations and ordered call sites before constructing the table. Preserve the requested roots and all discovered items in the subject. The compiler theorem begins at the typed table. Changes to extraction or resolution require fresh comparisons with the Rust front end.
+
 For a binary-level safety claim require a checked relation of the form
 
 ```text

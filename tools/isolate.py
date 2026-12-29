@@ -21,6 +21,7 @@ OUTPUTS = {
     **{name: () for name in MODULES},
     "A2Export.lean": ("proofs.json",),
     "A3Replay.lean": ("checked.json", "inventory.json"),
+    "A4Replay.lean": ("checked.json", "inventory.json"),
     "A2Replay.lean": ("checked.json", "inventory.json"),
     "A1Export.lean": ("proofs.json",),
     "A1Replay.lean": ("checked.json", "inventory.json"),
