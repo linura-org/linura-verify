@@ -17,7 +17,9 @@ def required (b : Batch) (c : Context) (r : Request) : List ContentRef :=
       row.candidates.flatMap fun v => [v.checker, v.origin, v.payload]
 
 -- Exclude length from this key so conflicting declarations cannot coexist.
-def key (x : Binding) := (x.ref.kind, x.ref.revision, x.ref.sha256)
+def identityKey (r : ContentRef) := (r.kind, r.revision, r.sha256)
+
+def key (x : Binding) := identityKey x.ref
 
 def fits (count metadata external : Nat) : Prop :=
   4 + count ≤ 4096 ∧ metadata + external ≤ 67108864

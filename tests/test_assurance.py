@@ -1,4 +1,4 @@
-"""J1–J9 comparisons are development checks, never evidence for replay."""
+"""J1–J10 comparisons are development checks, never evidence for replay."""
 
 from collections import Counter
 from copy import deepcopy
@@ -201,6 +201,7 @@ class AdmissionTests(unittest.TestCase):
                          "lean/RecordIdentity.lean", "tools/identity_checks.py",
                          "lean/ObjectResolution.lean", "tools/object_checks.py",
                          "lean/ObjectClosure.lean", "tools/closure_checks.py",
+                         "lean/ObjectReader.lean", "tools/object_reader.py", "tools/reader_checks.py",
                          "tools/reference_checks.py"}.isdisjoint(native.CONSUMER_INPUTS))
 
 

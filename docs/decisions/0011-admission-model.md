@@ -143,9 +143,27 @@ The [development comparison](../../tools/closure_checks.py) uses a separate grap
 
 These are proofs about a supplied decoder and an in-memory snapshot. The consumer still has to qualify each codec, enforce budgets before allocation and check the meaning and provenance of each object. The tests use finite decoder tables. They introduce no public payload format or deployment authority.
 
+## J10 bounded object reads
+
+A valid prefix can hide an oversized object. Reading only the declared length would leave the extra bytes undetected. [J10](../../lean/ObjectReader.lean) requests up to one byte beyond the declaration. A successful read returns exactly the declared length. A read failure, a short file or an extra byte withholds the result.
+
+The plan contains full references and proposed imports. The consumer supplies the reader separately. Preflight checks each of the four records against its own [v1 limit](../evidence-format.md#bytes-and-limits) before summing their actual lengths. An empty or oversized record fails even when the combined size fits. Preflight counts each planned object once and rejects duplicate keys even when the lengths disagree. The checker obtains the entire snapshot before J9 checks identities and decodes imports.
+
+| Result | Guarantee |
+| --- | --- |
+| `refused` | A failed preflight returns no snapshot for any reader. |
+| `acquired` | A complete snapshot preserves the plan in order. Its byte sum equals the declared sum and each binding contains the reader's exact response. |
+| `acquiredBudget` | The count and actual byte lengths of the returned objects fit the inventory limits with the four records, independently of J9. |
+| `checkExact` | Returning a decision identity requires successful acquisition and J9 acceptance of those entries. Together they suffice. |
+| `reachableBytes` | Every reachable reference in a passing snapshot has matching bytes supplied by the consumer. |
+
+The [Linux comparison reader](../../tools/object_reader.py) uses the existing private-directory and regular-file checks. It stops consuming the plan as soon as an entry exceeds the count or byte budget. Each file in the temporary test store is named by its validated v1 digest. The [comparison](../../tools/reader_checks.py) reruns J9 and separately removes, truncates, extends or changes each file in the shared dependency example. The comparison checks file verification separately from the decision so that a later graph rejection cannot hide an early read failure. The [reader tests](../../tests/test_object_reader.py) check inclusive budgets, failure before any open, redirects, special files and interruption.
+
+The model assumes a stable reader that returns the requested prefix up to end of file or reports failure. The file tests assume a stable private directory and trusted parents. The byte bound covers logical reads. It excludes filesystem read-ahead, memory overhead, parsing the plan, time and disk quotas. The operating system and the Python implementation remain trusted. The public store and replay protocol are unchanged.
+
 ## Comparing implementations
 
-Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, J2 substitutions, J3 reference results, J5 record checks, J6 request checks, J7 identity results, J8 inventory results and J9 dependency results before the Rust corpus results.
+Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, J2 substitutions, J3 reference results, J5 record checks, J6 request checks, J7 identity results, J8 inventory results, J9 dependency results and J10 read results before the Rust corpus results.
 
 The [adapter](../../tools/assurance.py) starts from the [four published records](../../contracts/vectors/README.md). It reconstructs expected links from canonical bytes and obtains required dependencies from the registry. It assigns equal identifiers the same natural number within each case. The [adapter tests](../../tests/test_assurance.py) check that the assignment preserves both equality and inequality. The Lean program receives the typed inputs without the expected verdict.
 
