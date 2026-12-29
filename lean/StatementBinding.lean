@@ -79,7 +79,7 @@ theorem checkExact (d : ContentRef) :
         agrees c (es.map Entry.binding) b.rows s.rows = true := by
   unfold check ObjectReader.check
   cases acquire get raw p plan with
-  | none => exact ⟨fun h => nomatch h, fun h => nomatch h.1⟩
+  | none => exact ⟨fun h => (nomatch h), fun h => nomatch h.1⟩
   | some es =>
     dsimp only
     rw [gateExact, Bool.and_eq_true_iff, arrayExact]
