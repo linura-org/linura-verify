@@ -3,7 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools import evidence, object_reader
+from tools import evidence, object_reader, reference_checks
 from tools.repository import require
 
 
@@ -48,9 +48,13 @@ def probes(suite, closures, store, work):
                     result = object_reader.read_snapshot(root, records, refs)
                 except ValueError:
                     require(expected is None or label != name, f"failed positive read: {label}")
-                    outcome = None
+                    verified = False
                 else:
                     require(label == name, f"accepted damaged store: {label}")
                     require(result == tuple(bytes(objects[j]["raw"]) for j in ids), "changed snapshot")
-                    outcome = expected
+                    verified = True
+            # A sound snapshot can still fail J9. Compare both results so
+            # that a premature refusal cannot pass as a graph rejection.
+            outcome = dict(verified=verified, reference=reference_checks.literal(expected)
+                           if verified and expected is not None else None)
             yield label, dict(closureId=i, sources=sources), outcome

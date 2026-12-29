@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import evidence, object_reader, storage  # noqa: E402
+from tools import evidence, object_reader, reader_checks, reference_checks, storage  # noqa: E402
 
 RECORDS = (b"x",) * 4
 REF = evidence.reference("model", b"model")
@@ -73,6 +73,18 @@ class SnapshotTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+
+    def test_graph_refusal_cannot_mask_an_early_read_failure(self):
+        objects = [dict(ref=reference_checks.literal(REF), raw=list(b"model"))]
+        suite = dict(objects=objects, requests=[dict(recordId=0, rawId=0)], blobs=[list(b"x")],
+                     checks=[dict(graphId=0, bundleId=0, decisionId=0)])
+        case = dict(requestId=0, entries=[dict(objectId=0)])
+        rows = list(reader_checks.probes(suite, [("refused", case, None)], None, self.root))
+        self.assertEqual(rows[0][2], dict(verified=True, reference=None))
+        for field in (False, 1, None):
+            bad = evidence.canonical(dict(caseId=0, verified=field, reference=None))
+            with self.assertRaisesRegex(ValueError, "disagreement"):
+                reference_checks.compare_fields(rows, [bad], stage="J10")
 
     def test_binary_objects_read_once_in_order_and_stable_after_return(self):
         raw = b"\0\xff\r\n"

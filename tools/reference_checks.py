@@ -89,12 +89,16 @@ def literal(ref):
 
 
 def compare(probes, lines, *, stage="J3"):
+    rows = [(name, data, dict(reference=literal(ref) if ref is not None else None))
+            for name, data, ref in probes]
+    compare_fields(rows, lines, stage=stage)
+
+
+def compare_fields(probes, lines, *, stage):
     require(len(lines) == len(probes), f"incomplete {stage} output")
     for index, ((name, _, expected), line) in enumerate(zip(probes, lines, strict=True)):
         actual = json.loads(line, object_pairs_hook=unique_object)
-        if expected is not None:
-            expected = literal(expected)
-        require(canonical(actual) == canonical(dict(caseId=index, reference=expected)),
+        require(canonical(actual) == canonical(dict(caseId=index, **expected)),
                 f"reference disagreement: {name}")
 
 

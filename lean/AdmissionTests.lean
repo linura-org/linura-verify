@@ -324,6 +324,12 @@ def main : IO Unit := do
       | throw (IO.userError "unknown closure")
     let get ← snapshot suite entries trial.sources
     let plan := entries.map fun e => ObjectReader.Item.mk e.binding.ref e.deps
+    -- Check acquisition separately from the final decision. This second
+    -- observation uses the same immutable table, with no extra file I/O.
+    let verified := match ObjectReader.acquire get (ObjectResolution.recordBytes raw packet) plan with
+      | none => false
+      | some es => es.all fun e => decide (ObjectResolution.matchesRef resolveHash e.binding)
     let ref := ObjectReader.check get resolveHash read level b item.context req.intent raw item.wire packet plan
-    let result := Json.mkObj [("caseId", toJson trial.caseId), ("reference", toJson ref)]
+    let result := Json.mkObj [("caseId", toJson trial.caseId), ("verified", toJson verified),
+      ("reference", toJson ref)]
     IO.println result.compress

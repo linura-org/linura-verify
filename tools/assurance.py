@@ -624,7 +624,7 @@ def run(compiler, root, work, run_tool):
     reference_checks.compare(objects, lines[boundary:boundary + len(objects)], stage="J8")
     boundary += len(objects)
     reference_checks.compare(closures, lines[boundary:boundary + len(closures)], stage="J9")
-    reference_checks.compare(reads, lines[boundary + len(closures):], stage="J10")
+    reference_checks.compare_fields(reads, lines[boundary + len(closures):], stage="J10")
     print(f"J1 admission model matched {len(samples)} Python cases.", flush=True)
     print(f"J2 rejected {len(controls)} typed reference substitutions.", flush=True)
     print(f"J3 matched {len(probes)} reference slices and rejected "
