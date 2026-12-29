@@ -495,8 +495,8 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
         build("ModelFixtures")
         execute("FixtureTests.lean")
         check_corpus("Lean", execute("Corpus.lean", limit=CORPUS_BYTES))
-    build("ProofWriter")
     compile_producer(work, "ArithmeticProofs", stage, isolated)
+    compile_producer(work, "ProofWriter", stage, isolated)
     if tests:
         isolated(stage("M0Tests"))
     (work / "proofs.json").touch(exist_ok=False)

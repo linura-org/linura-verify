@@ -16,7 +16,7 @@ def checked(value):
     return value
 
 
-MODULES = {f"{name}.lean": f"compiled/{name}.olean" for name in ("ArithmeticProofs", "A1Proofs")}
+MODULES = {f"{name}.lean": f"compiled/{name}.olean" for name in ("ArithmeticProofs", "A1Proofs", "ProofWriter")}
 OUTPUTS = {
     **{name: () for name in MODULES},
     "A1Export.lean": ("proofs.json",),

@@ -3,8 +3,10 @@
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import a1, evidence, native, r0, repository  # noqa: E402
@@ -12,7 +14,8 @@ from tools import a1, evidence, native, r0, repository  # noqa: E402
 
 class Entries(unittest.TestCase):
     def setUp(self):
-        self.paths = a1.requested(native.ROOT)
+        scope = a1.requested(native.ROOT)
+        self.paths = {name: scope[name] for name in (*native.ENTRIES, "threshold")}
         self.sources = {k: path.read_bytes() for k, path in self.paths.items()}
         models = repository.read_json(native.ROOT / "contracts/arithmetic-v1.json")["models"]
         self.spec = dict(profile="A1/v1", entries=[
@@ -71,6 +74,10 @@ class Entries(unittest.TestCase):
         for changed in (a1.plan(models, dict(build, rust="other"), "checker"),
                         a1.plan(models, build, "other")):
             self.assertNotEqual(changed["subject"], plan["subject"])
+        affected = deepcopy(build)
+        affected["mappings"]["threshold"]["result"][1][1] = False
+        with self.assertRaisesRegex(ValueError, "mapping changed"):
+            a1.plan(models, affected, "checker")
         for field in ("flags", "mappings"):
             altered = deepcopy(build)
             altered[field].clear()
@@ -92,3 +99,52 @@ class Entries(unittest.TestCase):
             a1.compare(self.paths, corpus, corpus[:-1])
         with self.assertRaisesRegex(ValueError, r"threshold\(255, 255\)"):
             a1.compare(self.paths, corpus, corpus[:-1] + b"1")
+
+    def test_worker_errors_cannot_count_as_rejections(self):
+        with TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            packet = b"[[1],[2],[3]]"
+            error = b"A1Replay.lean:24:10: error: noncanonical A1 terms"
+            for status, output, partial in ((1, error, True), (1, error + b"\nother error: lost", False),
+                                            (-9, error, False), (1, b"launcher: " + error, False)):
+                def worker(_):
+                    if partial:
+                        (work / "inventory.json").write_bytes(b"[]")
+                    raise subprocess.CalledProcessError(status, "worker", output=output)
+
+                with self.subTest(status=status, output=output), self.assertRaises(ValueError):
+                    a1.consume(work, worker, packet, self.inventory())
+
+    def test_adding_an_entry_before_the_originals(self):
+        # Avoid coupling scope selection, sort order and packet indices to three entries.
+        extra = self.sources["threshold"].replace(b"threshold", b"above")
+        self.sources["above"] = extra
+        self.spec["entries"].insert(0, dict(self.spec["entries"][-1], name="above", source=extra.decode()))
+        models = self.inventory()
+        self.assertEqual(list(models), ["above", "credit", "remaining", "threshold"])
+        rows = [dict(entry=k, index=i, axioms=["propext"]) for i, k in enumerate(models)]
+        a1.check_rows(rows, models)
+        with self.assertRaises(ValueError):
+            a1.check_rows(rows[1:], models)
+
+    def test_isolated_export_discards_all_producer_modules(self):
+        seen = []
+        directories = []
+
+        def tool(args, *, cwd, **options):
+            if args[-1] not in ("ArithmeticProofs.lean", "A1Proofs.lean", "ProofWriter.lean", "A1Export.lean"):
+                return
+            self.assertEqual(args[:-1], [sys.executable, "-I", "-B", native.ROOT / "tools/isolate.py", "lean"])
+            self.assertTrue(options["capture_errors"])
+            self.assertEqual(options["limit"], 65536)
+            seen.append(args[-1])
+            directories.append(cwd)
+            if args[-1] == "A1Export.lean":
+                (cwd / "proofs.json").write_bytes(b"[[1],[2],[3]]")
+            else:
+                (cwd / "compiled" / Path(args[-1]).with_suffix(".olean")).write_bytes(b"module")
+
+        with TemporaryDirectory() as tmp, patch.object(native, "run_tool", side_effect=tool):
+            self.assertEqual(a1.produce("lean", native.ROOT, Path(tmp)), b"[[1],[2],[3]]")
+            self.assertEqual(seen, ["ArithmeticProofs.lean", "A1Proofs.lean", "ProofWriter.lean", "A1Export.lean"])
+            self.assertFalse(any(p.exists() for p in directories))

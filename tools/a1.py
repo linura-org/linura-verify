@@ -3,6 +3,7 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -46,9 +47,11 @@ def inventory(data, sources):
                 and row["name"] == name and type(row["source"]) is str, "wrong A1 entry")
         source_decision.check_witnesses(row["witnesses"])
         data = sources[name]
-        model = r0.Parser(data).unit(name)
-        require(row["source"].encode("utf-8") == data, f"A1 source mismatch for {name}")
-        models[name] = dict(model, witnesses=row["witnesses"])
+        rendered = row["source"].encode("utf-8")
+        model = r0.Parser(rendered).unit(name)
+        require(rendered == data, f"A1 source mismatch for {name}")
+        models[name] = dict(parameters=model["parameters"], bindings=model["bindings"],
+                            result=model["result"], witnesses=row["witnesses"])
     return models
 
 
@@ -57,13 +60,16 @@ def plan(models, build, checker):
     require(build["flags"] == r0.compiler_flags(native.HOST)
             and list(build["mappings"]) == list(models) and models, "A1 configuration mismatch")
     repository.check_profiles(evidence.REGISTRY)
+    require(evidence.REGISTRY["revision"] == 2, "unreviewed A1 registry revision")
     target = dict(target=native.HOST)
     claims = list(evidence.obligations(dict(profile="R0", targets=[target])))
     subject = source_decision.ref("request", dict(profile=PROFILE, checker=checker, build=build,
                                   registry=evidence.REGISTRY, models=models, layers=r0.LAYERS))
     roots = {}
     for index, (name, model) in enumerate(models.items()):
-        require(dict(build["mappings"][name], witnesses=model["witnesses"]) == model, "A1 mapping changed")
+        mapping = build["mappings"][name]
+        require(mapping["entry"] == name and all(evidence.canonical(mapping[key]) == evidence.canonical(model[key])
+                for key in ("parameters", "bindings", "result")), "A1 mapping changed")
         formula = dict(profile=PROFILE, index=index, witnesses=model["witnesses"])
         roots[name] = [source_decision.projection(name, subject, row, formula) for row in claims]
     return dict(subject=subject, roots=roots)
@@ -102,9 +108,9 @@ def produce(compiler, root, out):
     with TemporaryDirectory(dir=out) as tmp:
         work = Path(tmp)
         stage, build, isolated, _ = native.lean_tools(compiler, root / "lean", work)
-        for module in (*BASE, "ProofWriter"):
+        for module in BASE:
             build(module)
-        for name in ("ArithmeticProofs", "A1Proofs"):
+        for name in ("ArithmeticProofs", "A1Proofs", "ProofWriter"):
             native.compile_producer(work, name, stage, isolated)
         (work / "proofs.json").touch(exist_ok=False)
         isolated(stage("A1Export"))
@@ -130,7 +136,9 @@ def consume(work, isolated, packet, models):
             isolated("A1Replay.lean")
         except subprocess.CalledProcessError as exc:
             error = (exc.output or b"").decode("utf-8", "replace")
-            if not rejection or rejection not in error:
+            errors = [line for line in error.splitlines() if "error:" in line]
+            if (exc.returncode != 1 or not rejection or len(errors) != 1 or not re.fullmatch(
+                    r"A1Replay\.lean:\d+:\d+: error: " + re.escape(rejection), errors[0])):
                 raise ValueError(f"unexpected A1 replay failure: {error[:512]!r}") from exc
             require(not any(p.stat().st_size for p in outputs), "rejected A1 terms left output")
             return
@@ -143,13 +151,21 @@ def consume(work, isolated, packet, models):
     # Exercise the real consumer. Keep all other entries present and unchanged.
     terms = json.loads(packet, object_pairs_hook=repository.unique_object)
     require(type(terms) is list and len(terms) == len(models) > 1, "unexpected A1 terms")
-    encode = lambda items: json.dumps(items, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    attempt(encode(terms[:-1]), "wrong A1 root count")
+
+    def encode(items):
+        return json.dumps(items, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+    attempt(packet + b" ", "noncanonical A1 terms")
     for i, (name, model) in enumerate(models.items()):
         if name in native.ENTRIES:
             continue
+        attempt(encode(terms[:i] + terms[i + 1:]), "wrong A1 root count")
         reason = f"A1 {name}: kernel rejected proof"
-        attempt(encode([*terms[:i], terms[(i + 1) % len(terms)], *terms[i + 1:]]), reason)
+        # A theorem for a definitionally equal model could be a valid proof.
+        # Select a baseline term with a different operator tree.
+        other = next(j for j, k in enumerate(models) if k in native.ENTRIES and
+                     models[k]["result"] != model["result"])
+        attempt(encode([*terms[:i], terms[other], *terms[i + 1:]]), reason)
         path = work / f"{name}.rs"
         source = path.read_bytes()
         x, y = model["parameters"]
@@ -181,16 +197,21 @@ def exercise(compiler, root, out, run):
     version = run("rustc", "-vV", limit=4096).decode("utf-8").strip()
     require(f"host: {native.HOST}" in version.splitlines(), "wrong A1 rustc host")
     info = native.type_units(work, run, version, models, units)
-    inputs = {f"lean/{m}.lean": (work / f"{m}.lean").read_bytes() for m in CHECKER}
+    inputs = {f"lean/{m}.lean": (work / f"{m}.lean").read_bytes() for m in (*CHECKER, "A1Corpus")}
     inputs.update({name: (native.ROOT / name).read_bytes() for name in
                    (*native.DRIVER_INPUTS, *native.SOURCE_CHECKER, "tools/a1.py", "contracts/claims.json")})
     planned = plan(models, info, replay.identity(inputs))
     rust_corpus(run, work, models, corpus)
     packet = produce(compiler, root, out)
     rows = consume(work, isolated, packet, models)
-    require(paths == requested(native.ROOT) and all(sources[k] == native.read_unit(units[k]) ==
-            storage.read_regular(p, r0.MAX_SOURCE, "A1 source") for k, p in paths.items())
-            and all((native.ROOT / k).read_bytes() == v for k, v in inputs.items()), "A1 inputs changed")
+    require(paths == requested(native.ROOT), "A1 scope changed")
+    for name, path in paths.items():
+        require(sources[name] == storage.read_regular(units[name], r0.MAX_SOURCE, "staged A1 source")
+                == storage.read_regular(path, r0.MAX_SOURCE, "A1 source"), f"A1 source changed: {name}")
+    for key, original in inputs.items():
+        path = native.ROOT / key
+        require(path.is_file() and path.resolve() == path and path.read_bytes() == original,
+                f"A1 checker changed: {key}")
     receipt = dict(profile=PROFILE, subject=planned["subject"], graph=source_decision.ref("graph", planned["roots"]),
                    packet=sha256(packet).hexdigest(), corpus=sha256(corpus).hexdigest(), roots=rows)
     print("A1 replay " + json.dumps(receipt, sort_keys=True), flush=True)
