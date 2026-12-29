@@ -7,7 +7,7 @@ open Lean
 
 def maxWidth : Nat := 130
 
-private def ascii (s : String) : List Nat := s.toUTF8.data.toList.map UInt8.toNat
+def ascii (s : String) : List Nat := s.toUTF8.data.toList.map UInt8.toNat
 
 private def decimal (n : Nat) : Bool := decide (48 ≤ n ∧ n ≤ 57)
 
@@ -17,8 +17,10 @@ private def hexDigit (n : Nat) : Bool :=
 private def oneOf (role : String) (names : List String) : Bool :=
   names.any fun name => decide (role = name)
 
+def maxRecord : Nat := 1048576
+
 def limit (role : String) : Nat :=
-  if oneOf role ["request", "graph", "bundle"] then 1048576 else 16777216
+  if oneOf role ["request", "graph", "bundle"] then maxRecord else 16777216
 
 private def fixedKinds : List String :=
   ["request", "graph", "bundle", "model", "source", "mapping", "configuration",

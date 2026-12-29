@@ -1,4 +1,4 @@
-import Reference
+import RecordBinding
 
 open Lean Admission
 
@@ -11,6 +11,8 @@ run_cmd do
       ``Admission.Reference.encodedWidth, ``Admission.Reference.decodeComplete,
       ``Admission.Reference.decodeExact, ``Admission.Reference.uniqueReference,
       ``Admission.Reference.wireBinding, ``Admission.Reference.wireExact,
+      ``Admission.RecordBinding.accepts, ``Admission.RecordBinding.fixedLayout,
+      ``Admission.RecordBinding.acceptanceExact, ``Admission.RecordBinding.uniquePacket,
       ``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
       ``Admission.referenceBinding, ``Admission.requiredGoal, ``Admission.checkedCandidate,
       ``Admission.rowFacts, ``Admission.coverage, ``Admission.evidenceBound, ``Admission.premise,
@@ -50,6 +52,14 @@ private structure Sample where
   wire : Admission.Reference.WireLinks
   deriving FromJson
 
+private structure RecordCase where
+  caseId : Nat
+  batch : Batch
+  context : Admission.RecordBinding.Context
+  wire : Admission.Reference.WireLinks
+  packet : Admission.RecordBinding.Packet
+  deriving FromJson
+
 private structure Probe where
   caseId : Nat
   role : String
@@ -74,4 +84,10 @@ def main : IO Unit := do
   for probe in probes do
     let decoded := Admission.Reference.decode probe.role probe.raw
     let result := Json.mkObj [("caseId", toJson probe.caseId), ("reference", toJson decoded)]
+    IO.println result.compress
+  let records ← IO.FS.readFile "records.json"
+  let checks ← IO.ofExcept (Json.parse records >>= (fromJson? (α := Array RecordCase)))
+  for item in checks do
+    let accepted := Admission.RecordBinding.accepts item.batch item.context item.wire item.packet
+    let result := Json.mkObj [("caseId", toJson item.caseId), ("accepted", toJson accepted)]
     IO.println result.compress

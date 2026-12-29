@@ -84,12 +84,16 @@ def probes(records):
             yield f"{kind}-{label}", dict(role=role, raw=list(raw)), expected
 
 
+def literal(ref):
+    return dict(ref, sha256=list(ref["sha256"].encode("ascii")))
+
+
 def compare(probes, lines):
     require(len(lines) == len(probes), "incomplete J3 output")
     for index, ((name, _, expected), line) in enumerate(zip(probes, lines, strict=True)):
         actual = json.loads(line, object_pairs_hook=unique_object)
         if expected is not None:
-            expected = dict(expected, sha256=list(expected["sha256"].encode("ascii")))
+            expected = literal(expected)
         require(canonical(actual) == canonical(dict(caseId=index, reference=expected)),
                 f"reference disagreement: {name}")
 

@@ -1,4 +1,4 @@
-"""J1–J3 comparisons are development checks, never evidence for replay."""
+"""J1–J5 comparisons are development checks, never evidence for replay."""
 
 from collections import Counter
 from copy import deepcopy
@@ -196,7 +196,73 @@ class AdmissionTests(unittest.TestCase):
 
     def test_assurance_files_do_not_enter_public_replay(self):
         self.assertFalse(any("Admission" in path or "assurance" in path for path in native.CONSUMER_INPUTS))
-        self.assertTrue({"lean/Reference.lean", "tools/reference_checks.py"}.isdisjoint(native.CONSUMER_INPUTS))
+        self.assertTrue({"lean/Reference.lean", "lean/RecordBinding.lean",
+                         "tools/reference_checks.py"}.isdisjoint(native.CONSUMER_INPUTS))
+
+
+class RecordChecks(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        checks = list(assurance.record_cases())
+        cls.checks = {name: (case, result) for name, case, result in checks}
+        if len(checks) != len(cls.checks):
+            raise ValueError("duplicate record check")
+
+    def test_acceptance_and_limits(self):
+        self.assertEqual({name for name, (_, ok) in self.checks.items() if ok},
+                         {"model", "roots-63", "both", "wide", "eight"})
+        for name, count in (("model", 5), ("roots-63", 6), ("both", 12), ("wide", 96), ("eight", 6)):
+            case, _ = self.checks[name]
+            rows = case["batch"]["rows"]
+            self.assertEqual(len(rows), count)
+            names = case["context"]["names"]
+            self.assertEqual(len(names), len(set(names)))
+            for key, data in case["packet"].items():
+                record = evidence.decode(bytes(data))
+                self.assertEqual(record["kind"], key)
+                if key != "decision":
+                    self.assertEqual(reference_checks.literal(evidence.record_ref(key, record)),
+                                     case["batch"]["expected"][key])
+            decision = evidence.decode(bytes(case["packet"]["decision"]))
+            for row, finding in zip(rows, decision["findings"], strict=True):
+                self.assertEqual(names[row["goal"]["key"]["target"]], finding["target"])
+                self.assertEqual(finding["outcomes"], ["CHECKED"] * len(row["candidates"]))
+                self.assertEqual(finding["reasons"], ["CHECKED"])
+        self.assertEqual(len(self.checks["eight"][0]["batch"]["rows"][0]["candidates"]), 8)
+        self.assertEqual(len(self.checks["wide"][0]["context"]["names"]), 27)
+
+    def test_fixed_witness_and_single_record_mutations(self):
+        base, _ = self.checks["roots-63"]
+        for name, (case, ok) in self.checks.items():
+            if ok or name == "v1":
+                continue
+            with self.subTest(name=name):
+                fields = [k for k in base if base[k] != case[k]]
+                self.assertEqual(len(fields), 1)
+                if fields == ["packet"]:
+                    self.assertEqual(sum(v != case["packet"][k] for k, v in base["packet"].items()), 1)
+        for record, role in (("graph", "request"), ("bundle", "request"), ("bundle", "graph"),
+                             ("decision", "request"), ("decision", "graph"), ("decision", "bundle")):
+            case, ok = self.checks[f"{record}-{role}"]
+            self.assertFalse(ok)
+            before = bytes(base["packet"][record])
+            after = bytes(case["packet"][record])
+            self.assertEqual(len(before), len(after))
+            original = evidence.decode(before)
+            changed = evidence.decode(after)
+            self.assertEqual({k for k in original if original[k] != changed[k]}, {role})
+            self.assertEqual(case["wire"], base["wire"])
+
+    def test_exact_record_results(self):
+        checks = [("accepted", {}, True), ("refused", {}, False)]
+        yes = evidence.canonical(dict(caseId=0, accepted=True))
+        no = evidence.canonical(dict(caseId=1, accepted=False))
+        assurance.compare_records(checks, [yes, no])
+        for bad in ([yes], [no, yes], [yes, yes], [yes, no, no],
+                    [evidence.canonical(dict(caseId=0, accepted=1)), no],
+                    [yes, evidence.canonical(dict(caseId=1, accepted=False, extra=True))]):
+            with self.assertRaises(ValueError):
+                assurance.compare_records(checks, bad)
 
 
 class ReferenceProbes(unittest.TestCase):
