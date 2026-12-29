@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from tools import evidence
+from tools import evidence, trust
 from tools.evidence import canonical, reference
 from tools.repository import require, unique_object
 
@@ -136,9 +136,22 @@ def cases():
             decision["bundle"] = reference("bundle", canonical(bundle))
         yield name, records, approved, (), "INVALID"
 
+    # Simulate a revoked checker and a revoked premise independently of
+    # the issued decision. The Lean model receives no synthetic issue flag.
+    yield "revoked-checker", full, approved, (CHECKER["sha256"],), "INVALID"
     revoked = deepcopy(full)
-    revoked[3]["issues"] = ["REVOKED_CHECKER"]
-    yield "revoked", revoked, approved, (CHECKER["sha256"],), "INVALID"
+    payload = reference("proof", b"withdrawn domain proof")
+    revoked[2]["submissions"][1]["candidates"][0]["payload"] = payload
+    relink(revoked)
+    yield "revoked-premise", revoked, approved, (payload["sha256"],), "INVALID"
+
+    model = deepcopy(full)
+    model[0]["profile"] = "M0"
+    del model[0]["source"], model[0]["mapping"]
+    for rows in (model[1]["nodes"], model[2]["submissions"], model[3]["findings"]):
+        rows.pop(0)
+    relink(model)
+    yield "model", model, approved, (), "ACCEPTED"
 
 
 def corpus():
@@ -146,10 +159,19 @@ def corpus():
         request, graph, bundle, decision = records
         projected = project(records, approved, revoked)
         try:
+            if revoked:
+                policy = dict(checker=CHECKER["sha256"], plan=projected["expected"]["graph"],
+                              revoked=revoked, valid_from=0, expires=trust.MAX_EPOCH)
+                for row in bundle["submissions"]:
+                    for candidate in row["candidates"]:
+                        trust.eligible(policy, candidate["payload"]["sha256"])
             actual = evidence.derive_decision(request, graph, bundle, audit=decision["audit"],
                                               findings=decision["findings"], issues=decision["issues"])
             # Compare the supplied links even for a fully relinked mutation.
             evidence.check_chain(request, graph, bundle, dict(decision, disposition=actual["disposition"]))
+        except trust.Denied as exc:
+            require(revoked and str(exc) == "REVOKED", "unexpected trust failure")
+            expected = dict(disposition="INVALID")
         except ValueError as exc:
             require(str(exc) in {"open premise", "incorrect roots", "incorrect dependencies",
                                  "incorrect assumptions", "incorrect coverage", "stale link"}

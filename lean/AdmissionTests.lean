@@ -2,6 +2,20 @@ import Admission
 
 open Lean Admission
 
+#print axioms Admission.eligible
+#print axioms Admission.permitted
+#print axioms Admission.proved
+#print axioms Admission.counter
+#print axioms Admission.supports
+#print axioms Admission.soundRow
+#print axioms Admission.shape
+#print axioms Admission.valid
+#print axioms Admission.complete
+#print axioms Admission.evaluate
+#print axioms Admission.coverage
+#print axioms Admission.acyclic
+#print axioms Admission.evidenceBound
+
 -- Audit the transitive proof dependencies of the named results at build time.
 run_cmd do
   for name in [``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
