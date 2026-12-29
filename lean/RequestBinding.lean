@@ -31,9 +31,13 @@ private def targetOK (t : Target) : Bool :=
     lower (xs.headD 0) && xs.all fun x =>
       lower x || decide ((48 ≤ x ∧ x ≤ 57) ∨ x = 45 ∨ x = 95)
 
-private def orderedAfter (prev : String) : List Target → Bool
+-- Use the strict lexicographic order on lists of ASCII bytes. The
+-- String comparison goes through an array proof outside our axiom policy.
+private def orderedAfter (prev : Bytes) : List Target → Bool
   | [] => true
-  | t :: ts => targetOK t && decide (prev < t.target) && orderedAfter t.target ts
+  | t :: ts =>
+    let name := ascii t.target
+    targetOK t && decide (prev < name) && orderedAfter name ts
 
 private def scope (r : Request) : Bool :=
   match r.source, r.mapping with
@@ -48,7 +52,7 @@ def validRequest (r : Request) : Bool :=
     0 < r.targets.length ∧ r.targets.length ≤ 16 ∧
     allowed "contract" r.contract ∧ allowed "model" r.model ∧
     allowed "policy" r.policy ∧ allowed "semantics" r.semantics ∧
-    allowed "trust" r.trust) && scope r && orderedAfter "" r.targets
+    allowed "trust" r.trust) && scope r && orderedAfter [] r.targets
 
 private def binding (t : Target) : Bytes :=
   ascii "{\"configuration\":" ++ encode t.configuration ++

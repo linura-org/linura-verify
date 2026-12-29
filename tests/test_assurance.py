@@ -309,6 +309,14 @@ class RecordChecks(unittest.TestCase):
             if label == "both-configuration-swap":
                 self.assertNotEqual(assurance.request_intent(request), trial["intent"])
 
+    def test_target_order_is_strict_ascii(self):
+        for label in ("prefix", "dash", "digit", "underscore"):
+            for direction in ("ascending", "descending"):
+                _, result = self.requests[f"both-{label}-{direction}"]
+                self.assertEqual(result, dict(valid=direction == "ascending", matched=False, accepted=False))
+        for label in ("both-repeated", "both-duplicate-name", "both-reversed"):
+            self.assertFalse(self.requests[label][1]["valid"])
+
     def test_transport_preserves_every_batch_and_hides_results(self):
         data = json.loads(assurance.transport(self.records, self.trials))
         self.assertEqual(set(data), {"batches", "checks", "requests"})

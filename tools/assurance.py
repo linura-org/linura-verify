@@ -465,6 +465,12 @@ def request_variants(name, request):
             yield label, altered, canonical(altered)
         swapped = [dict(a, configuration=b["configuration"]), dict(b, configuration=a["configuration"])]
         yield "configuration-swap", request, canonical(dict(request, targets=swapped))
+        for label, left, right in (("prefix", "cpu", "cpu0"), ("dash", "a-", "a0"),
+                                   ("digit", "a9", "a_"), ("underscore", "a_", "aa")):
+            pair = [dict(a, target=left), dict(b, target=right)]
+            for suffix, targets in (("ascending", pair), ("descending", pair[::-1])):
+                changed = dict(request, targets=targets)
+                yield f"{label}-{suffix}", changed, canonical(changed)
 
 
 def request_result(case, ok, intent, raw):
