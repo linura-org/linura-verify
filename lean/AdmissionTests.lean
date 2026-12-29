@@ -16,7 +16,26 @@ run_cmd do
       ``Admission.rowFacts, ``Admission.coverage, ``Admission.evidenceBound, ``Admission.premise,
       ``Admission.allEligible, ``Admission.noConflict, ``Admission.transitive, ``Admission.acyclic] do
     for ax in (← Lean.collectAxioms name) do
-      if ax != ``propext then logError m!"unexpected axiom {ax} in {name}"
+      if ax != ``propext then
+        -- Report a bounded dependency path to help locate the first offending lemma.
+        -- Only collectAxioms above decides whether the audit fails.
+        let mut path := #[name]
+        let mut current := name
+        for _ in [:12] do
+          let some info := (← getEnv).find? current | break
+          let deps := match info with
+            | .thmInfo t => t.value.getUsedConstants
+            | .defnInfo d => d.value.getUsedConstants
+            | _ => #[]
+          let mut next := none
+          for dep in deps do
+            if !path.contains dep && (← Lean.collectAxioms dep).contains ax then
+              next := some dep
+              break
+          let some dep := next | break
+          path := path.push dep
+          current := dep
+        logError m!"unexpected axiom {ax} in {name} via {path}"
 
 private def label : Verdict → String
   | .accepted => "ACCEPTED"

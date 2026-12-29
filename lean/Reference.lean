@@ -100,6 +100,26 @@ theorem malformed (role : String) (raw : Array Nat)
   | none => rfl
   | some r => exact False.elim (h r (decodeSound role raw r outcome).2)
 
+-- Use structural induction for the last digit, keeping the proof within
+-- the admission model's axiom policy.
+private theorem appendDigit (xs : List Nat) (d acc : Nat)
+    (valid : xs.all decimal = true) (last : decimal d = true) :
+    (xs ++ [d]).all decimal = true ∧
+    (xs ++ [d]).foldl accumulate acc = accumulate (xs.foldl accumulate acc) d := by
+  induction xs generalizing acc with
+  | nil =>
+    change (decimal d && true) = true ∧ accumulate acc d = accumulate acc d
+    rw [last]
+    exact ⟨rfl, rfl⟩
+  | cons x xs ih =>
+    change (decimal x && xs.all decimal) = true at valid
+    obtain ⟨head, tail⟩ := Bool.and_eq_true_iff.mp valid
+    obtain ⟨ok, value⟩ := ih (accumulate acc x) tail
+    refine ⟨?_, value⟩
+    change (decimal x && (xs ++ [d]).all decimal) = true
+    rw [head, ok]
+    rfl
+
 -- Establish the bound and inverse for every decimal width, including
 -- internal zeroes. Fuel zero represents only the empty high part of zero.
 private theorem digitFacts (fuel n : Nat) (h : n < 10 ^ fuel) :
@@ -128,14 +148,11 @@ private theorem digitFacts (fuel n : Nat) (h : n < 10 ^ fuel) :
     change (high ++ [48 + n % 10]).length ≤ fuel + 1 ∧
       (high ++ [48 + n % 10]).all decimal = true ∧
       (high ++ [48 + n % 10]).foldl accumulate 0 = n
-    refine ⟨?_, ?_, ?_⟩
+    obtain ⟨valid, value⟩ := appendDigit high _ 0 first.2.1 last
+    refine ⟨?_, valid, ?_⟩
     · rw [List.length_append]
       exact Nat.succ_le_succ first.1
-    · rw [List.all_append, first.2.1]
-      change (true && (decimal (48 + n % 10) && true)) = true
-      rw [last]
-      rfl
-    · rw [List.foldl_append, first.2.2]
+    · rw [value, first.2.2]
       change n / 10 * 10 + (48 + n % 10 - 48) = n
       rw [Nat.add_comm 48, Nat.add_sub_cancel, Nat.mul_comm, Nat.add_comm, Nat.mod_add_div]
 
