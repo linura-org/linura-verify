@@ -64,7 +64,7 @@ theorem checkExact (hash : Digest) (b : Batch) (c : Context) (r : Request)
       resolves hash (required b c r) (recordBytes raw p) xs := by
   unfold check
   cases h : RecordIdentity.check hash b c r raw w p with
-  | none => exact ⟨fun e => nomatch e, fun e => nomatch e.1⟩
+  | none => exact ⟨fun e => (nomatch e), fun e => nomatch e.1⟩
   | some found =>
     change (if resolves hash (required b c r) (recordBytes raw p) xs then some found else none) =
       some d ↔ _
@@ -72,7 +72,7 @@ theorem checkExact (hash : Digest) (b : Batch) (c : Context) (r : Request)
     · rename_i ok
       exact ⟨fun e => ⟨e, ok⟩, fun e => e.1⟩
     · rename_i bad
-      exact ⟨fun e => nomatch e, fun e => (bad e.2).elim⟩
+      exact ⟨fun e => (nomatch e), fun e => (bad e.2).elim⟩
 
 theorem declared {hash : Digest} {refs : List ContentRef} {metadata : Nat} {xs : List Binding}
     (ok : resolves hash refs metadata xs) (x : Binding) (hx : x ∈ xs) :
@@ -84,5 +84,27 @@ theorem resolved {hash : Digest} {refs : List ContentRef} {metadata : Nat} {xs :
     ∃ x ∈ xs, x.ref = ref ∧ matchesRef hash x := by
   obtain ⟨x, hx, eq⟩ := someMember (every ok.2.2.1 ref hr)
   exact ⟨x, hx, of_decide_eq_true eq, (declared ok x hx).2⟩
+
+-- Uniqueness holds within this snapshot even for a constant digest.
+theorem uniqueBinding {xs : List Binding} (distinct : (xs.map key).Nodup) :
+    ∀ a ∈ xs, ∀ b ∈ xs, key a = key b → a = b := by
+  induction xs with
+  | nil =>
+    intro a ha
+    cases ha
+  | cons x xs ih =>
+    change List.Pairwise (fun u v => u ≠ v) (key x :: xs.map key) at distinct
+    cases distinct with
+    | cons apart rest =>
+      intro a ha b hb eq
+      cases ha with
+      | head =>
+        cases hb with
+        | head => rfl
+        | tail _ h => exact (apart _ (mapIn (f := key) h) eq).elim
+      | tail _ h =>
+        cases hb with
+        | head => exact (apart _ (mapIn (f := key) h) eq.symm).elim
+        | tail _ k => exact ih rest _ h _ k eq
 
 end Admission.ObjectResolution

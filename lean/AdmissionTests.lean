@@ -24,6 +24,7 @@ run_cmd do
       ``Admission.ObjectResolution.required, ``Admission.ObjectResolution.resolves,
       ``Admission.ObjectResolution.check, ``Admission.ObjectResolution.checkExact,
       ``Admission.ObjectResolution.declared, ``Admission.ObjectResolution.resolved,
+      ``Admission.ObjectResolution.uniqueBinding,
       ``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
       ``Admission.referenceBinding, ``Admission.requiredGoal, ``Admission.checkedCandidate,
       ``Admission.rowFacts, ``Admission.coverage, ``Admission.evidenceBound, ``Admission.premise,
@@ -137,14 +138,20 @@ private def checkObjectLimits : IO Unit := do
     throw (IO.userError "wrong direct inventory limits")
   -- Even with an uninformative digest, reject conflicting lengths.
   let digest := List.replicate 64 48
-  let a : ObjectResolution.Binding := ⟨⟨"proof", 1, 1, digest⟩, #[0]⟩
-  let b : ObjectResolution.Binding := ⟨⟨"proof", 1, 2, digest⟩, #[0, 255]⟩
+  let a : Binding := ⟨⟨"proof", 1, 1, digest⟩, #[0]⟩
+  let b : Binding := ⟨⟨"proof", 1, 2, digest⟩, #[0, 255]⟩
   let hash : RecordIdentity.Digest := fun _ => digest
-  if !(decide (ObjectResolution.resolves hash [a.ref, a.ref] 4 [a])) ||
-      decide (ObjectResolution.resolves hash [a.ref, b.ref] 4 [a, b]) then
+  if !(decide (resolves hash [a.ref, a.ref] 4 [a])) ||
+      !(decide (resolves hash [b.ref] 4 [b])) ||
+      decide (resolves hash [a.ref, b.ref] 4 [a, b]) ||
+      decide (resolves hash [a.ref] 67108864 [a]) ||
+      decide (resolves (fun _ => []) [a.ref] 4 [a]) then
     throw (IO.userError "ambiguous direct inventory")
-  for raw in [#[], #[256], #[0, 1]] do
-    if decide (ObjectResolution.matchesRef hash { a with raw := raw }) then
+  let empty : Binding := ⟨⟨"proof", 1, 0, digest⟩, #[]⟩
+  let invalid : List Binding := [empty, { a with raw := #[256] }, { a with raw := #[0, 1] },
+    { a with ref := { a.ref with revision := 2 } }]
+  for x in invalid do
+    if decide (matchesRef hash x) then
       throw (IO.userError "accepted invalid object bytes")
 
 private structure Probe where

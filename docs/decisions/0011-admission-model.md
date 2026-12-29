@@ -119,7 +119,7 @@ The consumer supplies an inventory for one evaluation. J8 derives the required r
 | `resolved` | Every required reference has a local binding with the full reference, exact length and digest computed over the v1 frame. |
 | `declared` | Every supplied binding is required and passes the byte checks. |
 
-The inventory key omits length so two declarations with the same kind, revision and digest cannot hide a length conflict. The [v1 limits](../evidence-format.md#bytes-and-limits) include the four records and the actual sizes of the distinct external objects. A missing object and an invalid one both withhold the reference. Assigning a failure disposition remains separate work.
+The `uniqueBinding` theorem shows that any two bindings with the same key in a passing snapshot are equal. This claim is local to one snapshot. The inventory key omits length so two declarations with the same kind, revision and digest cannot hide a length conflict. The [v1 limits](../evidence-format.md#bytes-and-limits) include the four records and the actual sizes of the distinct external objects. A missing object and an invalid one both withhold the reference. Assigning a failure disposition remains separate work.
 
 The [Python comparison](../../tools/object_checks.py) walks decoded records independently of the typed projection. It tests missing and changed objects, extra bindings, repeated uses, reordered inputs and multi-target requests. The Lean driver also checks conflicting lengths under a constant test digest.
 

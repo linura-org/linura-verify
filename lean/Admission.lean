@@ -183,7 +183,7 @@ private theorem partsOf {a b : Bool} (h : (a && b) = true) : a = true ∧ b = tr
 
 -- These directions alone are needed for the admission proofs. Derive
 -- them by structural induction to keep the dependency audit constructive.
-private theorem mapIn {α β : Type} {f : α → β} {xs : List α} {x : α}
+theorem mapIn {α β : Type} {f : α → β} {xs : List α} {x : α}
     (h : x ∈ xs) : f x ∈ xs.map f := by
   induction h with
   | head => exact List.Mem.head _
