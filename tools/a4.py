@@ -64,7 +64,8 @@ class ModuleParser(a2.DirectCalls):
 
     def starts_call(self):
         return (self.word in ("crate", "self", "super") or
-                (r0.NAME.fullmatch(self.word) and self.tokens[self.index + 1][0] in ("(", ":")))
+                (self.word not in r0.EXCLUDED_NAMES and r0.NAME.fullmatch(self.word)
+                 and self.tokens[self.index + 1][0] in ("(", ":")))
 
     def argument(self, depth):
         if self.starts_call():
@@ -253,8 +254,12 @@ def extract(files, roots):
             program.append([name, [[indices[c["callee"]], *c["args"]] for c in calls]])
         else:
             program.append([name, *row["parameters"], row["bindings"], row["result"]])
+    # Roots describe the requested scope. Retain the whole checked inventory
+    # so disconnected items cannot disappear from the subject.
+    forward = {k: {callee for _, callee in fact.edges} for k, fact in graph.items()}
+    reachable = {k: sorted(indices[v] for v in incremental.closure([k], forward)) for k in roots}
     return dict(profile=PROFILE, files={k: reference("source", v) for k, v in sorted(files.items())},
-                functions=functions, roots=list(roots), order=list(order), program=program)
+                functions=functions, roots=list(roots), reachable=reachable, order=list(order), program=program)
 
 
 def read_crate(folder):

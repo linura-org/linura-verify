@@ -170,6 +170,8 @@ class Parser:
 
     def unit(self, entry):
         self.take("pub")
+        if not isinstance(entry, str):
+            self.fail("wrong entry point")
         result = self.function(entry)
         if self.word:
             self.fail("trailing item", "UNSUPPORTED")

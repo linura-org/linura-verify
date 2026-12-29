@@ -29,6 +29,7 @@ class Extraction(unittest.TestCase):
         self.assertEqual(evidence.canonical(result), evidence.canonical(other))
         self.assertEqual(set(result["functions"]), set(a4_checks.SPEC))
         self.assertEqual(result["roots"], list(a4_checks.ROOTS))
+        self.assertEqual(result["reachable"], {"twice": [0, 1, 2, 3], "backward::pair": [0, 1, 2, 3, 4]})
         for name, row in result["functions"].items():
             source = self.files[row["file"]]
             self.assertIn(("fn " + row["entry"] + "(").encode(), source[slice(*row["span"])])
@@ -64,6 +65,8 @@ class Extraction(unittest.TestCase):
         right = b"/* a /* fn fake */ b */ // hidden\r\n" + left
         a, b = plan(left), plan(right)
         self.assertEqual(a["program"], b["program"])
+        self.assertEqual(a["reachable"], {"start": [a["order"].index("start")]})
+        self.assertIn("unused", a["order"])
         self.assertNotEqual(a["files"], b["files"])
         self.assertEqual(b["functions"]["start"]["span"][0], right.index(b"pub"))
         for roots in ([], ["missing"], ["start", "start"]):
@@ -82,6 +85,21 @@ class Extraction(unittest.TestCase):
                 plan(start + bad)
             self.assertEqual(caught.exception.entry, "lib.rs")
             self.assertGreaterEqual(caught.exception.offset, len(start))
+
+    def test_discovery_does_not_relax_the_single_entry_contract(self):
+        unit = fn("start", "a")
+        self.assertEqual(r0.Parser(unit).unit("start")["entry"], "start")
+        for expected in (None, "", "other"):
+            with self.assertRaisesRegex(r0.SourceError, "wrong entry point"):
+                r0.Parser(unit).unit(expected)
+        with self.assertRaisesRegex(r0.SourceError, "trailing item"):
+            r0.Parser(unit + fn("other", "a")).unit("start")
+
+    def test_parenthesized_arithmetic_remains_a_leaf(self):
+        unit = fn("start", "if (a) > b { a } else { b }")
+        result = plan(unit)["functions"]["start"]
+        self.assertEqual(result["result"], r0.Parser(unit).unit("start")["result"])
+        self.assertEqual(result["calls"], [])
 
     def test_cycles_and_exponential_work(self):
         with self.assertRaisesRegex(r0.SourceError, "recursive"):
