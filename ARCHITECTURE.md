@@ -79,7 +79,7 @@ Minimize this base by separating search from checking, replaying declarations in
 
 ### Checking the admission rules
 
-The [Lean composition theorem](lean/SourceClaims.lean) connects a source mapping and a model proof. The [Python decision procedure](tools/evidence.py) checks how findings cover a request. Track J will model the [admission contract](docs/admission.md#3-decision-procedure) in Lean. The proof must distinguish the rules for typed records from the decoder and the kernel that supply their inputs.
+The [Lean composition theorem](lean/SourceClaims.lean) connects a source mapping and a model proof. The [Python decision procedure](tools/evidence.py) checks how findings cover a request. The [J1 model](docs/decisions/0011-admission-model.md) proves coverage, dependency descent, evidence eligibility and precedence for typed inputs in Lean. The [admission contract](docs/admission.md#3-decision-procedure) also covers the decoder, kernel and policy checks that supply those inputs.
 
 - **Coverage.** Given valid kernel findings, prove that `ACCEPTED` implies a nonempty set of required roots for every requested target. Each root, bridge and transitive premise must have matching evidence under the approved semantics and assumptions. A fact from another subject needs a checked bridge. No import can justify itself.
 - **Policy.** Prove that each accepted finding binds to the submitted evidence and an eligible checker. A missing premise, a revoked dependency or a conflict precludes acceptance. Prove the specified disposition precedence for mixed failures.

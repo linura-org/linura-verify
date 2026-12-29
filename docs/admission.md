@@ -43,6 +43,8 @@ A proof-carrying profile requires a replayable proof or an explicitly allowed ch
 
 ## 3. Decision procedure
 
+The [J1 assurance record](decisions/0011-admission-model.md) identifies which rules have typed proofs, which have differential tests and which remain assumptions.
+
 1. Read local policy and trust data first. Validate supported versions, requested scope, eligibility and resource limits. Reject profile downgrades.
 2. Decode the candidate as untrusted data under size, depth and count limits. Resolve the complete required input inventory offline. Recompute every identity and compare it with the independent subject.
 3. Reconstruct the required graph from the approved contract, subject and profile. Check coverage for all selected entry points and configurations. Reject empty mandatory sets, missing roots, omitted reachable behavior, unbound imports and circular justification. Reduce recursive reasoning to a separately checked induction theorem.

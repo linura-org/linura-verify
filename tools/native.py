@@ -736,6 +736,9 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
                           f"for {len(decision['findings'])} obligations.", flush=True)
                 print("R0 evaluations " + json.dumps(results, sort_keys=True), flush=True)
             return plans, results
+        from tools import assurance
+
+        assurance.run(compiler, root, out / "assurance", run_tool)
         run("rustc", "-vV")
         check_version("cargo", f"cargo {rust} ", env, root)
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
