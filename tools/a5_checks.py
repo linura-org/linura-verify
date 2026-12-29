@@ -103,13 +103,26 @@ def controls(rows):
     altered = deepcopy(rows)
     altered[by_name["below"]][2][:2] = reversed(altered[by_name["below"]][2][:2])
     yield rows, altered
-    for name, change in (("below", lambda r: r[1].__setitem__(1, 2)),
-                         ("advance", lambda r: r[1].pop()),
-                         ("reflect", lambda r: r[1].__setitem__(0, 5)),
-                         ("ceiling", lambda r: r[2][0].__setitem__(3, 2**128)),
-                         ("minimum", lambda r: r[2][-1].__setitem__(1, by_name["minimum"]))):
+    # Mutate call operands without changing the callee or declared result.
+    args = rows[by_name["minimum"]][2]
+    for code in (args[1:], [args[0], *args], [*args[:1], args[2], args[1], *args[3:]],
+                 [*args[:-1], [a5.CALL, by_name["minimum"]]], [*args[:-1], [*args[-1], 0]]):
         altered = deepcopy(rows)
-        change(altered[by_name[name]])
+        altered[by_name["minimum"]][2] = code
+        yield altered, altered
+
+    for name, target, value in (
+            ("below", (1, 1), 2),                    # signedness
+            ("reflect", (1, 0), 5),                  # wrong result
+            ("ceiling", (2, 0, 3), 2**128),          # literal out of range
+            ("advance", (2, 3, 1), 3),               # wrong local type
+            ("conditional", (2, 4, 1), 0),           # incompatible else arm
+            ("debit", (2, 2, 0), a5.STORE + 1)):    # unknown opcode
+        altered = deepcopy(rows)
+        node = altered[by_name[name]]
+        for index in target[:-1]:
+            node = node[index]
+        node[target[-1]] = value
         yield altered, altered
 
 
@@ -160,15 +173,18 @@ def exercise(work, stage, build, isolated, execute, run, parent):
     count = expected.count(b"\n")
     with phase("a5.corpus", subject=subject, cases=count):
         grids_path = work / "grids.json"
-        grids_path.write_bytes(canonical(cases))
+        grid_data = canonical(cases)
+        grids_path.write_bytes(grid_data)
         actual = execute("A5Corpus.lean", cwd=work, limit=len(expected))
         require(actual == expected, "A5 interpreter disagreement")
         rust = expected.replace(b"overflow", b"fault").replace(b"underflow", b"fault")
         for observed in a1.rust_outputs(run, crate, driver(order, cases), len(rust)):
             require(observed == rust, "A5 Rust disagreement")
-        require(grids_path.read_bytes() == canonical(cases)
-                and (work / "expected.json").read_bytes() == canonical(plan["program"]), "A5 workload changed")
-    require(files == a4.read_crate(folder) and source.read_bytes() == files["lib.rs"], "A5 source changed")
+        require(storage.read_regular(grids_path, len(grid_data), "A5 grid") == grid_data
+                and native.read_packet(work / "expected.json", completed=True) == canonical(plan["program"]), "A5 workload changed")
+    staged = storage.read_regular(source, r0.MAX_SOURCE, "A5 source")
+    require(files == a4.read_crate(folder) == {"lib.rs": staged}
+            and plan == a5.extract(files, list(SPEC)), "A5 source changed")
     for key, value in inputs.items():
         require(storage.read_regular(native.ROOT / key, len(value), "A5 checker") == value, "changed A5 checker")
     return dict(profile=a5.PROFILE, subject=subject, checker=checker, report=report, exhaustive=full,

@@ -65,7 +65,7 @@ def binary {ctx} (op : Nat) (left right : Code ctx) : Option (Code ctx) := do
     return ⟨1, fun env => do
       let a ← left.run env
       let b ← rhs env
-      checked 1 (if a.val > b.val then 1 else 0)⟩
+      checked 1 (if a.val ≤ b.val then 0 else 1)⟩
   return ⟨left.ty, fun env => do
     let a ← left.run env
     let b ← rhs env
@@ -76,7 +76,7 @@ def selectArm {ctx} (test yes no : Code ctx) : Option (Code ctx) := do
   let other ← no.expect yes.ty
   return ⟨yes.ty, fun env => do
     let v ← condCode env
-    if v.val == 1 then yes.run env else other env⟩
+    if 1 ≤ v.val then yes.run env else other env⟩
 
 /-- Only an exact ordered signature can construct the callee frame.
     Run arguments from left to right, stopping at the first fault. -/
@@ -95,38 +95,40 @@ def pack {ctx} : (ts : List Nat) → List (Code ctx) →
 
 abbrev Steps := List (List Nat)
 
+-- The pinned Lean version implements List indexing with a sparse matcher
+-- that requires classical choice. Use the constructive list operations here.
+private def lookup {α : Type} (xs : List α) (i : Nat) := (xs.drop i).head?
+
 /-- Postfix operands are deferred computations. A store forces exactly one
     initializer before extending the caller frame. Unselected arms stay lazy. -/
 def build (prior : List Function) (ctx : List Nat) (stack : List (Code ctx)) :
     Steps → Option (Code ctx)
   | [] => if stack.length == 1 then stack.head? else none
   | op :: rest => do
-    -- Dispatch by tag and check exact operand counts. Avoid sparse pattern
-    -- matchers whose generated bit operations can import classical axioms.
     let tag ← op.head?
     if tag == 0 then
       guard (op.length == 4)
-      let t ← op[1]?
-      let sign ← op[2]?
-      let n ← op[3]?
+      let t ← lookup op 1
+      let sign ← lookup op 2
+      let n ← lookup op 3
       guard (t < 12 && sign < 2 && (sign == 0 || (n > 0 && t > 1 && t % 2 == 1)))
       match checked t (if sign == 0 then Int.ofNat n else -Int.ofNat n) with
       | .error _ => none
       | .ok v => build prior ctx (⟨t, fun _ => .ok v⟩ :: stack) rest
     else if tag == 1 then
       guard (op.length == 2)
-      let v ← load ctx (← op[1]?)
+      let v ← load ctx (← lookup op 1)
       build prior ctx (v :: stack) rest
     else if tag == 6 then
       guard (op.length == 2)
-      let i ← op[1]?
-      let f ← prior[i]?
+      let i ← lookup op 1
+      let f ← lookup prior i
       let args ← pack f.args (stack.take f.args.length).reverse
       let call : Code ctx := ⟨f.result, fun env => do f.run (← args env)⟩
       build prior ctx (call :: stack.drop f.args.length) rest
     else if tag == 7 then
       guard (op.length == 2 && stack.length == 1)
-      let t ← op[1]?
+      let t ← lookup op 1
       let value ← stack.head?
       let init ← value.expect t
       let body ← build prior (t :: ctx) [] rest
@@ -136,9 +138,9 @@ def build (prior : List Function) (ctx : List Nat) (stack : List (Code ctx)) :
     else
       guard (op.length == 1 && 2 ≤ tag && tag ≤ 5)
       let right ← stack.head?
-      let left ← stack[1]?
+      let left ← lookup stack 1
       if tag == 5 then
-        let v ← selectArm (← stack[2]?) left right
+        let v ← selectArm (← lookup stack 2) left right
         build prior ctx (v :: stack.drop 3) rest
       else
         let v ← binary tag left right

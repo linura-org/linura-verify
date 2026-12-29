@@ -208,7 +208,6 @@ class Crate:
             slots.append(lower(e))
         return calls
 
-
     def encode(self, name, functions, indices):
         row = functions[name]
         if row["calls"]:

@@ -54,6 +54,23 @@ class ScalarSignatures(unittest.TestCase):
             self.assertEqual((name, sig), ("f", [1] * (size + 1)))
             self.assertEqual(ops, [[1, 0], [7, 1], [1, size], [7, 1], [1, 0], [1, 2], [1, 1], [5]])
 
+    def test_call_arity_and_instruction_budgets(self):
+        for size in range(33):
+            types = [a5.TYPES[i % len(a5.TYPES)] for i in range(size)]
+            params = ",".join(f"p{i}:{ty}" for i, ty in enumerate(types))
+            args = ",".join(f"p{i}" for i in reversed(range(size)))
+            target = ",".join(f"p{i}:{ty}" for i, ty in enumerate(reversed(types)))
+            program = extract(f"fn g({target}){{}} fn f({params}){{g({args})}}")["program"]
+            self.assertEqual(program[-1][-1], [[1, i] for i in reversed(range(size))] + [[6, 0]])
+        with self.assertRaisesRegex(r0.SourceError, "arity limit"):
+            extract("fn g(){} fn f(){g(" + "()," * 33 + ")}")
+        body = "".join(f"let a{i}:()=();" for i in range(255))
+        self.assertEqual(len(extract("fn f(){" + body + "}")["program"][0][-1]), 511)
+        with self.assertRaisesRegex(r0.SourceError, "expression budget"):
+            extract("fn f(){" + body + "let extra:()=();}")
+        with self.assertRaisesRegex(r0.SourceError, "nested call limit"):
+            extract("fn g(x:()){} fn f(){" + "g(" * 33 + "()" + ")" * 33 + "}")
+
     def test_no_implicit_coercions_or_unchecked_branches(self):
         for expr in ("x + y", "flag + flag", "x > flag", "if x {x} else {x}", "if true {x} else {y}",
                      "if true {x} else {g(y,flag)}", "g(flag,x)", "g(x)", "g(x,flag,x)", "g(x,1u8)",
@@ -64,6 +81,19 @@ class ScalarSignatures(unittest.TestCase):
         for ty in ("usize", "isize", "f64", "u256", "char", "&u32", "[i8;2]"):
             with self.assertRaisesRegex(r0.SourceError, "UNSUPPORTED"):
                 extract(f"fn f(x:{ty})->{ty}{{x}}")
+
+    def test_existing_byte_graph_has_identical_resolution(self):
+        files = a4.read_crate(native.ROOT / "profiles/a4")
+        old, new = (profile.extract(files, ["twice"]) for profile in (a4, a5))
+        for key in ("files", "roots", "order", "reachable"):
+            self.assertEqual(old[key], new[key])
+        for name, row in old["functions"].items():
+            typed = new["functions"][name]
+            for key in ("entry", "source", "declarations", "uses", "file", "span", "parameters", "public"):
+                self.assertEqual(row[key], typed[key])
+            self.assertEqual(typed["signature"], dict(parameters=["u8", "u8"], result="u8"))
+            for call, edge in zip(row["calls"], typed["calls"], strict=True):
+                self.assertEqual(edge, dict(callee=call["callee"], span=call["span"], arity=2))
 
     def test_default_remains_a4(self):
         folder = native.ROOT / "profiles/a5"
@@ -90,6 +120,7 @@ class ScalarSignatures(unittest.TestCase):
         self.assertEqual(faults, {"overflow": 12, "underflow": 18})
         rows = plan["program"]
         controls = list(a5_checks.controls(rows))
-        self.assertEqual(len(controls), 6)
+        self.assertEqual(len(controls), 12)
+        self.assertEqual(len({evidence.canonical(row) for _, row in controls}), 12)
         for _, submitted in controls:
             self.assertNotEqual(submitted, rows)
