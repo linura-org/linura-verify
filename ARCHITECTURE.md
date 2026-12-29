@@ -44,6 +44,14 @@ A **profile** fixes the supported constructs, semantics, mandatory claims, permi
 
 A **claim** is a typed proposition about one subject. The consumer reconstructs its statement from approved inputs. The individual theorem, its dependencies, and the justification connecting it to the requested subject must all check. A theorem about a model is useful even when that connection remains open. Report it at model scope.
 
+### Reviewing the top-level theorem
+
+Start each profile review with the guarantee a caller needs. For each requested target, use the approved contract and plan to show the exact theorem beside a short reading in terms of inputs, observable behavior, failures and progress. Expand definitions and imports on demand, all the way to the [trusted computing base](#trusted-computing-base). Keep bounds, residual assumptions and exclusions visible even in the short reading. The formal statement governs replay.
+
+For example, [`credit`](docs/first-profile.md#saturating-addition) must return the smaller of 255 and the mathematical sum, without errors or external effects, for every byte pair under R0 with adequate resources. The [constant 255 implementation](examples/check_design.py) stays in range but fails at `(0, 0)`. The generic [`R0.compose`](lean/SourceClaims.lean) takes the specification as a parameter. Follow `Fixtures.credit` from the [consumer's goal table](lean/ProofReplay.lean) through [source replay](lean/SourceReplay.lean) to the [instantiated theorem](lean/SourceBridge.lean). The guarantee stops at the interpreted source.
+
+Have the requirement owner and an independent reviewer read the instantiated statement together. Ask which unwanted behavior it still permits and which valid inputs it rules out. Record the answers, witnesses and unresolved questions in the existing review record. Simplify opaque definitions without weakening the claim. Line and path coverage cannot settle whether the requirement is right.
+
 ## Data flow and trust boundaries
 
 ```mermaid
@@ -75,7 +83,7 @@ For each claim list everything whose incorrect behavior could make a false claim
 
 The initial model profile trusts the reviewed domain and model, a pinned Lean kernel with a declared foundational axiom set, statement reconstruction and the replay host. Source claims add a source semantics and correspondence check. An ordinary compiler introduces a further trust dependency for executable use. A reproducible build establishes artifact identity, never semantic equivalence by itself.
 
-Minimize this base by separating search from checking, replaying declarations in a clean environment and replacing trusted translations with checked refinements. Multiple tools agreeing is useful diagnostic evidence. Shared front ends and common semantic mistakes can make them agree incorrectly.
+Keep search outside the checker and replay declarations in a clean environment. To retire a trust assumption, trace every affected root to the proof or independent check that replaces it. Include the replacement's own dependencies. A checked translation may remove the translator from the trusted base while retaining a decoder and kernel. A shared front end remains a common assumption even when two checkers agree. Keep the original dependency visible wherever a path still relies on it.
 
 ### Checking the admission rules
 
@@ -100,6 +108,8 @@ Run the [existing vectors](contracts/vectors/README.md) and mutations through th
 ## Specifications and change control
 
 Maintain stable requirement IDs linked to a controlled specification revision, positive and negative examples, owner, review record, formal clauses and produced obligations. Specify preconditions, return values, permitted mutations, exceptional exits and progress. For systems include allowed traces, external calls, persistence ordering, failure injection points and recovery.
+
+Give each shared interface one authoritative definition per revision in the consumer's versioned contract inventory. Pin its definitions, imports and semantics with the [existing content references](docs/evidence-format.md#content-references). Resolve both sides offline. If revisions differ, require a [checked compatibility proof](#compilation-and-composition) for the intended use. A worker's private model is a proposal. Preserve old revisions for replay and follow [reverse dependencies](#reusing-evidence-across-changes) when a shared definition changes, even if its name and printed signature survive.
 
 Before proof search, check satisfiability where decidable, require witnesses for mandatory cases, and test a deliberately wrong implementation. A witness establishes nonemptiness only. Review missing behaviors separately. For example, a contract constraining only successful responses can admit a service that always returns an error.
 
@@ -197,7 +207,13 @@ The [local store](docs/decisions/0009-local-evidence.md#invalidation) shares pro
 
 ## Compilation and composition
 
-Compose a component only when its caller establishes its preconditions, its guarantees imply the caller's needs and the two agree about effects, resource ownership and failure modes. Bind every imported fact to its exact contract. Use an explicit induction, invariant or assume-guarantee proof for recursive components. Cyclic references alone cannot discharge one another.
+For a system claim, derive a theorem about the requested external behavior in a common proof assistant (Lean for the reference path). Use the existing plan and [bridge rules](docs/admission.md#3-decision-procedure) to connect each local result to that theorem. Checking the inventory of statements establishes which claims are present. Composition establishes what follows from them.
+
+1. Bind each import to its exact contract. Check that the caller establishes the provider's preconditions and every permitted provider outcome satisfies the caller's requirements. For a drop-in replacement, prove that old valid calls remain valid and new guarantees imply the old ones on those calls. Preserve effects, ownership, failures and required progress. For recursive components use induction, an invariant or a checked assume-guarantee rule. A cycle of references cannot discharge itself.
+2. For each external tool, replay proof terms or validate permitted certificates. Prove that the translated result entails the required proposition in the common logic. Bind both interpretations, the direction of implication and the observations preserved. An adapter's success report cannot discharge a bridge.
+3. Discharge internal premises with the connected proofs. Keep discharged contracts in the audit trail and remove them from the assumptions of the external theorem. Expose every remaining approved premise and every missing link. Apply the existing disposition rules to the requested scope and preserve separately established local results.
+
+For example, a provider proved correct for wrapping addition can return 0 for `(254, 2)`. A caller proved correct assuming saturation expects 255. Both local proofs can pass. Their identical byte signatures cannot justify substitution. A proof restricted to sums below 256 would still leave the full byte contract open.
 
 For a binary-level safety claim require a checked relation of the form
 
@@ -228,6 +244,10 @@ The [experimental CLI and library](docs/decisions/0008-offline-interface.md) sha
 CI and library calls consume the same machine-readable results. Never parse a progress message as a decision. The default installation keeps sources local. Optional remote workers receive only authorized input slices and have no access to release credentials. Device profiles must preserve CPU-only replay for existing proofs.
 
 ### Measuring verification work
+
+Extend [`explain` and `diff`](docs/decisions/0008-offline-interface.md) to show [what the theorem guarantees](#reviewing-the-top-level-theorem) for each target. Trace each requirement to its root, discharged interfaces, open edges, exclusions and residual trust. Compare revisions against the same approved requirements. Show added, removed and changed premises with their affected roots and justifications. If the scope, bounds or semantics differ, show the change before comparing results. To establish that a replacement preserves the guarantee, check that the new conclusion implies the old one under the original assumptions across the original domain. Report an unproved comparison as open. Claim a strict improvement only if a witness or proof also rules out equivalence.
+
+Keep this review separate from performance measurements. Proof bytes, lemma and property counts, solver agreement and test coverage describe workload or diagnostics. None measures the strength of a guarantee or confers release authority.
 
 The [I1 harness](docs/decisions/0013-replay-measurements.md) records offline attempts against pinned tools and a workload fingerprint. It distinguishes full replay, reuse of stored bytes and selective reuse of checked facts. The [I2 workloads](docs/decisions/0014-dependency-scaling.md) use the same dependency selector with synthetic results. Compare the selected facts with the exact set that changed between full evaluations. Keep timing, cache state, host identity and inference cost outside the semantic decision. Measure intake, planning, search, proof checking, source correspondence and publication separately. Report end-to-end cost including failed attempts, setup and cleanup. Record toolchain and cache state with each run.
 
