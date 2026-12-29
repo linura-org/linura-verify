@@ -35,6 +35,12 @@ def variants(ref):
     for size in (0, 1, limit, limit + 1):
         yield f"size-{size}", fragment(dict(ref, bytes=size))
     yield "original", fragment(ref)
+    # Crossing a power of ten moves every field after the byte count.
+    for width in range(1, len(str(limit))):
+        power = 10 ** width
+        for size in (power - 1, power, power + 1):
+            if size <= limit and size not in (ref["bytes"], limit):
+                yield f"decimal-{size}", fragment(dict(ref, bytes=size))
     yield "revision", fragment(dict(ref, revision=2))
     yield "wrong-role", fragment(dict(ref, kind="model" if kind != "model" else "audit"))
     if kind == "model":

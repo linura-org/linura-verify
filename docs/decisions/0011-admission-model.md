@@ -42,7 +42,19 @@ The [comparison cases](../../tools/reference_checks.py) replace one reference in
 
 The admission tests separately compare the typed and byte-checked verdicts. On a complete batch, truncating any link or changing its declared size must leave the typed verdict accepted and make the byte-checked verdict invalid.
 
-The caller still supplies the slice boundaries and role. The proof concerns successful decoding. It does not prove that extraction succeeds on every legal input, decode entire records, recompute digests or bound memory used by the test transport. The public checker continues to use Python.
+## J4 reference completeness
+
+J3 rules out a successful decode of a malformed slice. A decoder that always refused input would also pass that test. J4 proves the converse for the same [v1 reference format](../evidence-format.md#content-references). For a given role and slice, decoding returns a reference exactly when the reference is permitted and its canonical encoding equals the slice.
+
+The [proof](../../lean/Reference.lean) covers every size allowed by the role, both payload kinds and all permitted digests. It derives the 130-byte bound from the field widths. It proves that the bounded decimal reader recovers the size, that the following field starts at the correct offset and that the last 64 digest bytes survive extraction. The [comparison cases](../../tools/reference_checks.py) test both sides of each decimal width change against the Python decoder.
+
+| Lean result | Consequence |
+| --- | --- |
+| `encodedWidth`, `decodeComplete` | A legal encoding fits the decoder and returns the original reference. No extra size or extraction premise is required. |
+| `decodeExact`, `uniqueReference` | For a fixed role, the same bytes cannot encode two distinct legal references. |
+| `wireExact` | Byte-checked acceptance is equivalent to typed acceptance together with the six canonical links to the consumer records. |
+
+The caller still supplies slice boundaries and field roles. Uniqueness concerns the encoding of the reference itself. It says nothing about the uniqueness of the object named by a digest. The public checker continues to use Python. Whole-record parsing, digest computation and the memory cost of the test transport remain outside this proof.
 
 ## Comparing implementations
 
