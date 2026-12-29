@@ -141,7 +141,7 @@ def rust_binding(provider):
 
 def exercise(compiler, root, out, run, work, packet, models, inputs, version, corpus):
     sources, calls = inventory(native.ROOT)
-    stage, build, isolated, _ = native.lean_tools(compiler, root / "lean", work)
+    stage, build, isolated, execute = native.lean_tools(compiler, root / "lean", work)
     build("A2Contracts")
     build("A2Bridge")
     stage("A2Replay")
@@ -190,7 +190,7 @@ def exercise(compiler, root, out, run, work, packet, models, inputs, version, co
         a1.rust_corpus(run, work, calls, expected, imports=rust_binding(provider))
     from tools import a3
 
-    system = a3.exercise(work, stage, build, isolated, run, checker, calls, providers)
+    system, lowered = a3.exercise(work, stage, build, isolated, execute, run, checker, calls, providers, expected)
     require(inventory(native.ROOT) == (sources, calls), "A2 inventory changed")
     for name, data in {**sources, **{k: v[0] for k, v in providers.items()}}.items():
         require(storage.read_regular(work / f"{name}.rs", r0.MAX_SOURCE, "A2 source") == data,
@@ -204,3 +204,4 @@ def exercise(compiler, root, out, run, work, packet, models, inputs, version, co
                 "A2 checker changed")
     print("A2 replay " + json.dumps(results, sort_keys=True), flush=True)
     print("A3 replay " + json.dumps(system, sort_keys=True), flush=True)
+    print("F2 replay " + json.dumps(lowered, sort_keys=True), flush=True)

@@ -143,11 +143,16 @@ theorem preserves (f : R0.Function) : Preserves f (compile f) := by
   unfold Executes run compile R0.Executes R0.Function.run
   rw [lower_correct, f.body.preserve]
 
+theorem transfer {source target : Byte → Byte → Outcome → List String → Prop}
+    {spec : Nat → Nat → Nat} (sourceProof : R0.Behavior source spec)
+    (bridge : ∀ x y r t, target x y r t ↔ source x y r t) : R0.Behavior target spec := by
+  intro x y
+  obtain ⟨v, value, obs⟩ := sourceProof x y
+  exact ⟨v, value, fun r t => (bridge x y r t).trans (obs r t)⟩
+
 theorem transport (f : R0.Function) (target : Block 2) (spec : Nat → Nat → Nat)
     (source : R0.Behavior (R0.Executes f) spec) (bridge : Preserves f target) :
-    R0.Behavior (Executes target) spec := by
-  intro x y
-  obtain ⟨v, value, obs⟩ := source x y
-  exact ⟨v, value, fun r t => (bridge x y r t).trans (obs r t)⟩
+    R0.Behavior (Executes target) spec :=
+  transfer source bridge
 
 end F1

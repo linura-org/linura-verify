@@ -2,14 +2,14 @@
 
 from hashlib import sha256
 
-from tools import a1, a2, native, r0, replay, storage
+from tools import a1, a2, f2, native, r0, replay, storage
 from tools.benchmark import phase
 from tools.evidence import canonical, reference
 from tools.incremental import Fact
 from tools.repository import require
 
 ROOTS = ("distance",)
-MODULES = ("A3Composition", "A3Distance", "A3Replay")
+MODULES = ("A3Composition", "A3Distance", "F2", "F2Artifact", "A3Replay")
 
 
 class SystemParser(a2.DirectCalls):
@@ -52,33 +52,46 @@ def findings(result, provider, revision):
     return {"distance": canonical(result)}
 
 
-def exercise(work, stage, build, isolated, run, parent, calls, providers):
+def exercise(work, stage, build, isolated, execute, run, parent, calls, providers, caller_corpus):
     source, top = inventory(native.ROOT)
     path = work / "distance.rs"
     path.write_bytes(source)
     for module in MODULES[:-1]:
         build(module)
     stage(MODULES[-1])
-    inputs = {f"lean/{module}.lean": (work / f"{module}.lean").read_bytes() for module in MODULES}
-    inputs["tools/a3.py"] = (native.ROOT / "tools/a3.py").read_bytes()
+    stage("F2Corpus")
+    modules = (*MODULES, "F1", "F1Artifact", "F2Corpus")
+    inputs = {f"lean/{module}.lean": (work / f"{module}.lean").read_bytes() for module in modules}
+    for key in ("tools/a3.py", "tools/f1.py", "tools/f2.py"):
+        inputs[key] = (native.ROOT / key).read_bytes()
     checker = replay.identity(dict(inputs, parent=parent.encode("ascii")))
     credit = providers["credit"]
-    audits = {}
+    audits, targets = {}, {}
+    expected = bytes(abs(x - y) for x in range(256) for y in range(256))
+    artifacts, corpus = f2.lower(work, execute, checker, caller_corpus, expected)
+    candidate = work / "module.ir"
 
-    def plan(*args):
-        return dependencies(checker, calls, top, credit, *args)
+    def plan(name, data, proof, revision):
+        graph = dependencies(checker, calls, top, credit, name, data, proof, revision)
+        return f2.bind(graph, artifacts[f"{name}-{revision}"])
 
-    def check(provider, revision, selected, data, proof, *, finish=credit[1], rejection=None):
+    def check(provider, revision, selected, data, proof, *, finish=credit[1], image=None, rejection=None):
         require(selected == ROOTS, "incomplete A3 root selection")
         packet = b"[" + proof + (b"," + finish if finish else b"") + b"]"
         require(len(packet) <= native.MAX_PACKET, "oversized A3 packet")
         (work / "provider.rs").write_bytes(data)
         (work / "selection.json").write_bytes(canonical(dict(provider=provider, revision=revision)))
+        chosen = artifacts[f"{provider}-{revision}"] if image is None else image
+        candidate.write_bytes(chosen)
         result = a1.replay_packet(work, isolated, "A3Replay.lean", packet, rejection)
         if rejection is None:
-            rows = findings(result, provider, revision)
-            audits[f"{provider}/{revision}"] = result
-            return rows
+            source_row, target = f2.findings(result)
+            findings(source_row, provider, revision)
+            require(storage.read_regular(candidate, len(chosen), "F2 module") == chosen, "changed F2 module")
+            key = f"{provider}/{revision}"
+            audits[key] = source_row
+            targets[key] = dict(target, image=reference("artifact", chosen), packet=sha256(packet).hexdigest())
+            return {"distance": canonical(result)}
 
     changes = (*a2.CHANGES[:-1], ("original_v2", "remaining", "v2"), a2.CHANGES[-1])
     with phase("a3.replay", checker=checker, bindings=4):
@@ -92,9 +105,12 @@ def exercise(work, stage, build, isolated, run, parent, calls, providers):
             check(*args, rejection="A3 system proof failed")
         finally:
             path.write_bytes(source)
+    with phase("f2.mutations", checker=checker):
+        for changed in f2.mutations(artifacts):
+            check(*args, image=changed, rejection="F2 image: kernel rejected proof")
     build("A3Tests")
-
-    expected = bytes(abs(x - y) for x in range(256) for y in range(256))
+    build("F2Tests")
+    f2.recheck(work, artifacts)
     imports = tuple(line for name in SystemParser.symbols for line in
                     (f'#[path = "{name}.rs"] mod component_{name};', f"use component_{name}::{name};"))
     for provider in ("remaining", "strict"):
@@ -104,4 +120,7 @@ def exercise(work, stage, build, isolated, run, parent, calls, providers):
     for name, data in inputs.items():
         require(storage.read_regular(native.ROOT / name, len(data), "A3 checker") == data, "A3 checker changed")
     require(set(audits) == {f"{name}/{revision}" for _, name, revision in changes}, "missing A3 audit")
-    return dict(root="Replay.distance", checker=checker, observations=traces, audits=audits)
+    require(set(audits) == set(targets), "incomplete F2 audits")
+    return (dict(root="Replay.distance", checker=checker, observations=traces, audits=audits),
+            dict(profile="F2/v1", checker=checker, corpus=sha256(corpus).hexdigest(),
+                 pairs=len(corpus), audits=targets))

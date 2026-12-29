@@ -40,10 +40,10 @@ def findings(report, rows):
     return outcomes
 
 
-def images(work, names):
-    paths = {name: work / f"{name}.f1" for name in names}
-    require(set(work.glob("*.f1")) == set(paths.values()), "wrong F1 artifact scope")
-    return {name: storage.read_regular(path, MAX_RECORD, "F1 image") for name, path in paths.items()}
+def images(work, names, profile="F1"):
+    paths = {name: work / f"{name}.{profile.lower()}" for name in names}
+    require(set(work.glob(f"*.{profile.lower()}")) == set(paths.values()), f"wrong {profile} artifact scope")
+    return {name: storage.read_regular(path, MAX_RECORD, f"{profile} image") for name, path in paths.items()}
 
 
 def exercise(work, stage, build, isolated, execute, models, corpus, packet, rows, subject):
