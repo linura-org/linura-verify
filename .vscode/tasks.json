@@ -28,6 +28,14 @@
       "group": {"kind": "build", "isDefault": true}
     },
     {
+      "label": "Linura Verify: Benchmark offline replay",
+      "type": "process",
+      "command": "python3",
+      "args": ["-I", "-B", "tools/repository.py", "benchmark"],
+      "windows": {"command": "py", "args": ["-3", "-I", "-B", "tools/repository.py", "benchmark"]},
+      "problemMatcher": []
+    },
+    {
       "label": "Linura Verify: Check environment",
       "type": "process",
       "command": "python3",

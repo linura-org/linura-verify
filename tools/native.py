@@ -1,5 +1,6 @@
 """Build the arithmetic fixtures and replay their Lean proofs. Only the explicit bootstrap command may download tools."""
 
+from contextlib import nullcontext
 from hashlib import sha256
 import json
 import os
@@ -508,6 +509,8 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
 def proof_commands(compiler, source, out, command, *, build=None, packet_path=None):
     repository.require((command == "verify-source") == (build is not None), "wrong source replay scope")
     repository.require(packet_path is None or command == "verify-source", "unexpected packet path")
+    if command == "check":
+        from tools.benchmark import phase
     if command in ("verify", "verify-source"):
         data = read_packet(PACKET if packet_path is None else packet_path)
     else:
@@ -517,10 +520,12 @@ def proof_commands(compiler, source, out, command, *, build=None, packet_path=No
             target.mkdir(exist_ok=True)
             storage.sync_directory(target.parent)
             storage.reserve(target / "proof-jobs", os.environ["LINURA_VERIFY_JOB"])
-        with TemporaryDirectory(dir=out) as work:
+        timer = phase("m0.produce_tests") if command == "check" else nullcontext()
+        with timer, TemporaryDirectory(dir=out) as work:
             data = lean_phase(compiler, source, Path(work), tests=command == "check")
     # The producer directory and every one of its compiled modules are gone.
-    with TemporaryDirectory(dir=out) as work:
+    timer = phase("m0.replay_tests") if command == "check" else nullcontext()
+    with timer, TemporaryDirectory(dir=out) as work:
         report = lean_phase(compiler, source, Path(work), packet=data, tests=command == "check",
                             bridges=build)
     if command == "verify-source":
@@ -556,6 +561,7 @@ def check_source_output(output, *, planning):
 def check_interface(root, env, packet, plans):
     """Exercise the public CLI in the same producer-free checkout as the build commands."""
     from tools import evidence, verification
+    from tools.benchmark import phase
 
     def call(*args):
         return run_tool([sys.executable, "-I", "-B", "tools/verify.py", *args, "--json"],
@@ -565,20 +571,25 @@ def check_interface(root, env, packet, plans):
     original = read_packet(packet)
     packet.rename(supplied)
     try:
-        planned = call("plan")
+        context = dict(plan=verification._plan_id(plans), entries=len(plans),
+                       goals=sum(len(p["graph"]["nodes"]) for p in plans.values()))
+        with phase("r0.plan", **context):
+            planned = call("plan")
         (root / "plan.json").write_bytes(planned)
-        checked = call("replay", "--packet", supplied.name, "--expect-plan", "plan.json", "--store", "evidence")
+        context.update(packet=sha256(original).hexdigest(), proof_bytes=len(original))
+        with phase("r0.direct_store", **context) as details:
+            checked = call("replay", "--packet", supplied.name, "--expect-plan", "plan.json", "--store", "evidence")
+            details["manifest_bytes"] = len(checked)
         saved = root / "evidence" / storage.manifest_name(checked)
         repository.require(saved.read_bytes() == checked, "stored manifest differs from replay")
         supplied.unlink()
-        start = monotonic()
-        restored = call("replay", "--from-store", str(saved.relative_to(root)))
-        elapsed = monotonic() - start
-        repository.require(restored == checked, "stored and direct cold replay differ")
+        with phase("r0.stored", **context, manifest_bytes=len(checked)):
+            restored = call("replay", "--from-store", str(saved.relative_to(root)))
+            repository.require(restored == checked, "stored and direct cold replay differ")
         print("Stored and direct cold replay agree without the producer or original packet.", flush=True)
         from tools import trust_checks
 
-        trust_checks.recover(root, call, saved, elapsed)
+        trust_checks.recover(root, call, saved, context)
         repository.require(not packet.exists(), "replay installed or generated a packet")
     finally:
         if supplied.exists():
@@ -634,6 +645,8 @@ def check_interface(root, env, packet, plans):
 
 def cold_replay(data):
     """Run both public consumers after discarding all producer and compiler output."""
+    from tools.benchmark import phase
+
     with TemporaryDirectory(prefix="linura-consumer-") as work:
         root = Path(work).resolve()
         inputs = [*DRIVER_INPUTS, *(f"lean/{module}.lean" for module in CONSUMER)]
@@ -641,7 +654,8 @@ def cold_replay(data):
         publish_packet(root / "target" / PACKET.name, data)
         cli = [sys.executable, "-I", "-B", "tools/repository.py"]
         env = {"HOME": str(Path.home()), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
-        run_tool([*cli, "verify"], env=env, cwd=root, timeout=600)
+        with phase("m0.cold", packet=sha256(data).hexdigest(), proof_bytes=len(data)):
+            run_tool([*cli, "verify"], env=env, cwd=root, timeout=600)
         copy_inputs(root, SOURCE_INPUTS)
         env.update({key: os.environ[key] for key in ("PATH", "RUSTUP_HOME") if key in os.environ})
         # Planning needs neither a packet nor the proof producer. Compare the
@@ -658,8 +672,11 @@ def cold_replay(data):
 
         planned, original = exercise("plan-source")
         publish_packet(packet, data)
-        _, replayed = exercise("verify-source")
-        repository.require(replayed == original, "standalone and replay plans differ")
+        from tools import verification
+        with phase("r0.cold", packet=sha256(data).hexdigest(), proof_bytes=len(data),
+                   plan=verification._plan_id(planned)):
+            _, replayed = exercise("verify-source")
+            repository.require(replayed == original, "standalone and replay plans differ")
 
         check_interface(root, env, packet, planned)
 
@@ -756,8 +773,10 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
                 print("R0 evaluations " + json.dumps(results, sort_keys=True), flush=True)
             return plans, results
         from tools import a1, assurance
+        from tools.benchmark import phase
 
-        assurance.run(compiler, root, out / "assurance", run_tool)
+        with phase("j1.admission"):
+            assurance.run(compiler, root, out / "assurance", run_tool)
         a1.exercise(compiler, root, out, run)
         run("rustc", "-vV")
         check_version("cargo", f"cargo {rust} ", env, root)
@@ -789,6 +808,12 @@ if __name__ == "__main__":
             raise ValueError("The initial toolchain target is Linux x86-64. Use WSL2 on Windows.")
         if sys.argv[1:] == ["bootstrap"]:
             bootstrap()
+        elif len(sys.argv) == 3 and sys.argv[1] == "sample":
+            from tools import benchmark
+
+            with os.fdopen(int(sys.argv[2]), "w", encoding="ascii") as stream:
+                benchmark.sample(check, benchmark.environment(lean_pin(), rust_pin()),
+                                 lambda record: json.dump(record, stream, sort_keys=True))
         elif sys.argv[1:] in (["check"], ["proofs"], ["verify"], ["verify-source"], ["plan-source"]):
             check(sys.argv[1])
         else:

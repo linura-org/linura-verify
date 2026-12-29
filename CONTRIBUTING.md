@@ -23,6 +23,7 @@ Without Make, use `python3 -I -B tools/repository.py bootstrap` and `python3 -I 
 | `make design` | `design` | Run both `docs` and `test` without installing compilers. |
 | `make bootstrap` | `bootstrap` | Install the pinned Rust and Lean tools with network access. |
 | `make check` | `check` | Run `design`, format and lint checks, Rust tests, the offline corpus, model replay, [source correspondence](docs/decisions/0006-source-correspondence.md) and rejection cases. |
+| `make benchmark` | `benchmark` | Measure the [offline suite](docs/decisions/0013-replay-measurements.md). Use `benchmark --runs N` with the Python driver for repetitions. |
 | `make proofs` | `proofs` | Export and check the [M0 packet](docs/engineering.md#offline-model-replay) in `target/m0-proof-terms.json`. |
 | `make verify` | `verify` | Replay the saved M0 packet offline without the proof producer. |
 | `make plan-source` | `plan-source` | Derive the [source obligations](docs/decisions/0007-source-decisions.md) with rustc and no proof packet. |

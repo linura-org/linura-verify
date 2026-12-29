@@ -61,6 +61,10 @@ Each run reports the transitive axioms for each root. The two claim records cove
 
 The registry records the dependencies among proposed claims. The trust entries identify assumptions to audit. They grant no authority. Its design-only format rejects proof or release promotions. The evidence format in S0 must bind a claim to the exact artifact, configuration, semantics, dependencies, checker, policy and reviewed proof before any such promotion.
 
+## Replay measurements
+
+Each full check records one [I1 sample](decisions/0013-replay-measurements.md). Use `python3 -I -B tools/repository.py benchmark --runs N` to repeat the same native suite and compare like operations. Keep the samples with the tested revision. They have no admission authority.
+
 ## Build milestones
 
 | Stage | Add when the capability exists | Evidence required |
