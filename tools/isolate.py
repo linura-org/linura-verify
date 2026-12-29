@@ -16,9 +16,11 @@ def checked(value):
     return value
 
 
-MODULE = "compiled/ArithmeticProofs.olean"
+MODULES = {f"{name}.lean": f"compiled/{name}.olean" for name in ("ArithmeticProofs", "A1Proofs", "ProofWriter")}
 OUTPUTS = {
-    "ArithmeticProofs.lean": (),
+    **{name: () for name in MODULES},
+    "A1Export.lean": ("proofs.json",),
+    "A1Replay.lean": ("checked.json", "inventory.json"),
     "ProofExport.lean": ("proofs.json",),
     "M0Tests.lean": (),
     "CheckPacket.lean": ("checked.json", "inventory.json"),
@@ -26,7 +28,7 @@ OUTPUTS = {
 }
 
 
-def restrict_files(distribution, work, outputs, *, compiling=False):
+def restrict_files(distribution, work, outputs, *, module=None):
     # Linux x86-64 Landlock ABI 3 handles the first 15 filesystem rights,
     # including REFER and TRUNCATE.
     libc = c.CDLL(None, use_errno=True)
@@ -57,10 +59,10 @@ def restrict_files(distribution, work, outputs, *, compiling=False):
         allow("/etc/ld.so.cache", read)
         allow("/dev/urandom", read)
         allow("/dev/null", read | write)
-        if compiling:
+        if module:
             # Lean writes <output>.tmp.<pid>, then renames it in place. Grant
             # data writes only on that inode, never on the whole directory.
-            temporary = work / f"{MODULE}.tmp.{os.getpid()}"
+            temporary = work / f"{module}.tmp.{os.getpid()}"
             temporary.touch(exist_ok=False)
             allow(temporary, read | write | truncate)
             allow(temporary.parent, (1 << 5) | (1 << 8))  # REMOVE_FILE | MAKE_REG
@@ -126,9 +128,9 @@ def main():
         if hard != resource.RLIM_INFINITY:
             limit = min(limit, hard)
         resource.setrlimit(kind, (limit, limit))
-    compiling = entry == "ArithmeticProofs.lean"
-    restrict_files(compiler.parents[1], work, OUTPUTS[entry], compiling=compiling)
-    restrict_syscalls(compiling=compiling)
+    module = MODULES.get(entry)
+    restrict_files(compiler.parents[1], work, OUTPUTS[entry], module=module)
+    restrict_syscalls(compiling=module is not None)
     for probe in (lambda: os.open(work.parent, os.O_RDONLY),
                   lambda: os.open(entry, os.O_WRONLY),
                   lambda: os.open("new-file", os.O_WRONLY | os.O_CREAT),
@@ -138,15 +140,15 @@ def main():
         except PermissionError:
             continue
         raise RuntimeError("proof isolation probe unexpectedly succeeded")
-    if not compiling:
-        protected = "proofs.json" if entry in ("CheckPacket.lean", "SourceReplay.lean") else "ArithmeticProofs.olean"
+    if not module:
+        protected = "proofs.json" if "checked.json" in OUTPUTS[entry] else "ArithmeticProofs.olean"
         try:
             os.open(protected, os.O_WRONLY)
         except PermissionError:
             pass
         else:
             raise RuntimeError("proof input is writable")
-    args = ["-o", MODULE] if compiling else []
+    args = ["-o", module] if module else []
     os.execv(compiler, [str(compiler), "-j1", "-DwarningAsError=true", *args, entry])
 
 

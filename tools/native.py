@@ -27,7 +27,7 @@ MODEL_MODULES = ("M0", "M0Claims", "Arithmetic", "ArithmeticModels", "ProofData"
 DRIVER_INPUTS = ("tools/native.py", "tools/repository.py", "tools/isolate.py", "tools/replay.py", "tools/storage.py",
                  "lean-toolchain", "tools/lean-linux.sha256")
 CONSUMER = (*MODEL_MODULES, "ProofReplay", "CheckPacket")
-SOURCE_MODULES = ("ModelFixtures", "R0", "SourceUnits", "SourceClaims", "SourceReplay")
+SOURCE_MODULES = ("ModelFixtures", "R0", "SourceUnits", "SourceClaims", "SourceBridge", "SourceReplay")
 ENTRIES = ("credit", "remaining")
 SOURCE_CHECKER = ("tools/trust.py", "tools/verify.py", "tools/verification.py", "tools/source_decision.py",
                   "tools/evidence.py", "tools/r0.py", "contracts/evidence-v1.schema.json", "rust-toolchain.toml")
@@ -209,14 +209,20 @@ def stage_sources(out):
 
 
 def check_units(root, run, rust):
-    from tools.r0 import SourceError, check_source, checked_models, compiler_flags
+    from tools.r0 import checked_models
 
     contract = repository.read_json(root / "contracts/arithmetic-v1.json", integer_only=True)
     models = checked_models(contract, ENTRIES)
+    return type_units(root, run, rust, models, {name: root / "crates" / PACKAGE / "src" / f"{name}.rs"
+                                               for name in ENTRIES})
+
+
+def type_units(root, run, rust, models, paths):
+    from tools.r0 import SourceError, check_source, compiler_flags
+
     flags = compiler_flags(HOST)
     mappings = {}
-    for entry in ENTRIES:
-        unit = root / "crates" / PACKAGE / "src" / f"{entry}.rs"
+    for entry, unit in paths.items():
         data = read_unit(unit)
         try:
             mappings[entry] = check_source(data, entry, models[entry])
@@ -373,8 +379,7 @@ def publish_packet(path, data):
     print(f"Wrote {len(data)} proof bytes to {path}", flush=True)
 
 
-def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None, experiment=False):
-    """Only the approved modules and the term packet enter the consumer."""
+def lean_tools(compiler, source, work):
     env = {"PATH": "/usr/bin:/bin", "LEAN_PATH": str(work), "TMPDIR": str(work),
            "HOME": str(work), "LANG": "C.UTF-8"}
     flags = [compiler, "-DwarningAsError=true"]
@@ -392,6 +397,33 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
     def isolated(module):
         run_tool([sys.executable, "-I", "-B", ROOT / "tools/isolate.py", compiler, module],
                  env=env, cwd=work, limit=65536, capture_errors=True)
+
+    def execute(module, *, cwd=source, limit=None):
+        return run_tool([*flags, "--run", module], env=env, cwd=cwd, limit=limit)
+
+    return stage, build, isolated, execute
+
+
+def compile_producer(work, name, stage, isolated):
+    # No unrestricted process imports producer declarations, even during tests.
+    compiled = work / "compiled"
+    compiled.mkdir()
+    try:
+        isolated(stage(name))
+    except subprocess.CalledProcessError as exc:
+        diagnostic = (exc.output or b"").decode("utf-8", "replace").splitlines()
+        reason = next((s for s in diagnostic if "error" in s.lower()), "producer did not complete")
+        raise ValueError(f"isolated proof compilation failed: {reason[:240]!r}") from exc
+    module = compiled / f"{name}.olean"
+    repository.require(list(compiled.iterdir()) == [module] and module.is_file() and not module.is_symlink()
+                       and 0 < module.stat().st_size <= MAX_PACKET, "unexpected producer output")
+    module.rename(work / module.name)
+    compiled.rmdir()
+
+
+def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None, experiment=False):
+    """Only the approved modules and the term packet enter the consumer."""
+    stage, build, isolated, execute = lean_tools(compiler, source, work)
 
     def checked(module, entries=()):
         for name in ("checked.json", "inventory.json"):
@@ -461,23 +493,10 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
 
     if tests:
         build("ModelFixtures")
-        run_tool([*flags, "--run", "FixtureTests.lean"], env=env, cwd=source)
-        check_corpus("Lean", run_tool([*flags, "--run", "Corpus.lean"], env=env,
-                                      cwd=source, limit=CORPUS_BYTES))
-    # No unrestricted process imports producer declarations, even during tests.
-    compiled = work / "compiled"
-    compiled.mkdir()
-    try:
-        isolated(stage("ArithmeticProofs"))
-    except subprocess.CalledProcessError as exc:
-        diagnostic = (exc.output or b"").decode("utf-8", "replace").splitlines()
-        reason = next((s for s in diagnostic if "error" in s.lower()), "producer did not complete")
-        raise ValueError(f"isolated proof compilation failed: {reason[:240]!r}") from exc
-    module = compiled / "ArithmeticProofs.olean"
-    repository.require(list(compiled.iterdir()) == [module] and module.is_file() and not module.is_symlink()
-                       and 0 < module.stat().st_size <= MAX_PACKET, "unexpected producer output")
-    module.rename(work / module.name)
-    compiled.rmdir()
+        execute("FixtureTests.lean")
+        check_corpus("Lean", execute("Corpus.lean", limit=CORPUS_BYTES))
+    compile_producer(work, "ArithmeticProofs", stage, isolated)
+    compile_producer(work, "ProofWriter", stage, isolated)
     if tests:
         isolated(stage("M0Tests"))
     (work / "proofs.json").touch(exist_ok=False)
@@ -736,9 +755,10 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
                           f"for {len(decision['findings'])} obligations.", flush=True)
                 print("R0 evaluations " + json.dumps(results, sort_keys=True), flush=True)
             return plans, results
-        from tools import assurance
+        from tools import a1, assurance
 
         assurance.run(compiler, root, out / "assurance", run_tool)
+        a1.exercise(compiler, root, out, run)
         run("rustc", "-vV")
         check_version("cargo", f"cargo {rust} ", env, root)
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",

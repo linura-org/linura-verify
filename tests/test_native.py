@@ -217,14 +217,14 @@ class ReplayTests(unittest.TestCase):
             modules = []
 
             def run(args, **kwargs):
-                if args[-1] not in ("ArithmeticProofs.lean", "M0Tests.lean", "ProofExport.lean"):
+                if args[-1] not in ("ArithmeticProofs.lean", "ProofWriter.lean", "M0Tests.lean", "ProofExport.lean"):
                     return
                 self.assertEqual(args[:-1], [sys.executable, "-I", "-B", ROOT / "tools/isolate.py", "lean"])
                 self.assertTrue(kwargs["capture_errors"])
                 self.assertEqual(kwargs["limit"], 65536)
                 modules.append(args[-1])
-                if args[-1] == "ArithmeticProofs.lean":
-                    (work / "compiled/ArithmeticProofs.olean").write_bytes(b"producer module")
+                if args[-1] in ("ArithmeticProofs.lean", "ProofWriter.lean"):
+                    (work / "compiled" / Path(args[-1]).with_suffix(".olean")).write_bytes(b"producer module")
                 else:
                     self.assertEqual((work / "ArithmeticProofs.olean").read_bytes(), b"producer module")
                 if args[-1] == "ProofExport.lean":
@@ -232,7 +232,7 @@ class ReplayTests(unittest.TestCase):
 
             with patch.object(native, "run_tool", side_effect=run), patch.object(native, "check_corpus"):
                 self.assertEqual(native.lean_phase("lean", ROOT / "lean", work, tests=True), b'"packet"')
-            self.assertEqual(modules, ["ArithmeticProofs.lean", "M0Tests.lean", "ProofExport.lean"])
+            self.assertEqual(modules, ["ArithmeticProofs.lean", "ProofWriter.lean", "M0Tests.lean", "ProofExport.lean"])
 
     def test_producer_cannot_publish_unexpected_files_or_retry_unrestricted(self):
         for extra in (True, False):

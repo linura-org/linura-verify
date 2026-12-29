@@ -1,27 +1,13 @@
 import ModelFixtures
 import SourceUnits
-import SourceClaims
-import ProofReplay
+import SourceBridge
 
 namespace SourceReplay
 open Lean Elab Command
 
-/-- Definitional equality must justify both the exact spelling and the
-    lowered tree. The checked input term supplies all five M0 obligations. -/
 def replay (name : Name) (source : String) (unit model spec witnesses : Name)
-    (proof : Expr) : CommandElabM (Except String (Array Name)) := do
-  let text := mkStrLit source
-  let program := mkConst model
-  let refl := mkConst ``Eq.refl [Level.succ Level.zero]
-  let mapping := mkApp5 (mkConst ``R0.bridge) text (mkConst unit) program
-    (mkApp2 refl (mkConst ``String) text) (mkApp2 refl (mkConst ``M0.Program) program)
-  let args := #[text, mkConst unit, program, mkConst spec, mkConst witnesses]
-  let goal := mkAppN (mkConst ``R0.Verified) args
-  -- A model theorem alone cannot supply source progress or preservation.
-  let .error "kernel rejected proof" ← ProofReplay.checkOne `Replay.noBridge goal proof
-    | return .error "model proof was not rejected at source scope"
-  let term := mkApp2 (mkAppN (mkConst ``R0.compose) args) mapping proof
-  ProofReplay.checkOne name goal term
+    (proof : Expr) : CommandElabM (Except String (Array Name)) :=
+  composeProof name source (mkConst unit) (mkConst model) (mkConst spec) (mkConst witnesses) proof
 
 /-- Resolve the binding through the same consumer-owned goal table as M0.
     A refutation or missing goal cannot be substituted for a Claims record. -/
