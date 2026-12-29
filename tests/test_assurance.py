@@ -59,6 +59,29 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(result["disposition"], "INVALID")
             self.assertEqual(len(case["revoked"]), 1)
 
+    def test_identity_projection_preserves_equality_and_enum_values(self):
+        for name, (batch, _) in self.cases.items():
+            encoded = assurance.symbols(batch)
+            seen = {}
+
+            def check(original, symbol, field=None):
+                if field in ("kind", "code", "issues"):
+                    self.assertEqual(original, symbol)
+                elif isinstance(original, str):
+                    self.assertIs(type(symbol), int)
+                    self.assertEqual(seen.setdefault(original, symbol), symbol)
+                elif isinstance(original, list):
+                    for left, right in zip(original, symbol, strict=True):
+                        check(left, right)
+                else:
+                    self.assertEqual(set(original), set(symbol))
+                    for k in original:
+                        check(original[k], symbol[k], k)
+
+            with self.subTest(case=name):
+                check(dict(batch, bridge="B"), encoded)
+                self.assertEqual(len(set(seen.values())), len(seen))
+
     def test_comparison_refuses_disagreement_or_truncated_output(self):
         case, result = self.cases["both"]
         rows = [("both", case, result)]

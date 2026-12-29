@@ -96,7 +96,8 @@ def keys (b : Batch) : List Key :=
   b.targets.flatMap fun t => b.claims.map fun k => ⟨t, k⟩
 
 def eligible (b : Batch) (c : Candidate) : Prop :=
-  c.checker ∈ b.approved ∧ c.checker ∉ b.revoked ∧ c.payload ∉ b.revoked
+  b.approved.contains c.checker = true ∧
+  b.revoked.contains c.checker = false ∧ b.revoked.contains c.payload = false
 
 instance (b : Batch) (c : Candidate) : Decidable (eligible b c) := by
   unfold eligible
@@ -167,11 +168,20 @@ theorem aligned (b : Batch) (h : evaluate b = .accepted) : shape b := by
   have ok := (acceptance b h).1
   exact of_decide_eq_true (partsOf ok).1
 
+-- Direct list induction keeps the coverage proof within the replay
+-- axiom budget. The general library flatMap lemma uses quotient soundness.
+private theorem memberProduct (ts ks : List Nat) (t k : Nat)
+    (ht : t ∈ ts) (hk : k ∈ ks) :
+    (⟨t, k⟩ : Key) ∈ ts.flatMap (fun a => ks.map fun b => ⟨a, b⟩) := by
+  induction ht with
+  | head => exact List.mem_append_left _ (List.mem_map.mpr ⟨k, hk, rfl⟩)
+  | tail _ _ ih => exact List.mem_append_right _ ih
+
 theorem coverage (b : Batch) (h : evaluate b = .accepted)
     (t k : Nat) (ht : t ∈ b.targets) (hk : k ∈ b.claims) :
     ∃ r ∈ b.rows, r.goal.key = ⟨t, k⟩ := by
   have mem : (⟨t, k⟩ : Key) ∈ keys b :=
-    List.mem_flatMap.mpr ⟨t, ht, List.mem_map.mpr ⟨k, hk, rfl⟩⟩
+    memberProduct _ _ t k ht hk
   obtain ⟨_, _, _, _, _, goals, rows⟩ := aligned b h
   rw [← goals, ← rows] at mem
   obtain ⟨g, hg, he⟩ := List.mem_map.mp mem
