@@ -26,16 +26,22 @@ class DirectCalls(r0.Parser):
         if self.word not in self.symbols:
             self.fail("unresolved component", "UNSUPPORTED")
         name, start, end = self.take()
+        return [name, start, end, *self.arguments()]
+
+    def arguments(self, depth=1):
         self.take("(")
         args = []
         for i in range(2):
             if i:
                 self.take(",")
-            if self.word not in self.declarations or self.word == self.entry[0]:
-                self.fail("expected a resolved argument", "UNSUPPORTED")
-            args.append(self.atom(1)[1])
+            args.append(self.argument(depth))
         self.take(")")
-        return [name, start, end, *args]
+        return args
+
+    def argument(self, depth):
+        if self.word not in self.declarations or self.word == self.entry[0]:
+            self.fail("expected a resolved argument", "UNSUPPORTED")
+        return self.atom(depth)[1]
 
 
 class CallParser(DirectCalls):
@@ -188,9 +194,10 @@ def exercise(compiler, root, out, run, work, packet, models, inputs, version, co
                 expected.append(table[256 * args[left] + args[right]])
     for provider in ("remaining", "strict"):
         a1.rust_corpus(run, work, calls, expected, imports=rust_binding(provider))
-    from tools import a3
+    from tools import a3, a4_checks
 
     system, lowered = a3.exercise(work, stage, build, isolated, execute, run, checker, calls, providers, expected)
+    extracted = a4_checks.exercise(work, stage, build, isolated, execute, run, system["checker"])
     require(inventory(native.ROOT) == (sources, calls), "A2 inventory changed")
     for name, data in {**sources, **{k: v[0] for k, v in providers.items()}}.items():
         require(storage.read_regular(work / f"{name}.rs", r0.MAX_SOURCE, "A2 source") == data,
@@ -205,3 +212,4 @@ def exercise(compiler, root, out, run, work, packet, models, inputs, version, co
     print("A2 replay " + json.dumps(results, sort_keys=True), flush=True)
     print("A3 replay " + json.dumps(system, sort_keys=True), flush=True)
     print("F2 replay " + json.dumps(lowered, sort_keys=True), flush=True)
+    print("A4 extraction " + json.dumps(extracted, sort_keys=True), flush=True)

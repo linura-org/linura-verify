@@ -92,9 +92,13 @@ def rust_corpus(run, work, models, expected, *, imports=()):
     lines = ["#![forbid(unsafe_code)]", "use std::io::Write;", *imports]
     for i, name in enumerate(models):
         lines.append(f'#[path = "{name}.rs"] mod unit{i};')
+    run_corpus(run, work, models, expected, lines, [f"unit{i}::{name}" for i, name in enumerate(models)])
+
+
+def run_corpus(run, work, models, expected, lines, symbols):
     lines.append("fn main() { let mut bytes = Vec::new();")
-    for i, name in enumerate(models):
-        lines.append(f"for x in 0..=255u8 {{ for y in 0..=255u8 {{ bytes.push(unit{i}::{name}(x, y)); }} }}")
+    for symbol in symbols:
+        lines.append(f"for x in 0..=255u8 {{ for y in 0..=255u8 {{ bytes.push({symbol}(x, y)); }} }}")
     lines.append("std::io::stdout().write_all(&bytes).unwrap(); }")
     driver = work / "__driver.rs"
     driver.write_text("\n".join(lines), encoding="ascii")

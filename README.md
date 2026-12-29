@@ -16,6 +16,8 @@ Consider a meter that stops counting at 255. Adding 10 to 250 should give 255. T
 
 The first release will check that the arithmetic model satisfies the rule for every input and that the Rust function implements that model. If that connection is missing, the result for the source is `INCONCLUSIVE`. A claim about the compiled binary [requires further evidence](ARCHITECTURE.md#compilation-and-composition).
 
+Inspect the [Rust call graph](docs/decisions/0019-rust-extraction.md) of a multi-module byte program with `python3 -I -B tools/extract.py profiles/a4 --entry twice`. The command reads source without building it.
+
 ## Run the example
 
 The example requires Python 3.10 or later. Run it from the repository root.
