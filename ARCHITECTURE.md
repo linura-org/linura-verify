@@ -217,6 +217,8 @@ The [A3 source example](docs/decisions/0016-component-composition.md) proves tha
 
 For example, a provider proved correct for wrapping addition can return 0 for `(254, 2)`. A caller proved correct assuming saturation expects 255. Both local proofs can pass. Their identical byte signatures cannot justify substitution. A proof restricted to sums below 256 would still leave the full byte contract open.
 
+The [F1 pass](docs/decisions/0017-checked-lowering.md) carries the complete source behavior through a typed stack program. Replay binds the exact instruction rendering. The proof covers the structured program and leaves a separate obligation for each subsequent translation or interpreter.
+
 For a binary-level safety claim require a checked relation of the form
 
 ```text

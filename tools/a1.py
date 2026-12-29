@@ -15,7 +15,7 @@ PROFILE = "A1/v1"
 LIMIT = 16
 PAIRS = 256 * 256
 BASE = (*native.MODEL_MODULES, "R0", "SourceUnits", "A1Entries")
-CHECKER = (*BASE, "ProofReplay", "SourceClaims", "SourceBridge", "A1Replay")
+CHECKER = (*BASE, "ProofReplay", "SourceClaims", "SourceBridge", "A1Bridge", "A1Replay")
 
 
 def requested(root):
@@ -217,6 +217,9 @@ def exercise(compiler, root, out, run):
     # Exercise the shared source theorem after replay, outside the consumer's imports.
     build("SourceTests")
     print("Source behavior regressions passed (Q03, Q04, Q21).", flush=True)
+    from tools import f1
+
+    lowering = f1.exercise(work, stage, build, isolated, execute, models, corpus, packet, rows, subject)
     require(paths == requested(native.ROOT), "A1 scope changed")
     for name, path in paths.items():
         require(sources[name] == storage.read_regular(units[name], r0.MAX_SOURCE, "staged A1 source")
@@ -228,6 +231,7 @@ def exercise(compiler, root, out, run):
     receipt = dict(profile=PROFILE, subject=planned["subject"], graph=source_decision.ref("graph", planned["roots"]),
                    packet=sha256(packet).hexdigest(), corpus=sha256(corpus).hexdigest(), roots=rows)
     print("A1 replay " + json.dumps(receipt, sort_keys=True), flush=True)
+    print("F1 replay " + json.dumps(lowering, sort_keys=True), flush=True)
     print(f"A1 checked {len(rows)} entries over {PAIRS} pairs each. Omission, substitution and swap rejected.",
           flush=True)
     from tools import a2
