@@ -252,7 +252,11 @@ def symbols(batch):
     table = {}
 
     def encode(value, field=None):
-        if field in ("kind", "code", "issues", "revision", "bytes", "sha256", "revoked"):
+        if field == "sha256":
+            return list(value.encode("ascii"))
+        if field == "revoked":
+            return [encode(digest, "sha256") for digest in value]
+        if field in ("kind", "code", "issues", "revision", "bytes"):
             return value
         if isinstance(value, str):
             return table.setdefault(value, len(table))

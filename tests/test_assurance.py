@@ -121,7 +121,11 @@ class AdmissionTests(unittest.TestCase):
             seen = {}
 
             def check(original, symbol, field=None):
-                if field in ("kind", "code", "issues", "revision", "bytes", "sha256", "revoked"):
+                if field == "sha256":
+                    self.assertEqual(bytes(symbol).decode("ascii"), original)
+                elif field == "revoked":
+                    self.assertEqual([bytes(row).decode("ascii") for row in symbol], original)
+                elif field in ("kind", "code", "issues", "revision", "bytes"):
                     self.assertIs(type(original), type(symbol))
                     self.assertEqual(original, symbol)
                 elif isinstance(original, str):
@@ -241,7 +245,7 @@ class ReferenceProbes(unittest.TestCase):
     def test_output_requires_exact_fields_and_order(self):
         names = ("model-original", "model-duplicate")
         probes = [(name, *self.probes[name]) for name in names]
-        first = probes[0][2]
+        first = dict(probes[0][2], sha256=list(probes[0][2]["sha256"].encode("ascii")))
         ok = evidence.canonical(dict(caseId=0, reference=first))
         refusal = evidence.canonical(dict(caseId=1, reference=None))
         reference_checks.compare(probes, [ok, refusal])

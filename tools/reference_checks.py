@@ -82,6 +82,8 @@ def compare(probes, lines):
     require(len(lines) == len(probes), "incomplete J3 output")
     for index, ((name, _, expected), line) in enumerate(zip(probes, lines, strict=True)):
         actual = json.loads(line, object_pairs_hook=unique_object)
+        if expected is not None:
+            expected = dict(expected, sha256=list(expected["sha256"].encode("ascii")))
         require(canonical(actual) == canonical(dict(caseId=index, reference=expected)),
                 f"reference disagreement: {name}")
 

@@ -4,7 +4,8 @@ open Lean Admission
 
 -- Audit the transitive proof dependencies of the named results at build time.
 run_cmd do
-  for name in [``Admission.Reference.decodeSound, ``Admission.Reference.malformed,
+  for name in [``Admission.Reference.allowed, ``Admission.Reference.encode,
+      ``Admission.Reference.decode, ``Admission.Reference.decodeSound, ``Admission.Reference.malformed,
       ``Admission.Reference.wireBinding,
       ``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
       ``Admission.referenceBinding, ``Admission.requiredGoal, ``Admission.checkedCandidate,

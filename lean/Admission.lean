@@ -20,7 +20,7 @@ structure ContentRef where
   kind : String
   revision : Nat
   bytes : Nat
-  sha256 : String
+  sha256 : List Nat
   deriving DecidableEq, FromJson, ToJson
 
 structure Key where
@@ -83,7 +83,7 @@ structure Batch where
   expected : Records
   observed : Links
   approved : List ContentRef
-  revoked : List String
+  revoked : List (List Nat)
   rows : List Row
   issues : List Code
   deriving FromJson
@@ -112,7 +112,7 @@ def keys (b : Batch) : List Key :=
 
 def eligible (b : Batch) (c : Candidate) : Prop :=
   c.checker ∈ b.approved ∧
-  b.revoked.contains c.checker.sha256 = false ∧ b.revoked.contains c.payload.sha256 = false
+  c.checker.sha256 ∉ b.revoked ∧ c.payload.sha256 ∉ b.revoked
 
 instance (b : Batch) (c : Candidate) : Decidable (eligible b c) := by
   unfold eligible
