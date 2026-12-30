@@ -134,6 +134,7 @@ def doctor(*, replay_only=False):
                  "lean/StatementBinding.lean", "tools/statement_checks.py", "lean/StatementConstruction.lean",
                  "lean/StatementConstructionTests.lean", "tools/construction_checks.py",
                  "tools/benchmark.py", "tests/test_benchmark.py",
+                 "tools/measurement_scope.py", "tests/test_measurement_scope.py",
                  "tools/d1.py", "tests/test_d1.py", "lean/D1.lean", "lean/D1Replay.lean", "lean/D1Tests.lean",
                  "lean/FixedBuffer.lean", "lean/FixedBufferTests.lean", "tools/fixed_buffer.py",
                  "tests/test_fixed_buffer.py", "profiles/buffer/fixed.rs", "profiles/buffer/corpus.rs",

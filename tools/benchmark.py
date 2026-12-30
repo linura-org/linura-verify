@@ -202,6 +202,8 @@ def validate_run(record):
     scaling.validate(observed)
     validate_resources(observed)
     h1.validate(observed)
+    from tools import measurement_scope
+    measurement_scope.validate(observed)
 
 
 def validate_resources(observed):
