@@ -220,7 +220,7 @@ def _paths(snapshot, path):
 
 
 def explain(path, *, policy=None):
-    """Inspect recorded R0 guarantees or a multi-target contract revision without replay."""
+    """Inspect recorded R0 guarantees and trust paths or a multi-target contract revision."""
     snapshot = _read_report(path)
     if snapshot.get("format") != FORMAT:
         require(policy is None, "policies require R0 snapshots")
@@ -282,7 +282,7 @@ def diff(before, after, *, check_implication=False, check_conformance=False, obj
     left, right = _read_report(before), _read_report(after)
     require(left.get("format") == right.get("format"), "incompatible report formats")
     require((before_policy is None) == (after_policy is None), "supply both policy snapshots")
-    require(before_policy is None or left["format"] == FORMAT, "policies require R0 snapshots")
+    require(before_policy is None or left.get("format") == FORMAT, "policies require R0 snapshots")
     history = any(x is not None for x in (objects, expect_before, expect_after))
     require(not check_conformance or history, "conformance requires authenticated history")
     require(not history or left.get("format") == MATRIX_FORMAT, "history requires contract matrices")
@@ -306,6 +306,11 @@ def diff(before, after, *, check_implication=False, check_conformance=False, obj
     require(not check_implication, "historical R0 snapshots cannot prove implication")
     validate_snapshot(left)
     validate_snapshot(right)
+    paths = trust_paths.compare(_paths(left, before_policy), _paths(right, after_policy))
+    policy_changed = "policy" in paths["changes"]
+    # A supplied policy can revoke a different proof of the same statement.
+    withdrawn = any("revoked" in (row["before"]["state"], row["after"]["state"])
+                    for key, row in paths["changes"].items() if key in ("checker", "plan", "packet"))
     entries = {}
     for entry in native.ENTRIES:
         a, b = (snapshot["plans"][entry] for snapshot in (left, right))
@@ -318,8 +323,10 @@ def diff(before, after, *, check_implication=False, check_conformance=False, obj
         results = [snapshot.get("evaluations", {}).get(entry) for snapshot in (left, right)]
         assumptions, axioms = _trust_changes(results, a["graph"]["nodes"])
         target, = a["request"]["targets"]
+        kind = _change_kind(a, b, results, assumptions, axioms)
         entries[entry] = dict(target=target["target"], root=old["root"], scope_changes=scope,
-                              change_kind=_change_kind(a, b, results, assumptions, axioms),
+                              change_kind="review_required" if policy_changed or withdrawn else kind,
+                              policy_changed=policy_changed,
                               implication="unproved", changed=list(scope), invalidated=invalidated,
                               evidence_changed=results[0] != results[1],
                               assumption_changes=assumptions, axiom_changes=axioms,
@@ -329,7 +336,7 @@ def diff(before, after, *, check_implication=False, check_conformance=False, obj
                               added=[x for x in new["cases"] if x not in old["cases"]])
     return dict(format=FORMAT, operation="diff", entries=entries, diagnostic_only=True,
                 before=left["operation"], after=right["operation"],
-                trust_paths=trust_paths.compare(_paths(left, before_policy), _paths(right, after_policy)))
+                trust_paths=paths)
 
 
 def qualify(packet=None, *, expected_plan=None, from_store=None):

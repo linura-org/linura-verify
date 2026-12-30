@@ -203,6 +203,8 @@ def validate_run(record):
     for name in ("r0.cold", "r0.stored", "r0.migrate", "r0.evaluate"):
         require(all(observed[name][key] == context[key] for key in ("plan", "packet", "proof_bytes")),
                 "inconsistent R0 measurement")
+    from tools import trust_path_checks
+    trust_path_checks.validate(observed)
     from tools import meter_stream
     meter_stream.validate(observed)
     from tools.construction_checks import validate_measurement
@@ -217,6 +219,8 @@ def validate_run(record):
     graph_checks.validate(observed)
     from tools import prefix_log
     prefix_log.validate(observed)
+    from tools import log_retry
+    log_retry.validate(observed)
     scaling.validate(observed)
     from tools import d3
     d3.validate(observed)

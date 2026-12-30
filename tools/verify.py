@@ -64,6 +64,38 @@ def parse(argv):
     return vars(parser.parse_args(argv))
 
 
+def _trust_lines(report):
+    paths = report["trust_paths"]
+    yield "Historical trust paths · no current policy or time check"
+    if report["operation"] == "explain":
+        policy = paths["facts"]["policy"]["meaning"]
+        if policy:
+            yield f"  Supplied policy {policy['digest']} · epoch {policy['epoch']} · " \
+                  f"window [{policy['valid_from']}, {policy['expires']})"
+        else:
+            yield "  No policy snapshot supplied."
+        for root, uses in paths["uses"].items():
+            for row in uses:
+                fact = paths["facts"][row["fact"]]
+                if not fact["edges"]:
+                    path = " → ".join([root, *row["path"]])
+                    yield f"  {path} · {row['fact']} · {fact['state']}"
+    else:
+        for name, change in paths["changes"].items():
+            yield f"  {name} · {', '.join(change['reasons'])}"
+            for side in ("before", "after"):
+                value = change[side]
+                if name == "policy" and value and value["meaning"]:
+                    policy = value["meaning"]
+                    yield f"    {side} epoch {policy['epoch']} · " \
+                          f"window [{policy['valid_from']}, {policy['expires']}) · revoked {policy['revoked']}"
+                for root, uses in paths[side].items():
+                    for row in uses:
+                        if row["fact"] == name:
+                            path = " → ".join([root, *row["path"]])
+                            yield f"    {side} · {path} · {value['state']}"
+
+
 def human(report):
     operation = report["operation"]
     if operation == "error":
@@ -149,6 +181,8 @@ def human(report):
             lines.append(f"  {step} · {', '.join(cases)}")
     else:
         raise ValueError("unknown operation")
+    if operation in ("explain", "diff"):
+        lines.extend(_trust_lines(report))
     return "\n".join(lines)
 
 

@@ -91,6 +91,8 @@ For each requested root, derive the transitive axioms from replay and join them 
 
 Use `explain` to show these paths, including dependencies shared by supposedly independent checks. In `diff`, compare premise definitions, scopes and validity under both trust snapshots, even when identifiers match. Trace additions, stronger requirements, revocations and replacements through [both dependency graphs](#reusing-evidence-across-changes). A discharge on one path leaves any other use visible. Recheck affected roots under current policy before reuse.
 
+The [R0 trust inspection](docs/decisions/0068-trust-paths.md) follows every recorded projection use and reports transitive axioms at the joint root. Optional policy snapshots expose revocation and validity changes without issuing a new decision. In a separate Q14 trial one arithmetic client derives its bound from a checked functional proof while the other still trusts that bound.
+
 ### Auditing proof coverage
 
 Reconcile the [layer inventory](#layer-coverage) with the replay graph in both directions. From each required behavior, find its exact proposition and evidence. From each claimed proof, identify which requirement it discharges and where its guarantee ends. Mentioning a function in a hypothesis proves nothing about its result.
@@ -360,6 +362,8 @@ Use the [experiment record](docs/research.md#experiment-record) to connect a des
 Independent reproduction uses a clean host, separately obtained inputs and a consumer-selected checker. After provisioning, replay exported proofs offline with producers and optional services absent. Treat an unavailable replay path as a gap and record any separate attempt to regenerate proofs. Compare statements, assumptions, outcomes and reasons exactly for the same scope. Evaluate performance against declared tolerances separately. Record disagreements and shared dependencies, including use of the same kernel on both hosts.
 
 The [research milestone](ROADMAP.md#research-milestone) concerns reproducibility of a stated result, including a negative result. It creates no admission status, deployment permission or prerequisite for unrelated profiles. Production use follows [release qualification](docs/qualification.md#1-maturity-and-release-evidence) for the exact supported configuration.
+
+The [retry model](docs/decisions/0052-log-retry.md) assigns one stable position to each single-writer request. After recovery, matching positions require matching payloads.
 
 The [append log model](docs/decisions/0047-prefix-recovery.md) checks recovery under repeated crashes. An ordered durable write precedes each atomic publication. Physical storage and the offline evidence store require their own checks.
 
