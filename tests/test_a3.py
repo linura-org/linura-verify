@@ -98,3 +98,61 @@ class Composition(unittest.TestCase):
         partial["calls"]["callers"].pop()
         with self.assertRaises(ValueError):
             a3.findings(partial, "strict", "v2")
+
+
+class Integration(unittest.TestCase):
+    def setUp(self):
+        self.original = b"F2/v1\nadjust strict v2\nload 2\nload 3\ntail 3\n"
+        self.changed = a3.reroute(self.original)
+        calls = dict(provider="strict", revision="v2", localAxioms=[], importAxioms=[],
+                     callers=[dict(entry=k, axioms=[]) for k in a2.CALLERS])
+        source = dict(calls=calls, root="Replay.distance", creditAxioms=["propext"], axioms=[])
+        target = dict(root="Replay.compiled", axioms=["propext"])
+        self.row = dict(provider="strict", revision="v2", root="Replay.integration", localRoot="Replay.locals",
+                        localAxioms=[], axioms=["propext"], witness=[2, 254, 0, 252, 0, 252])
+        self.report = dict(source=source, target=target, integration=self.row)
+
+    def audit(self, report):
+        return a3.integration(report, "strict", "v2", self.original, self.changed)[2]
+
+    def test_candidate_dependency_and_precise_import_change(self):
+        self.assertEqual(self.original.replace(b"tail 3", b"tail 0"), self.changed)
+        for data in (self.changed, self.original + self.original, self.original + b"\n",
+                     self.original.replace(b"load 3", b"load 2")):
+            with self.assertRaises(ValueError):
+                a3.reroute(data)
+        for image in (self.original, self.changed.replace(b"strict", b"remaining"),
+                      self.changed.replace(b"v2", b"v1")):
+            with self.assertRaises(ValueError):
+                a3.integration(self.report, "strict", "v2", self.original, image)
+
+    def test_distinguish_local_only_refuted_and_repaired(self):
+        evidence = self.audit(self.report)
+        self.assertEqual((evidence["local_only"], evidence["composed"]), ("INCONCLUSIVE", "REFUTED"))
+        self.assertEqual(evidence["counterexample"], dict(inputs=[2, 254], intermediate=[0, 252],
+                                                         actual=0, expected=252))
+        self.assertEqual(evidence["edge"], dict(offered="A2.v1", required="A3.exactSum", status="refuted"))
+        self.assertEqual(evidence["recovery"]["distance"], "proved")
+        self.assertNotEqual(evidence["changed"], evidence["restored"])
+        self.assertEqual(evidence["wrapping"], dict(exactSum="proved", full_credit="refuted"))
+        self.assertNotIn("disposition", evidence)
+
+    def test_missing_local_or_system_inventory(self):
+        for key in self.report:
+            with self.assertRaises(ValueError):
+                self.audit({k: v for k, v in self.report.items() if k != key})
+        for key in self.row:
+            with self.assertRaises(ValueError):
+                self.audit(dict(self.report, integration={k: v for k, v in self.row.items() if k != key}))
+        for key in ("source", "target"):
+            with self.assertRaises(ValueError):
+                self.audit(self.report | {key: self.report[key] | {"axioms": ["sorryAx"]}})
+
+    def test_no_swapped_witness_or_cross_binding_reuse(self):
+        for update in (dict(provider="remaining"), dict(revision="v1"), dict(root="Replay.distance"),
+                       dict(localRoot="Replay.integration"), dict(localAxioms=["Quot.sound"]),
+                       dict(axioms=["sorryAx"]), dict(unchecked=True),
+                       dict(witness=[254, 2, 0, 252, 0, 252]), dict(witness=[2, 254, 0, 252, False, 252]),
+                       dict(witness=[2, 254, 0, 252, 252, 0])):
+            with self.assertRaises(ValueError):
+                self.audit(dict(self.report, integration=self.row | update))

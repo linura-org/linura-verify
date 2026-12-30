@@ -27,12 +27,14 @@ def Revision.label : Revision → String
 
 def direct {m} (i : Fin m) (c : A2.Call) : Body Slots m 2 := .tail i (c.left, c.right)
 
-def graph (f : R0.Function) : Source 5 :=
+def routed (f : R0.Function) (finish : Fin 4) : Source 5 :=
   let base : Source 1 := .leaf .empty f
   let left : Source 2 := .link base (direct 0 A2.available)
   let right : Source 3 := .link left (direct 0 A2.shortfall)
   let ready : Source 4 := .leaf right Sources.credit
-  .link ready (.call 1 (0, 1) (.call 2 (0, 1) (.tail 3 (2, 3))))
+  .link ready (.call 1 (0, 1) (.call 2 (0, 1) (.tail finish (2, 3))))
+
+def graph (f : R0.Function) := routed f 3
 
 def compiled (f : R0.Function) := compile (graph f)
 
