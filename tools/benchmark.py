@@ -161,6 +161,7 @@ def validate_run(record):
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
+    validate_conformance(observed)
     context = observed["r0.direct_store"]
     for name in ("r0.cold", "r0.stored", "r0.migrate", "r0.evaluate"):
         require(all(observed[name][key] == context[key] for key in ("plan", "packet", "proof_bytes")),
@@ -195,6 +196,13 @@ def _worker():
 
 def validate_count(count):
     require(type(count) is int and 1 <= count <= MAX_RUNS, f"benchmark runs must be between 1 and {MAX_RUNS}")
+
+
+def validate_conformance(observed):
+    require(observed.get("i6.conformance") == dict(histories=2, proved=6, refuted=2)
+            and observed.get("i6.controls") == dict(entries=5)
+            and observed.get("i6.mapping") == dict(programs=3, cases=83),
+            "missing or incomplete I6 measurement")
 
 
 def series(count, *, expected_environment=None, required_phases=()):

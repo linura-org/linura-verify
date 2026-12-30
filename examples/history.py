@@ -1,5 +1,6 @@
 """Create two small offline I5 revisions for review. No installation or policy changes."""
 
+import argparse
 from pathlib import Path
 import sys
 
@@ -10,12 +11,17 @@ from tools import f3, i4, i5, storage, trust  # noqa: E402
 from tools.evidence import canonical  # noqa: E402
 
 
-def example(root, *, stale=False):
+def source(body):
+    return f"pub fn echo(x: i16) -> i16 {{ {body} }}\n".encode("ascii")
+
+
+def example(root, *, stale=False, increment=False):
     objects = root / "objects"
     pins = []
-    for side, body, low in (("before", "x", "-10"), ("after", "x + 0i16", "-20")):
-        files = {"lib.rs": f"pub fn echo(x: i16) -> i16 {{ {body} }}\n".encode("ascii")}
-        ops = [[1, 0], [12]] if side == "before" or stale else [[1, 0], [0, 5, 0, 0], [2], [12]]
+    delta = int(increment)
+    for side, body, low in (("before", "x", "-10"), ("after", f"x + {delta}i16", "-20")):
+        files = {"lib.rs": source(body)}
+        ops = [[1, 0], [12]] if side == "before" or stale else [[1, 0], [0, 5, 0, delta], [2], [12]]
         image = f3.HEADER + canonical([["echo", [5, 5], ops]])
         contract = dict(formula="ranges", inputs=[["i16", low, "10"]], result=["i16", "-20", "10"])
         entries = []
@@ -32,9 +38,11 @@ def example(root, *, stale=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("Supply a new demonstration directory")
-    folder = Path(sys.argv[1]).absolute()
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--increment", action="store_true", help="generate the I6 counterexample")
+    options = parser.parse_args()
+    folder = options.directory.absolute()
     folder.mkdir(mode=0o700)
-    for pin in example(folder):
+    for pin in example(folder, increment=options.increment):
         print(pin)
