@@ -780,6 +780,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
 
         with phase("i4.implication"):
             i4.exercise(compiler)
+        from tools import i6
+        i6.exercise(compiler, run, out)
         with phase("j1.admission"):
             assurance.run(compiler, root, out / "assurance", run_tool)
         from tools import release_checks

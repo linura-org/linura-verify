@@ -54,6 +54,8 @@ def parse(argv):
             command.add_argument("--objects", type=Path, action=Once, help="private I5 implementation store")
             for side in ("before", "after"):
                 command.add_argument("--expect-" + side, action=Once, help="consumer-pinned SHA-256 of the " + side + " matrix")
+            command.add_argument("--check-conformance", action="store_true",
+                                 help="check I6 ranges against both pinned historical implementations")
             command.add_argument("--check-implication", action="store_true",
                                  help="check both directions of I4 contracts in the offline Lean kernel")
     return vars(parser.parse_args(argv))
@@ -67,6 +69,12 @@ def human(report):
         return f"{report['reason']}{where}. No decision was issued."
     if operation in ("explain", "diff") and report["format"] != verification.FORMAT:
         from tools import i4
+        history = report.get("history")
+        if history and "checks" in history["implementations"][0]:
+            comparison = i4.human({k: v for k, v in report.items() if k != "history"})
+            lines = [comparison, f"I6 · Authenticated against supplied pins · ranges {history['conformance']}",
+                     f"Implementation checker {history['checker']} · model {history['model']}"]
+            return "\n".join(lines + [json.dumps(row, sort_keys=True) for row in history["implementations"]])
         return i4.human(report)
     lines = [f"R0 · {operation} · experimental · {native.HOST}"]
     if operation == "replay":

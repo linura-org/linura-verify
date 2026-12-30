@@ -120,29 +120,54 @@ def prepare(directory, snapshots, expected):
     return jobs
 
 
-def authenticate(before, after, *, objects, expect_before, expect_after):
-    """Authenticate bytes and replay structural proofs. Never infer contract satisfaction."""
+def freeze(before, after, *, objects, expect_before, expect_after):
     require(objects is not None and trust.identity(expect_before) and trust.identity(expect_after),
             "two independent matrix pins and a store are required")
     if (i4.revision(before)["digest"], i4.revision(after)["digest"]) != (expect_before, expect_after):
         raise trust.Denied("HISTORY_PIN_MISMATCH")
     expected = model()
     jobs = prepare(storage.directory(objects), (before, after), expected)
+    return expected, jobs
+
+
+def authenticate(before, after, *, objects, expect_before, expect_after, check_conformance=False):
+    """Authenticate bytes and replay structural proofs before optional range checks."""
+    expected, jobs = freeze(before, after, objects=objects, expect_before=expect_before, expect_after=expect_after)
+    inputs, modules = INPUTS, MODULES
+    review = None
+    if check_conformance:
+        try:
+            from tools import i6
+        except ImportError as exc:
+            raise native.MissingPrerequisite("I6 review modules are unavailable") from exc
+        inputs, modules = i6.INPUTS, i6.MODULES
+        review = i6.Review(before, after)
+    with i4.consumer(inputs, modules) as consumer:
+        return replay_jobs(consumer, expected, jobs, review)
+
+
+def replay_jobs(consumer, expected, jobs, review):
+    checker, work, stage, isolated = consumer
+    require(model() == expected, "historical semantics changed")
+    stage("A5SourceReplay")
+    stage("A5Replay")
+    if review is not None:
+        stage("I6Replay")
     audits = []
-    with i4.consumer(INPUTS, MODULES) as (checker, work, stage, isolated):
-        require(model() == expected, "historical semantics changed")
-        stage("A5SourceReplay")
-        stage("A5Replay")
-        for scope, rows, data, image in jobs:
-            (work / "expected.json").write_bytes(data)
-            path = work / "scalar.f3"
-            if image is not None:
-                path.write_bytes(image)
-            else:
-                path.unlink(missing_ok=True)
-            audit = f3.replay_table(work, isolated, rows, data, target=image is not None)
-            audits.append(dict(scope, audit=audit))
-    return dict(format=FORMAT, checker=checker, model=expected, conformance="unproved", implementations=audits)
+    for scope, rows, data, image in jobs:
+        (work / "expected.json").write_bytes(data)
+        path = work / "scalar.f3"
+        if image is not None:
+            path.write_bytes(image)
+        else:
+            path.unlink(missing_ok=True)
+        audit = f3.replay_table(work, isolated, rows, data, target=image is not None)
+        item = dict(scope, audit=audit)
+        if review is not None:
+            item["checks"] = review.check(work, isolated, scope, rows)
+        audits.append(item)
+    state = "unproved" if review is None else review.overall(audits)
+    return dict(format=FORMAT, checker=checker, model=expected, conformance=state, implementations=audits)
 
 
 def check_interface(root, call):

@@ -266,11 +266,12 @@ def _change_kind(a, b, results, assumptions, axioms):
     return "evidence_only" if all(results) else "recording"
 
 
-def diff(before, after, *, check_implication=False, objects=None, expect_before=None, expect_after=None):
+def diff(before, after, *, check_implication=False, check_conformance=False, objects=None, expect_before=None, expect_after=None):
     """Compare R0 snapshots or two contract matrices. Only matrices support fresh implication checks."""
     left, right = _read_report(before), _read_report(after)
     require(left.get("format") == right.get("format"), "incompatible report formats")
     history = any(x is not None for x in (objects, expect_before, expect_after))
+    require(not check_conformance or history, "conformance requires authenticated history")
     require(not history or left.get("format") == MATRIX_FORMAT, "history requires contract matrices")
     if left.get("format") != FORMAT:
         i4 = _matrix_driver(left)
@@ -281,7 +282,8 @@ def diff(before, after, *, check_implication=False, objects=None, expect_before=
                 from tools import i5
             except ImportError as exc:
                 raise native.MissingPrerequisite("I5 review modules are unavailable") from exc
-            identity = i5.authenticate(left, right, objects=objects, expect_before=expect_before, expect_after=expect_after)
+            identity = i5.authenticate(left, right, objects=objects, expect_before=expect_before,
+                                       expect_after=expect_after, check_conformance=check_conformance)
         report = i4.compare(left, right, checked=check_implication)
         if history:
             require(identity["model"] == i5.model(), "historical semantics changed during comparison")
