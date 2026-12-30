@@ -141,6 +141,8 @@ flowchart TD
 
 The retry arrow covers a failed proof attempt under a fixed goal. If the search runs out of time, the goal stays open. A confirmed counterexample ends the search for that implementation. A code change creates a new verification request.
 
+[A7 loop certificates](docs/decisions/0037-terminating-loops.md) use the same principle for invariants. A candidate must cover every initial state, preserve the invariant during updates, establish the exit condition and strictly decrease a natural rank. A timeout or exhausted simulation supplies none of those proofs.
+
 The worker receives a fixed request, an isolated working copy and a resource budget. It can return patches, proof candidates and diagnostics. It has no write access to the approved specification, policy, dependencies or checker.
 
 Apply the same separation when developing the verifier. Use [workload failures](#continuous-experimental-validation) to propose reusable language rules, extraction changes, preservation proofs and conformance tests. Give parallel workers independent obligations from the same approved plan. Reconcile changes to shared definitions before integrating their results. A worker cannot approve its own changes to semantics, tests or the trusted base. Review checker changes independently and replay affected claims under the new checker identity.

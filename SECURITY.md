@@ -48,6 +48,8 @@ The [A5 scalar worker](docs/decisions/0020-scalar-signatures.md) uses the existi
 
 For [A6 guarded returns](docs/decisions/0026-guarded-returns.md), review the source spans, split between guards and fallthrough, expression encoding and earlier callee bindings. The isolated worker checks the exact consumer table under the existing axiom and output restrictions. Only the reviewed A6 fixture enters the Rust harness.
 
+The [A7 loop experiment](docs/decisions/0037-terminating-loops.md) compiles and executes the reviewed Rust harness as the caller. Keep the executable corpus separate from loop proof obligations. Review the initial state predicate and rank independently of test output.
+
 The same worker checks [F3](docs/decisions/0021-scalar-lowering.md) with its original output restrictions. Review the typed operand stack, call linkage, observation relation and canonical image codec. Only the linked typed blocks execute. Keep source and target findings scoped to the same program.
 
 [Resource bounds](docs/decisions/0027-f3-resources.md) use the same isolation, output limits and axiom checks. Review the unit charges, behavior on faults and binding of the complete cost table to the source program and F3 image. Keep the candidate calculation and host measurements outside the proof. Never use these abstract counts to relax worker quotas.
