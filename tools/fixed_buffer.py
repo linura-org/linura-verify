@@ -1,5 +1,6 @@
 """Checked initialized-prefix model and separate Rust buffer observations."""
 
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 
@@ -14,9 +15,9 @@ DRIVERS = ("tools/fixed_buffer.py", "tools/a1.py", "tools/a4.py", "tools/native.
 COUNTS = dict(cases=1030, pushes=4939, rejected=2055, spare_mismatches=773, overwrite_mismatches=772)
 
 
-def sources(folder):
+def sources(folder, names=RUST):
     files = a4.read_crate(folder)
-    require(set(files) == set(RUST), "unexpected buffer sources")
+    require(set(files) == set(names), "unexpected buffer sources")
     return files
 
 
@@ -83,56 +84,82 @@ def controls(source):
         yield source.replace(original, changed)
 
 
+@dataclass(frozen=True)
+class Fixture:
+    profile: str
+    title: str
+    model: tuple[str, ...]
+    rust: tuple[str, str]
+    drivers: tuple[str, ...]
+    input_file: str
+
+    def phases(self):
+        return tuple(self.profile + "." + step for step in ("model", "rust", "controls"))
+
+
+FIXTURE = Fixture("buffer", "Fixed buffer", MODEL, RUST, DRIVERS, "pushes.bin")
+
+
 def validate(observed):
-    phases = ("buffer.model", "buffer.rust", "buffer.controls")
+    validate_phases(observed, FIXTURE.phases(), COUNTS)
+
+
+def validate_phases(observed, phases, counts):
     require(set(phases) <= observed.keys(), "missing buffer measurement")
     scope = observed[phases[0]]
-    require(type(scope) is dict and set(scope) == {"subject", "corpus", "expected", *COUNTS}
-            and all(type(scope[k]) is int and scope[k] == v for k, v in COUNTS.items())
+    require(type(scope) is dict and set(scope) == {"subject", "corpus", "expected", *counts}
+            and all(type(scope[k]) is int and scope[k] == v for k, v in counts.items())
             and all(trust.identity(scope[k]) for k in ("subject", "corpus", "expected"))
             and all(comparable(observed[name]) == comparable(scope) for name in phases[1:]),
             "inconsistent buffer measurements")
 
 
 def exercise(compiler, root, work, run):
-    folder = native.ROOT / "profiles/buffer"
-    files = sources(folder)
-    inputs = {f"lean/{name}.lean": (root / f"lean/{name}.lean").read_bytes() for name in MODEL}
-    inputs.update({path: (native.ROOT / path).read_bytes() for path in DRIVERS})
+    run_fixture(compiler, root, work, run, FIXTURE, corpus(), controls)
+
+
+def run_fixture(compiler, root, work, run, fixture, trials, variants):
+    """Run each model, reviewed implementation and pair of witnessed faults in a fresh directory."""
+    model_phase, rust_phase, control_phase = fixture.phases()
+    folder = native.ROOT / "profiles" / fixture.profile
+    files = sources(folder, fixture.rust)
+    inputs = {f"lean/{name}.lean": (root / f"lean/{name}.lean").read_bytes() for name in fixture.model}
+    inputs.update({path: (native.ROOT / path).read_bytes() for path in fixture.drivers})
     context = canonical([native.HOST, native.lean_pin(), native.rust_pin(), "2024", [0, 3], True])
-    data, answer, spare, changed, counts = corpus()
+    data, answer, first, second, counts = trials
     scope = dict(subject=replay.identity(dict(inputs, **files, context=context)), corpus=sha256(data).hexdigest(),
                  expected=sha256(answer).hexdigest(), **counts)
     work.mkdir()
-    path = work / "pushes.bin"
+    path = work / fixture.input_file
     path.write_bytes(data)
     stage, build, _, execute = native.lean_tools(compiler, root / "lean", work)
-    with phase("buffer.model", **scope):
-        for module in MODEL[:-1]:
+    with phase(model_phase, **scope):
+        for module in fixture.model[:-1]:
             build(module)
-        actual = execute(stage(MODEL[-1]), cwd=work, limit=len(answer))
-        require(actual == answer and path.read_bytes() == data, "buffer model disagrees with prefix specification")
+        actual = execute(stage(fixture.model[-1]), cwd=work, limit=len(answer))
+        require(actual == answer and path.read_bytes() == data, "buffer model disagrees with specification")
 
-    source = files["fixed.rs"]
-    unit = work / "fixed.rs"
+    implementation, harness = fixture.rust
+    source = files[implementation]
+    unit = work / implementation
 
     def check(code, expected):
         unit.write_bytes(code)
-        driver = files["corpus.rs"].decode("ascii").splitlines()
+        driver = files[harness].decode("ascii").splitlines()
         debug, optimized = a1.rust_outputs(run, work, driver, len(expected))
         require(debug == optimized == expected, "buffer transcript mismatch")
         require(unit.read_bytes() == code and path.read_bytes() == data, "buffer inputs changed")
 
-    with phase("buffer.rust", **scope):
+    with phase(rust_phase, **scope):
         check(source, answer)
         tests = work / "tests"
         run("rustc", "--edition=2024", "--target", native.HOST, "--test", unit, "-o", tests, cwd=work)
         run(tests, cwd=work)
-    with phase("buffer.controls", **scope):
-        for code, expected in zip(controls(source), (spare, changed), strict=True):
+    with phase(control_phase, **scope):
+        for code, expected in zip(variants(source), (first, second), strict=True):
             require(expected != answer, "ineffective buffer control")
             check(code, expected)
 
-    require(sources(folder) == files and all((native.ROOT / name).read_bytes() == value
+    require(sources(folder, fixture.rust) == files and all((native.ROOT / name).read_bytes() == value
             for name, value in inputs.items()), "buffer checkout changed")
-    print("Fixed buffer " + json.dumps(scope, sort_keys=True), flush=True)
+    print(fixture.title + " " + json.dumps(scope, sort_keys=True), flush=True)
