@@ -67,12 +67,12 @@ class Lifetime(unittest.TestCase):
                 h.inspect(*case)
 
     def test_all_rows_and_faults_are_observable(self):
-        data, good, stale, masked = h.corpus()
+        data, good, stale, masked, unbounded = h.corpus()
         counts = Counter()
         cases = list(h.cases())
         self.assertEqual(len(set(cases)), 9339)
         self.assertEqual(data, b"".join(h.request(*case) for case in cases))
-        self.assertEqual({len(good), len(stale), len(masked)}, {4 * len(cases)})
+        self.assertEqual({len(good), len(stale), len(masked), len(unbounded)}, {4 * len(cases)})
         for i, (resource, rely, enters, schedule) in enumerate(cases):
             span = slice(4*i, 4*i+4)
             ordered, baseline, selected, ok = good[span]
@@ -80,6 +80,11 @@ class Lifetime(unittest.TestCase):
             self.assertEqual(baseline, 3 if resource == "unavailable" else 0)
             self.assertEqual(ok, baseline == selected == 0)
             self.assertEqual(good[span] != stale[span], selected == 1)
+            self.assertEqual(good[span] != unbounded[span], resource == "unavailable")
+            if resource == "unavailable":
+                self.assertEqual(good[span], bytes((1, 3, 3, 0)))
+                self.assertEqual(unbounded[span], bytes((1, 0, 0, 1)))
+                counts["zero_unbounded"] += 1
             if good[span] != masked[span]:
                 self.assertNotEqual(rely, "exclusive")
                 self.assertTrue(any(e.startswith("outside.") for e in schedule))
@@ -98,7 +103,7 @@ class Lifetime(unittest.TestCase):
 
     def test_control_context_and_inventory(self):
         source = h.sources()["calls.rs"]
-        self.assertEqual(len({source, *h.controls(source)}), 3)
+        self.assertEqual(len({source, *h.controls(source)}), 4)
         for bad in (b"", source * 2):
             with self.assertRaises(ValueError):
                 list(h.controls(bad))

@@ -19,7 +19,7 @@ ACTIONS = ("release", "add_other", "release_other")
 EVENTS = tuple(actor + "." + op for actor in ("helper", "outside") for op in ACTIONS)
 OUTCOMES = ("usable", "released", "bypass", "unavailable", "outside_rely", "impossible")
 COUNTS = dict(cases=9339, usable=217, released=566, bypass=6, unavailable=3, outside_rely=4416,
-              impossible=4131, stale=566, masked=1581, helper_release=388, outside_release=178)
+              impossible=4131, stale=566, masked=1581, zero_unbounded=3, helper_release=388, outside_release=178)
 
 
 def cases():
@@ -39,11 +39,11 @@ def request(resource, rely, enters, schedule):
                   *(EVENTS.index(e) for e in schedule)))
 
 
-def _execute(resource, rely, enters, schedule, *, omit_outside=False):
+def _execute(resource, rely, enters, schedule, *, omit_outside=False, zero_unbounded=False):
     """Use a set of live serials or a sequence of FIFO obligations."""
     if not enters:
         return "bypass"
-    if resource == "unavailable":
+    if resource == "unavailable" and not zero_unbounded:
         return "unavailable"
     outside = [e for e in schedule if e.startswith("outside.")]
     if (rely == "exclusive" and outside) or (rely == "stable" and "outside.release" in outside):
@@ -63,7 +63,7 @@ def _execute(resource, rely, enters, schedule, *, omit_outside=False):
                     return "impossible"
                 loans.remove(key)
         elif op == "add_other":
-            if len(queue) == 2:
+            if resource == "ticket" and len(queue) == 2:
                 return "impossible"
             queue.append(18)
         elif not queue or queue.pop(0) != (17 if op == "release" else 18):
@@ -90,7 +90,7 @@ def row(baseline, selected, enters):
 
 
 def corpus():
-    inputs, good, stale, masked = (bytearray() for _ in range(4))
+    inputs, good, stale, masked, unbounded = (bytearray() for _ in range(5))
     counts = Counter()
     for case in cases():
         inputs.extend(request(*case))
@@ -99,23 +99,31 @@ def corpus():
         answer = row(baseline, status, enters)
         unchecked = row(baseline, "usable" if status == "released" else status, enters)
         hidden = row(baseline, _execute(*case, omit_outside=True), enters)
+        relaxed = answer
+        if case[0] == "unavailable":
+            relaxed = row(_execute(*case[:2], True, (), zero_unbounded=True),
+                          _execute(*case, zero_unbounded=True), enters)
         good.extend(answer)
         stale.extend(unchecked)
         masked.extend(hidden)
+        unbounded.extend(relaxed)
         counts["cases"] += 1
         counts[status] += 1
         counts["stale"] += unchecked != answer
         counts["masked"] += hidden != answer
+        counts["zero_unbounded"] += relaxed != answer
         counts["helper_release"] += report.get("release") == "helper.release"
         counts["outside_release"] += report.get("release") == "outside.release"
     require(dict(counts) == COUNTS, "incomplete lifetime comparison")
     require(max(len(inputs), len(good)) <= native.MAX_PACKET, "oversized lifetime comparison")
-    return bytes(inputs), bytes(good), bytes(stale), bytes(masked)
+    return bytes(inputs), bytes(good), bytes(stale), bytes(masked), bytes(unbounded)
 
 
 def controls(source):
     for original, changed in ((b"if usable {", b"if usable || enters {"),
-                              (b"apply(event % 3)?;", b"if event < 3 { apply(event)?; }")):
+                              (b"apply(event % 3).ok_or(Failure::Impossible)?;",
+                               b"if event < 3 { apply(event).ok_or(Failure::Impossible)?; }"),
+                              (b"if q.len() >= capacity {", b"if capacity != 0 && q.len() >= capacity {")):
         require(source.count(original) == 1, "review the lifetime control")
         yield source.replace(original, changed)
 
@@ -142,7 +150,7 @@ def exercise(compiler, root, work, run):
     inputs = {f"lean/{name}.lean": (root / f"lean/{name}.lean").read_bytes() for name in MODEL}
     inputs.update({p: (native.ROOT / p).read_bytes() for p in DRIVERS})
     context = canonical([native.HOST, native.lean_pin(), native.rust_pin(), "2024", [0, 3], True])
-    data, answer, stale, masked = corpus()
+    data, answer, stale, masked, unbounded = corpus()
     scope = dict(subject=replay.identity(dict(inputs, **files, context=context)), corpus=sha256(data).hexdigest(),
                  expected=sha256(answer).hexdigest(), **COUNTS)
     work.mkdir()
@@ -168,7 +176,7 @@ def exercise(compiler, root, work, run):
     with phase("helper.rust", **scope):
         check(source, answer)
     with phase("helper.controls", **scope):
-        for code, expected in zip(controls(source), (stale, masked), strict=True):
+        for code, expected in zip(controls(source), (stale, masked, unbounded), strict=True):
             require(expected != answer, "ineffective lifetime control")
             check(code, expected)
     require(sources() == files and all((native.ROOT / name).read_bytes() == value

@@ -17,14 +17,22 @@ impl Loans<'_> {
                 let key = usize::from(op == 2);
                 self.issued.get_mut(key)?.take()?.release();
             }
-            1 => self.issued.push(views::acquire(self.owner, 0, 1)),
+            1 => self.issued.push(Some(views::acquire(self.owner, 0, 1)?)),
             _ => panic!("unknown loan operation"),
         }
         Some(())
     }
 }
 
-fn fifo_step(q: &mut VecDeque<u8>, op: u8) -> Option<()> {
+fn fifo_push(q: &mut VecDeque<u8>, capacity: usize, ticket: u8) -> Option<()> {
+    if q.len() >= capacity {
+        return None;
+    }
+    q.push_back(ticket);
+    Some(())
+}
+
+fn fifo_step(q: &mut VecDeque<u8>, capacity: usize, op: u8) -> Option<()> {
     match op {
         0 | 2 => {
             let expected = if op == 0 { 17 } else { 18 };
@@ -32,37 +40,56 @@ fn fifo_step(q: &mut VecDeque<u8>, op: u8) -> Option<()> {
                 return None;
             }
         }
-        1 if q.len() < 2 => q.push_back(18),
-        1 => return None,
+        1 => fifo_push(q, capacity, 18)?,
         _ => panic!("unknown ticket operation"),
     }
     Some(())
 }
 
-fn helper(schedule: &[u8], mut apply: impl FnMut(u8) -> Option<()>) -> Option<()> {
-    for &event in schedule {
-        apply(event % 3)?;
-    }
-    Some(())
+enum Failure {
+    Unavailable,
+    OutsideRely,
+    Impossible,
 }
 
-fn call(resource: u8, schedule: &[u8]) -> Option<bool> {
+fn helper(
+    rely: u8,
+    schedule: &[u8],
+    mut apply: impl FnMut(u8) -> Option<()>,
+) -> Result<(), Failure> {
+    if schedule
+        .iter()
+        .any(|&code| (rely == 0 && code >= 3) || (rely == 1 && code == 3))
+    {
+        return Err(Failure::OutsideRely);
+    }
+    for &event in schedule {
+        apply(event % 3).ok_or(Failure::Impossible)?;
+    }
+    Ok(())
+}
+
+fn call(resource: u8, rely: u8, schedule: &[u8]) -> Result<bool, Failure> {
     match resource {
         0 => {
             let mut owner = [0];
             assert!(views::update(&mut owner, 0, 42));
             let mut loans = Loans {
                 owner: &owner,
-                issued: vec![views::acquire(&owner, 0, 1)],
+                issued: vec![Some(
+                    views::acquire(&owner, 0, 1).ok_or(Failure::Unavailable)?,
+                )],
             };
-            helper(schedule, |op| loans.apply(op))?;
+            helper(rely, schedule, |op| loans.apply(op))?;
             let value = loans.issued[0].as_ref().and_then(|loan| loan.read(0));
-            Some(value == Some(42))
+            Ok(value == Some(42))
         }
-        1 => {
-            let mut queue = VecDeque::from([17]);
-            helper(schedule, |op| fifo_step(&mut queue, op))?;
-            Some(queue.pop_front() == Some(17))
+        1 | 2 => {
+            let capacity = if resource == 1 { 2 } else { 0 };
+            let mut queue = VecDeque::new();
+            fifo_push(&mut queue, capacity, 17).ok_or(Failure::Unavailable)?;
+            helper(rely, schedule, |op| fifo_step(&mut queue, capacity, op))?;
+            Ok(queue.pop_front() == Some(17))
         }
         _ => panic!("unknown resource"),
     }
@@ -72,24 +99,17 @@ fn diagnose(resource: u8, rely: u8, enters: bool, schedule: &[u8]) -> u8 {
     if !enters {
         return 2;
     }
-    if resource == 2 {
-        return 3;
-    }
-    if schedule
-        .iter()
-        .any(|&code| (rely == 0 && code >= 3) || (rely == 1 && code == 3))
-    {
-        return 4;
-    }
-    match call(resource, schedule) {
-        Some(usable) => {
+    match call(resource, rely, schedule) {
+        Ok(usable) => {
             if usable {
                 0
             } else {
                 1
             }
         }
-        None => 5,
+        Err(Failure::Unavailable) => 3,
+        Err(Failure::OutsideRely) => 4,
+        Err(Failure::Impossible) => 5,
     }
 }
 
