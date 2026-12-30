@@ -235,6 +235,8 @@ For example, a provider proved correct for wrapping addition can return 0 for `(
 
 The [F1 pass](docs/decisions/0017-checked-lowering.md) carries the complete source behavior through a typed stack program. Replay binds the exact instruction rendering. The proof covers the structured program and leaves a separate obligation for each subsequent translation or interpreter.
 
+The [F4 pass](docs/decisions/0036-register-machine.md) assigns F1 locals and stack positions to sixteen byte registers. It checks capacity before lowering to flat instructions with forward branches, arithmetic flags and explicit traps. The composed guarantee binds both renderings and preserves the original observations through the register machine.
+
 [F2](docs/decisions/0018-call-lowering.md) extends this relation to each entry in an acyclic module. Calls can reuse earlier functions and pass local results to later calls. The complete module and each public caller guarantee remain bound to the selected provider and contract revision.
 
 [F3](docs/decisions/0021-scalar-lowering.md) extends preservation to the A5 interpreter. Typed stack instructions preserve every prior operand, construct fresh argument frames and link to earlier blocks. The caller inherits the callee’s proved result and first-fault behavior. The theorem binds the ordered module and its complete instruction rendering.

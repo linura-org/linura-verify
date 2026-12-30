@@ -230,6 +230,9 @@ def exercise(compiler, root, out, run):
     from tools import f1
 
     lowering = f1.exercise(work, stage, build, isolated, execute, models, corpus, packet, rows, subject)
+    # Later passes reuse proofs.json. Keep the original terms and Rust-checked corpus for F4.
+    (work / "a1.packet").write_bytes(packet)
+    (work / "a1.values").write_bytes(corpus)
     require(paths == requested(native.ROOT), "A1 scope changed")
     for name, path in paths.items():
         require(sources[name] == storage.read_regular(units[name], r0.MAX_SOURCE, "staged A1 source")

@@ -794,6 +794,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         length_field.exercise(compiler, root, out / "parser", run)
         run("rustc", "-vV")
         check_version("cargo", f"cargo {rust} ", env, root)
+        from tools import f4
+        f4.exercise(compiler, root, out / "a1")
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
                                        "--frozen", limit=1024 * 1024)), root)
         from tools import meter

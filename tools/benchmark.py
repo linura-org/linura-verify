@@ -170,6 +170,7 @@ def validate_run(record):
                 "a2.produce", "a2.replay", "a3.replay", "a3.integration", "f1.lower", "f1.replay", "f2.lower", "f2.mutations",
                 "a4.extract", "a4.replay", "a5.extract", "a5.replay", "a5.corpus", "f3.calls", "f3.mutations", "f3.replay",
                 "q14.interrupted", "q14.revoked", "q14.false_result", "s4.coverage"}
+    required.update(("f4.lower", "f4.controls", "f4.replay"))
     require(required <= observed.keys(), "missing baseline phase")
     validate_parser(observed)
     for case in ("baseline", "shared", "private", "unchanged"):
