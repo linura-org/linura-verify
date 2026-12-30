@@ -15,7 +15,7 @@ class EditorDiagnosticsTests(unittest.TestCase):
             "stage": "extract",
             "reason": "UNSUPPORTED",
             "file": "lib.rs",
-            "offset": 22,
+            "offset": 20,
             "detail": "unsupported expression",
         }
 
@@ -55,7 +55,7 @@ class EditorDiagnosticsTests(unittest.TestCase):
             diagnostics.publish(self.error, {"lib.rs": self.source, "other.rs": b""})
 
     def test_utf8_split_offsets_are_rejected(self):
-        report = dict(self.error, offset=19)
+        report = dict(self.error, offset=21)
         with self.assertRaisesRegex(ValueError, "UTF-8"):
             diagnostics.publish(report, {"lib.rs": self.source})
 
