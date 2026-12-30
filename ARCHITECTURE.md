@@ -97,6 +97,8 @@ The [J2 reference checks](docs/decisions/0011-admission-model.md#j2-reference-bi
 
 [J11](docs/decisions/0011-admission-model.md#j11-statement-binding) checks the statements in that snapshot against a separate consumer plan for the exact request. It compares each target, claim, assumption list, premise list and statement byte string in order.
 
+[J12](docs/decisions/0031-statement-construction.md) reconstructs that selection for arithmetic R0 from a typed request, branch witnesses and cases. It compares the canonical contract with the object in the same snapshot. The [trust comparison](docs/decisions/0031-statement-construction.md#comparing-trust-for-the-same-roots) keeps the projection rules and their relationship to the checked theorem explicit. Public replay still uses the Python planner.
+
 The consumer must still establish that each decoder reports all dependencies and that the objects mean what the checker expects. The [admission contract](docs/admission.md#3-decision-procedure) also covers the decoder, kernel and policy checks that supply those inputs.
 
 - **Coverage.** Given valid kernel findings, prove that `ACCEPTED` implies a nonempty set of required roots for every requested target. Each root, bridge and transitive premise must have matching evidence under the approved semantics and assumptions. A fact from another subject needs a checked bridge. No import can justify itself.

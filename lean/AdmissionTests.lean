@@ -1,4 +1,4 @@
-import StatementBinding
+import StatementConstruction
 
 open Lean Admission
 
@@ -38,6 +38,9 @@ run_cmd do
       ``Admission.StatementBinding.agrees, ``Admission.StatementBinding.boundRow,
       ``Admission.StatementBinding.check, ``Admission.StatementBinding.checkExact,
       ``Admission.StatementBinding.namedStatement,
+      ``Admission.StatementConstruction.withheld,
+      ``Admission.StatementConstruction.check, ``Admission.StatementConstruction.checkExact,
+      ``Admission.StatementConstruction.contractSupplied, ``Admission.StatementConstruction.namedProjection,
       ``Admission.precedence, ``Admission.acceptance, ``Admission.aligned,
       ``Admission.referenceBinding, ``Admission.requiredGoal, ``Admission.checkedCandidate,
       ``Admission.rowFacts, ``Admission.coverage, ``Admission.evidenceBound, ``Admission.premise,
@@ -155,9 +158,15 @@ private structure SelectionCase where
   planId : Nat
   deriving FromJson
 
+private structure ConstructionCase where
+  caseId : Nat
+  readId : Nat
+  formula : StatementConstruction.Formula
+  deriving FromJson
+
 private structure Suite where
   batches : Array Batch
-  blobs : Array (Array Nat)
+  blobs : Array String
   checks : Array RecordCase
   requests : Array RequestCase
   hashes : Array HashInput
@@ -168,11 +177,15 @@ private structure Suite where
   choices : Array StatementBinding.Choice
   plans : Array PlanInput
   selections : Array SelectionCase
+  constructions : Array ConstructionCase
   deriving FromJson
 
 private def blob (suite : Suite) (index : Nat) : IO (Array Nat) := do
   let some raw := suite.blobs[index]? | throw (IO.userError "unknown record bytes")
-  return raw
+  -- Python encodes each byte as a character of the same value.
+  let bytes := raw.toList.map Char.toNat
+  if bytes.any (· > 255) then throw (IO.userError "non-byte in transport")
+  return bytes.toArray
 
 private def binding (suite : Suite) (i : Nat) : IO ObjectResolution.Binding := do
   let some x := suite.objects[i]? | throw (IO.userError "unknown external object")
@@ -379,5 +392,13 @@ def main : IO Unit := do
     let some (b, item, packet, req, raw, read, level, _) := certificates[i]?
       | throw (IO.userError "unknown closure")
     let ref := StatementBinding.check s get resolveHash read level b item.context req.intent raw item.wire packet plan
+    let result := Json.mkObj [("caseId", toJson trial.caseId), ("reference", toJson ref)]
+    IO.println result.compress
+  for trial in suite.constructions do
+    let some (get, plan, i) := snapshots[trial.readId]? | throw (IO.userError "unknown snapshot")
+    let some (b, item, packet, req, raw, read, level, _) := certificates[i]?
+      | throw (IO.userError "unknown closure")
+    let ref := StatementConstruction.check trial.formula get resolveHash read level b item.context
+      req.intent raw item.wire packet plan
     let result := Json.mkObj [("caseId", toJson trial.caseId), ("reference", toJson ref)]
     IO.println result.compress

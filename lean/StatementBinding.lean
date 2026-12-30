@@ -64,20 +64,22 @@ variable (s : Selection) (get : Reader) (hash : RecordIdentity.Digest) (read : D
   (level : Level) (b : Batch) (c : Context) (r : Request) (raw : Array Nat)
   (w : WireLinks) (p : Packet) (plan : List Item)
 
--- Acquire once. Defer selection until the same snapshot has passed J9.
+-- J11 and J12 share this check on one acquired snapshot.
+def checkSnapshot (es : List Entry) : Option ContentRef :=
+  gate (ObjectClosure.check hash read level b c r raw w p es) fun _ =>
+    same raw.toList s.request.toList && agrees c (es.map Entry.binding) b.rows s.rows
+
 def check : Option ContentRef :=
   match acquire get raw p plan with
   | none => none
-  | some es =>
-    gate (ObjectClosure.check hash read level b c r raw w p es) fun _ =>
-      same raw.toList s.request.toList && agrees c (es.map Entry.binding) b.rows s.rows
+  | some es => checkSnapshot s hash read level b c r raw w p es
 
 theorem checkExact (d : ContentRef) :
     check s get hash read level b c r raw w p plan = some d ↔
       ObjectReader.check get hash read level b c r raw w p plan = some d ∧
       raw = s.request ∧ ∃ es, acquire get raw p plan = some es ∧
         agrees c (es.map Entry.binding) b.rows s.rows = true := by
-  unfold check ObjectReader.check
+  unfold check checkSnapshot ObjectReader.check
   cases acquire get raw p plan with
   | none => exact ⟨fun h => (nomatch h), fun h => nomatch h.1⟩
   | some es =>
