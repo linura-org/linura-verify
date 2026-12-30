@@ -20,7 +20,7 @@ The [embedded case study](../../ROADMAP.md#embedded-system-case-study) starts wi
 
 | Dependency | Assumption or remaining obligation |
 | --- | --- |
-| Input delivery | A host supplies complete ordered pairs, exactly once per event. Framing, retries on a link and partial frames are outside the device. |
+| Input delivery | A host supplies complete ordered pairs, exactly once per event. The [stream receiver](0050-meter-stream.md) handles framing and partial delivery. Link retries and byte ordering remain host concerns. |
 | State and output | Transitions are serial, atomic and uninterrupted. The host can deliver one reply before the next frame. Power loss and simultaneous interrupts need a platform model. |
 | Progress | Finite trace evaluation terminates with enough resources. No real-time bound, scheduler fairness or hardware availability follows. |
 | Implementation | The same pinned Lean kernel and M0 semantics are trusted. Rust execution is a differential check. E2 through E4 still require source, binary, loader, device and environmental evidence. |
