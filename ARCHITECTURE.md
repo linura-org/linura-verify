@@ -139,6 +139,8 @@ The retry arrow covers a failed proof attempt under a fixed goal. If the search 
 
 The worker receives a fixed request, an isolated working copy and a resource budget. It can return patches, proof candidates and diagnostics. It has no write access to the approved specification, policy, dependencies or checker.
 
+Apply the same separation when developing the verifier. Use [workload failures](#continuous-experimental-validation) to propose reusable language rules, extraction changes, preservation proofs and conformance tests. Give parallel workers independent obligations from the same approved plan. Reconcile changes to shared definitions before integrating their results. A worker cannot approve its own changes to semantics, tests or the trusted base. Review checker changes independently and replay affected claims under the new checker identity.
+
 | Proposal or finding | Next action | What can be reused |
 | --- | --- | --- |
 | Proof, lemma or invariant under the same contract | Recheck the proof in a clean environment. Require the invariant itself to be established. | Checked facts with unchanged statements and dependencies. |
@@ -264,6 +266,19 @@ Keep this review separate from performance measurements. Proof bytes, lemma and 
 The [I1 harness](docs/decisions/0013-replay-measurements.md) records offline attempts against pinned tools and a workload fingerprint. It distinguishes full replay, reuse of stored bytes and selective reuse of checked facts. The [I2 workloads](docs/decisions/0014-dependency-scaling.md) use the same dependency selector with synthetic results. Compare the selected facts with the exact set that changed between full evaluations. Keep timing, cache state, host identity and inference cost outside the semantic decision. Measure intake, planning, search, proof checking, source correspondence and publication separately. Report end-to-end cost including failed attempts, setup and cleanup. Record toolchain and cache state with each run.
 
 Use the same records for [performance and tool comparisons](ROADMAP.md#performance-and-tool-comparisons) and the [release budgets](docs/qualification.md#4-reliability-and-performance). Benchmark adapters must preserve each tool's actual claim, bounds and trusted dependencies. The [evidence policy](docs/admission.md#2-evidence-policy) determines which findings may enter replay. A benchmark result alone grants no authority.
+
+### Continuous experimental validation
+
+Use the [experiment record](docs/research.md#experiment-record) to connect a design decision to a result someone else can challenge. Keep one versioned workload with its owning track. Reference its contract, implementation, proof inputs and adverse cases from replay, comparisons and qualification. Track I collects observations through the existing harness. The consumer still reconstructs the claim independently.
+
+1. **Define the question.** Before changing the checker, pin the workload and baseline. Freeze the contract, comparison scope, success criteria, repetitions and budgets. State the predicted difference and what would disprove it. Include a known good case, a deliberately wrong variant and a held-out change. Derive expected behavior from the reviewed requirement independently of the implementation under test.
+2. **Locate the guarantee.** Follow the [top-level theorem](#reviewing-the-top-level-theorem) from the requested entry to the first and last representations covered by proof. List every trusted translation and open edge. If a proof starts at a normalized program, limit the result to that program until the source mapping is proved. Preserve a separate claim for any compiled artifact.
+3. **Repeat after changes.** Run affected cases when a contract, implementation, checker, compiler or dependency changes. Compare selective and clean replay on the same inputs. Record semantic differences separately from resource costs. A changed contract needs a new baseline or a checked comparison over the original scope.
+4. **Act on failures.** Preserve a minimized reproducer with its original inputs and expected result. Route unsupported constructs to the language profile, missing proofs to the obligation owner and measurement gaps to Track I. Retest a general fix on an unrelated example without special cases for fixture names or values. Follow the [incident procedure](docs/qualification.md#5-incident-and-upgrade-procedure) for suspected false admissions.
+
+Independent reproduction uses a clean host, separately obtained inputs and a consumer-selected checker. After provisioning, replay exported proofs offline with producers and optional services absent. Treat an unavailable replay path as a gap and record any separate attempt to regenerate proofs. Compare statements, assumptions, outcomes and reasons exactly for the same scope. Evaluate performance against declared tolerances separately. Record disagreements and shared dependencies, including use of the same kernel on both hosts.
+
+The [research milestone](ROADMAP.md#research-milestone) concerns reproducibility of a stated result, including a negative result. It creates no admission status, deployment permission or prerequisite for unrelated profiles. Production use follows [release qualification](docs/qualification.md#1-maturity-and-release-evidence) for the exact supported configuration.
 
 ## Runtime assumptions
 
