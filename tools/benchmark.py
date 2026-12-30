@@ -238,6 +238,8 @@ def validate_run(record):
     from tools import relay_contracts
     relay_contracts.validate(observed)
     h1.validate(observed)
+    from tools import h2
+    h2.validate(observed)
     from tools import measurement_scope
     measurement_scope.validate(observed)
 

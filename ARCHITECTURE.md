@@ -170,6 +170,8 @@ flowchart TD
 
 [H1](docs/decisions/0032-frozen-goals.md) exercises the retry rule on closed M0 terms. The consumer fixes the model and statements before search and rechecks every candidate from scratch. Only a packet crosses from the restricted producer to replay.
 
+[H2](docs/decisions/0059-loop-repair.md) changes the step of an A7 loop while keeping the caller's inputs, endpoint and update budget fixed. The worker proposes an invariant and a rank. The consumer proves why a hint fails or checks a certificate and the full caller goal. A final producer-free check shares the search deadline.
+
 The retry arrow covers a failed proof attempt under a fixed goal. If the search runs out of time, the goal stays open. A confirmed counterexample ends the search for that implementation. A code change creates a new verification request.
 
 [A7 loop certificates](docs/decisions/0037-terminating-loops.md) use the same principle for invariants. A candidate must cover every initial state, preserve the invariant during updates, establish the exit condition and strictly decrease a natural rank. A timeout or exhausted simulation supplies none of those proofs.

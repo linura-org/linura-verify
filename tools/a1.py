@@ -250,3 +250,5 @@ def exercise(compiler, root, out, run):
     from tools import a2
 
     a2.exercise(compiler, root, out, run, work, packet, models, inputs, version, corpus)
+    from tools import h2
+    h2.exercise(compiler, root / "lean", work)
