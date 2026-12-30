@@ -38,7 +38,7 @@ SECONDS = 120
 BYTE_LIMIT = 2 * native.MAX_PACKET
 
 
-def search(request, worker: Worker, check, *, clock=monotonic):
+def search(request, worker: Worker, check, *, clock=monotonic, retry_on=("kernel", "axiom"), confirm=None):
     """Only explicit proof rejections permit retry. Preserve errors and quarantine."""
     deadline = clock() + SECONDS
     remaining = BYTE_LIMIT
@@ -65,11 +65,14 @@ def search(request, worker: Worker, check, *, clock=monotonic):
             remaining -= size
             row.update(packet=sha256(candidate).hexdigest())
             reason = check(candidate, time_left())
+            if reason == "checked" and confirm is not None:
+                # Replay after retiring the producer is still part of the same chain.
+                require(confirm(candidate, time_left()) == "checked", "offline replay disagreed")
             time_left()
         except (TimeoutError, subprocess.TimeoutExpired):
             row.update(reason="timeout")
             break
-        require(reason in ("kernel", "axiom", "checked"), "unknown check result")
+        require(reason == "checked" or reason in retry_on, "unknown check result")
         row.update(reason=reason)
         if reason == "checked":
             return candidate, rows
