@@ -15,17 +15,28 @@ def sample_bytes(kind, label=""):
     return f"sample/{kind}/{label}\n".encode("ascii")
 
 
+def formula(entry):
+    root = evidence.ROOT
+    contract = read_json(root / "contracts/arithmetic-v1.json", integer_only=True)
+    return dict(profile=contract["profile"], spec=f"Fixtures.{entry}",
+                witnesses=contract["models"][entry]["witnesses"],
+                cases=source_decision.cases(root / "contracts/source-cases.json",
+                                            evidence.REGISTRY["functions"])[entry])
+
+
+def stale_formula(entry):
+    """A well-formed earlier contract that differs by one expected result."""
+    current = formula(entry)
+    first, *rest = current["cases"]
+    return dict(current, cases=[[*first[:2], first[2] ^ 1], *rest])
+
+
 def projections(request):
     """Use the R0 planner's actual projection layout on simulated J1 inputs."""
-    root = evidence.ROOT
-    contract = read_json(root / "contracts/arithmetic-v1.json")
     entry = request["entry"]
-    formula = dict(profile=contract["profile"], spec=f"Fixtures.{entry}",
-                   witnesses=contract["models"][entry]["witnesses"],
-                   cases=source_decision.cases(root / "contracts/source-cases.json",
-                                               evidence.REGISTRY["functions"])[entry])
+    contract = formula(entry)
     req = evidence.record_ref("request", request)
-    return {evidence.key(row): source_decision.projection(entry, req, row, formula)
+    return {evidence.key(row): source_decision.projection(entry, req, row, contract)
             for row in evidence.obligations(request)}
 
 
@@ -36,6 +47,10 @@ def projection_variants(request):
     bridge, function = (first, "B"), (second, "F")
     yield "reversed", expected | {bridge: dict(expected[bridge], direction="model-to-source")}
     yield "weaker", expected | {function: dict(expected[function], field="model.safe")}
+    yield "assumptions", expected | {bridge: dict(expected[bridge], assumptions=["kernel"])}
+    yield "premises", expected | {function: dict(expected[function], requires=["S"])}
+    yield "claim", expected | {function: dict(expected[function], claim="S")}
+    yield "request", expected | {bridge: dict(expected[bridge], request="0" * 64)}
     yield "swapped", expected | {bridge: expected[second, "B"], (second, "B"): expected[bridge]}
 
 
@@ -92,6 +107,9 @@ def probes(checks, trials):
         local = {evidence.canonical(evidence.reference(kind, raw)): raw
                  for kind, raw in fixture_bytes(request, graph)}
         if name.startswith("projection-"):
+            for build in (formula, stale_formula):
+                raw = evidence.canonical(build(request["entry"]))
+                local[evidence.canonical(evidence.reference("contract", raw))] = raw
             for _, statements in projection_variants(request):
                 for value in statements.values():
                     raw = evidence.canonical(value)

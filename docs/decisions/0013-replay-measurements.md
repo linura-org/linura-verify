@@ -24,6 +24,7 @@ Retain the revision, exit status and all `I1 sample` and `I1 summary` lines. Eac
 | --- | --- |
 | `suite` | The whole native check including archive verification, setup, all fixtures, rejection tests, isolated workers, cold replay and cleanup. |
 | `j1.admission` | Compilation, axiom audit and differential checks for the [typed admission model](0011-admission-model.md). |
+| `j12.projections` | Within `j1.admission`, compare both entries and all six [R0 projections](0031-statement-construction.md) with the Python planner, including formula and withholding controls. |
 | `m0.produce_tests`, `m0.replay_tests` | Producer and consumer builds with their existing development tests. Each includes its temporary directory lifetime. |
 | `m0.cold`, `r0.cold` | Standalone commands in a checkout without producer modules. R0 includes planning, M0 checking, both source proofs and report validation. |
 | `r0.plan`, `r0.direct_store`, `r0.stored` | CLI planning, direct packet replay with publication and fresh replay from the store after deleting the original packet. The manifest and proof sizes are logical bytes. |

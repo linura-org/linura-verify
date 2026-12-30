@@ -1,4 +1,4 @@
-"""J1–J11 development comparisons only. The Lean result cannot authorize a request."""
+"""J1–J12 development comparisons only. The Lean result cannot authorize a request."""
 
 from copy import deepcopy
 from graphlib import TopologicalSorter
@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 
 from tools import closure_checks, evidence, identity_checks, object_checks, reader_checks, reference_checks
-from tools import statement_checks, trust
+from tools import construction_checks, statement_checks, trust
 from tools.evidence import canonical, reference
 from tools.repository import require, unique_object
 
@@ -281,11 +281,16 @@ def record_fixtures():
         yield name, records, approved
         if name == "both":
             # Give J1 a self-consistent but possibly stale typed witness.
-            # Only J11 has the consumer's independently selected bytes.
+            # For "unbound", even J11's consumer plan agrees with the rows,
+            # but its arithmetic formula does not describe the contract object.
             for entry in evidence.REGISTRY["functions"]:
-                request = dict(records[0], entry=entry)
-                for label, values in object_checks.projection_variants(request):
-                    changed = (request, *deepcopy(records[1:]))
+                raw = canonical(object_checks.formula(entry))
+                request = dict(records[0], entry=entry, contract=reference("contract", raw))
+                stale = dict(request, contract=reference("contract", canonical(object_checks.stale_formula(entry))))
+                variants = [(label, request, values) for label, values in object_checks.projection_variants(request)]
+                variants.append(("unbound", stale, object_checks.projections(stale)))
+                for label, intent, values in variants:
+                    changed = (intent, *deepcopy(records[1:]))
                     plan = {k: reference("statement", canonical(v)) for k, v in values.items()}
                     for node in changed[1]["nodes"]:
                         node["statement"] = plan[evidence.key(node)]
@@ -567,6 +572,11 @@ def transport(checks, trials):
     return dict(batches=batches, blobs=blobs, checks=rows, requests=requests, hashes=hashes)
 
 
+def record_transport(suite):
+    """Use one JSON code point per byte, including NUL and malformed UTF-8."""
+    return canonical(dict(suite, blobs=[bytes(raw).decode("latin-1") for raw in suite["blobs"]]))
+
+
 def compare_requests(trials, lines):
     require(len(lines) == len(trials), "incomplete J6 output")
     for index, ((name, data, expected), line) in enumerate(zip(trials, lines, strict=True)):
@@ -597,12 +607,13 @@ def run(compiler, root, work, run_tool):
     env = dict(LEAN_PATH=str(work), PATH="/usr/bin:/bin", HOME=str(work), TMPDIR=str(work), LANG="C.UTF-8")
     flags = [compiler, "-DwarningAsError=true"]
     modules = ("Admission", "Reference", "RecordBinding", "RequestBinding", "RecordIdentity", "ObjectResolution",
-               "ObjectClosure", "ObjectReader", "StatementBinding")
-    for name in (*modules, "AdmissionTests"):
+               "ObjectClosure", "ObjectReader", "StatementBinding", "StatementConstruction")
+    for name in (*modules, "AdmissionTests", "StatementConstructionTests"):
         filename = f"{name}.lean"
         (work / filename).write_bytes((root / "lean" / filename).read_bytes())
     for name in modules:
         run_tool([*flags, "-o", f"{name}.olean", f"{name}.lean"], env=env, cwd=work)
+    planner_bytes = construction_checks.exercise(flags, env, work, run_tool, request_intent)
     samples = list(corpus())
     _, accepted, verdict = next(row for row in samples if row[0] == "roots-63")
     require(verdict["disposition"] == "ACCEPTED", "missing positive reference control")
@@ -627,8 +638,10 @@ def run(compiler, root, work, run_tool):
     suite["reads"] = [dict(caseId=i, **data) for i, (_, data, _) in enumerate(reads)]
     selections = list(statement_checks.probes(suite, reads, store_input))
     suite["selections"] = [dict(caseId=i, **data) for i, (_, data, _) in enumerate(selections)]
-    records = canonical(suite)
-    require(len(data) + len(raw) + len(records) <= 8 * evidence.MAX_RECORD, "oversized admission corpus")
+    constructions = list(construction_checks.probes(suite, selections))
+    suite["constructions"] = [dict(caseId=i, **data) for i, (_, data, _) in enumerate(constructions)]
+    records = record_transport(suite)
+    require(planner_bytes + len(data) + len(raw) + len(records) <= 8 * evidence.MAX_RECORD, "oversized admission corpus")
     (work / "cases.json").write_bytes(data)
     (work / "references.json").write_bytes(raw)
     (work / "records.json").write_bytes(records)
@@ -653,7 +666,9 @@ def run(compiler, root, work, run_tool):
     reference_checks.compare(closures, lines[boundary:boundary + len(closures)], stage="J9")
     boundary += len(closures)
     reference_checks.compare_fields(reads, lines[boundary:boundary + len(reads)], stage="J10")
-    reference_checks.compare_fields(selections, lines[boundary + len(reads):], stage="J11")
+    boundary += len(reads)
+    reference_checks.compare_fields(selections, lines[boundary:boundary + len(selections)], stage="J11")
+    reference_checks.compare_fields(constructions, lines[boundary + len(selections):], stage="J12")
     print(f"J1 admission model matched {len(samples)} Python cases.", flush=True)
     print(f"J2 rejected {len(controls)} typed reference substitutions.", flush=True)
     print(f"J3 matched {len(probes)} reference slices and rejected "
@@ -665,3 +680,4 @@ def run(compiler, root, work, run_tool):
     print(f"J9 matched {len(closures)} dependency closures.", flush=True)
     print(f"J10 matched {len(reads)} bounded object reads.", flush=True)
     print(f"J11 matched {len(selections)} consumer statement selections.", flush=True)
+    print(f"J12 matched {len(constructions)} reconstructed statement checks.", flush=True)

@@ -1,4 +1,4 @@
-"""J1–J11 comparisons are development checks, never evidence for replay."""
+"""J1–J12 comparisons are development checks, never evidence for replay."""
 
 from collections import Counter
 from copy import deepcopy
@@ -11,7 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools import assurance, closure_checks, evidence, identity_checks, native, object_checks, reference_checks  # noqa: E402
-from tools import reader_checks, statement_checks  # noqa: E402
+from tools import construction_checks, reader_checks, statement_checks  # noqa: E402
 
 
 def differences(case):
@@ -23,7 +23,8 @@ def differences(case):
 
 
 PROJECTIONS = {f"projection-{entry}-{variant}" for entry in ("credit", "remaining")
-               for variant in ("original", "weaker", "reversed", "swapped")}
+               for variant in ("original", "weaker", "reversed", "swapped", "assumptions", "premises",
+                               "claim", "request", "unbound")}
 
 
 class AdmissionTests(unittest.TestCase):
@@ -209,6 +210,8 @@ class AdmissionTests(unittest.TestCase):
                          "lean/ObjectClosure.lean", "tools/closure_checks.py",
                          "lean/ObjectReader.lean", "tools/object_reader.py", "tools/reader_checks.py",
                          "lean/StatementBinding.lean", "tools/statement_checks.py",
+                         "lean/StatementConstruction.lean", "lean/StatementConstructionTests.lean",
+                         "tools/construction_checks.py",
                          "tools/reference_checks.py"}.isdisjoint(native.CONSUMER_INPUTS))
 
 
@@ -354,6 +357,13 @@ class RecordChecks(unittest.TestCase):
         self.assertEqual(rebuilt, inputs)
         self.assertLess(len(data["wires"]), len(inputs))
 
+    def test_record_transport_preserves_every_byte(self):
+        blobs = [list(range(256)), [0, 10, 34, 92, 0, 255], []]
+        decoded = json.loads(assurance.record_transport(dict(blobs=blobs)))
+        self.assertEqual([list(map(ord, raw)) for raw in decoded["blobs"]], blobs)
+        with self.assertRaises(ValueError):
+            assurance.record_transport(dict(blobs=[[256]]))
+
     def test_selection_is_independent_of_relinked_statements(self):
         suite = assurance.transport(self.records, self.trials)
         direct = list(object_checks.probes(self.records, self.trials))
@@ -362,13 +372,14 @@ class RecordChecks(unittest.TestCase):
         suite["closures"] = [data for _, data, _ in closures]
         with TemporaryDirectory() as work:
             reads = list(reader_checks.probes(suite, closures, store, work))
+        suite["reads"] = [data for _, data, _ in reads]
         probes = list(statement_checks.probes(suite, reads, assurance.store_input))
         by_name = {name: (data, result["reference"]) for name, data, result in probes}
         self.assertEqual(len(probes), len(by_name))
         for i, (name, _, prior) in enumerate(reads):
             data, ref = by_name[name]
             self.assertEqual(data["readId"], i)
-            if name.startswith("flat-projection-") and not name.endswith("-original"):
+            if name.startswith("flat-projection-") and not name.endswith(("-original", "-unbound")):
                 self.assertIsNotNone(prior["reference"])
                 self.assertIsNone(ref)
                 baseline = name.rsplit("-", 1)[0] + "-original"
@@ -388,6 +399,53 @@ class RecordChecks(unittest.TestCase):
             raw = suite["blobs"][plan["rawId"]]
             rows = [suite["choices"][i] for i in plan["rows"]]
             self.assertEqual(dict(request=raw, rows=rows), statement_checks.selection(evidence.decode(bytes(raw)), False))
+
+        constructed = list(construction_checks.probes(suite, probes))
+        labels = {name for name, _, _ in constructed}
+        self.assertEqual(len(labels), len(constructed))
+        self.assertEqual(labels, {"flat-model"} | {f"flat-{name}" for name in PROJECTIONS})
+        for name, trial, outcome in constructed:
+            plan, selected = by_name[name]
+            self.assertEqual(plan["readId"], trial["readId"])
+            self.assertEqual(set(trial), {"readId", "formula"})
+            self.assertIsNotNone(reads[trial["readId"]][2]["reference"])
+            if name.endswith("-original"):
+                self.assertIsNotNone(selected)
+                self.assertEqual(outcome["reference"], selected)
+            else:
+                self.assertIsNone(outcome["reference"])
+                if name.endswith("-unbound") or name == "flat-model":
+                    self.assertIsNotNone(selected)
+
+    def test_r0_construction_matches_planner_and_handles_formula_boundaries(self):
+        planned = construction_checks.plans(ROOT)
+        examples = list(construction_checks.examples(planned, assurance.request_intent))
+        lookup = {name: (data, result["projection"]) for name, data, result in examples}
+        self.assertEqual(len(lookup), len(examples))
+        for entry in native.ENTRIES:
+            data, output = lookup[entry]
+            request = planned[entry]["request"]
+            self.assertEqual(data["intent"], assurance.request_intent(request))
+            self.assertEqual(evidence.reference("contract", bytes(output["contract"])), request["contract"])
+            statements = [json.loads(bytes(raw)) for raw in output["statements"]]
+            self.assertEqual([row["claim"] for row in statements], list("BDEFST"))
+            self.assertEqual(statements[0]["direction"], "source-to-model")
+            self.assertEqual([evidence.reference("statement", bytes(raw)) for raw in output["statements"]],
+                             [node["statement"] for node in planned[entry]["graph"]["nodes"]])
+            for label in ("size-1", "size-16", "then-valid", "else-valid"):
+                self.assertIsNotNone(lookup[f"{entry}-{label}"][1])
+            for label in ("size-0", "size-17", "model", "overflow", "order", "width", "duplicate", "withheld",
+                          "then-short", "else-short", "then-overflow", "else-overflow"):
+                self.assertIsNone(lookup[f"{entry}-{label}"][1])
+            self.assertEqual(lookup[f"{entry}-withheld"][0], dict(data, digest=[]))
+
+    def test_j12_measurement_covers_both_entries_and_denial(self):
+        valid = dict(claims={entry: list("BDEFST") for entry in native.ENTRIES}, cases=8, withheld=2)
+        construction_checks.validate_measurement({"j12.projections": valid})
+        for details in ({}, dict(valid, claims={"credit": list("BDEFST")}),
+                        dict(valid, withheld=True), dict(valid, withheld=0), dict(valid, withheld=8)):
+            with self.assertRaisesRegex(ValueError, "J12"):
+                construction_checks.validate_measurement({"j12.projections": details})
 
     def test_resolution_uses_each_direct_object_once(self):
         probes = list(object_checks.probes(self.records, self.trials))
