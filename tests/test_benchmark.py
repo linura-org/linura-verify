@@ -1,6 +1,6 @@
 """I1 results describe work. They cannot supply any part of an admission decision."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 from io import StringIO
 import json
@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools import benchmark as bench, native  # noqa: E402
+from tools import benchmark as bench, budget, native  # noqa: E402
 
 
 def sample(duration=1):
@@ -178,3 +178,73 @@ class Measurement(unittest.TestCase):
             self.assertIsNone(bench._active.get())
             with self.assertRaises(ValueError):
                 bench.summarize(samples)
+
+
+class Budget(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name).resolve() / "limits.json"
+        self.host = dict(workload="example", parallel_runs=1)
+        self.limits = dict(format=budget.FORMAT, runs=20, environment=self.host, max_process_rss_kib=1024,
+                           phases={"suite": dict(cpu_ns=dict(median=2)), "r0.stored": dict(wall_ns=dict(p95=19))})
+        self.path.write_bytes(json.dumps(self.limits).encode())
+        self.rows = [dict(sample(i), environment=self.host) for i in range(1, 21)]
+
+    def invoke(self, expected):
+        workers = [(subprocess.CompletedProcess([], 0), json.dumps(row).encode()) for row in self.rows]
+        out = StringIO()
+        with patch.object(bench, "environment", return_value=self.host), patch.object(bench, "_worker", side_effect=workers), \
+                redirect_stdout(out), redirect_stderr(StringIO()):
+            if expected == 2:
+                with self.assertRaises(SystemExit) as exc:
+                    budget.main([str(self.path)])
+                self.assertEqual(exc.exception.code, 2)
+                self.assertNotIn("I1 budget ", out.getvalue())
+                return
+            self.assertEqual(budget.main([str(self.path)]), expected)
+        return json.loads(out.getvalue().splitlines()[-1].removeprefix("I1 budget "))
+
+    @patch.object(bench, "validate_run")
+    def test_exact_ceilings_sparse_spike_and_independent_phases(self, validate):
+        result = self.invoke(0)
+        self.assertEqual(validate.call_count, 20)
+        self.assertTrue(result["diagnostic_only"])
+        self.assertFalse(result["exceeded"])
+        self.assertEqual([r["observed"] for r in result["results"]], [2, 19, 1024])
+        self.rows[0]["max_process_rss_kib"] += 1
+        self.assertTrue(self.invoke(1)["exceeded"])
+        self.rows[0]["max_process_rss_kib"] -= 1
+        self.rows[0]["measurements"][1]["wall_ns"] = 20
+        self.assertEqual(self.invoke(1)["results"][1]["observed"], 20)
+        self.assertNotIn("tools/budget.py", native.CONSUMER_INPUTS)
+
+    def test_missing_live_baseline_is_incomplete(self):
+        self.invoke(2)
+
+    @patch.object(bench, "validate_run")
+    def test_missing_phase_mixed_context_and_last_timeout_have_no_result(self, _):
+        for change in (dict(environment=dict(self.host, parallel_runs=True)),
+                       dict(measurements=self.rows[0]["measurements"][:1])):
+            original = self.rows[0]
+            self.rows[0] = dict(original, **change)
+            self.invoke(2)
+            self.rows[0] = original
+        self.rows[-1]["measurements"][-1]["outcome"] = "timeout"
+        self.invoke(2)
+
+    def test_reject_invalid_budgets_before_workers(self):
+        changes = [dict(runs=n) for n in (True, 19, 101)]
+        changes += [dict(extra=1), dict(format="other"), dict(environment=dict(self.host, workload="other")),
+                    dict(max_process_rss_kib=True), dict(max_process_rss_kib=-1), dict(phases={})]
+        changes += [dict(phases={"suite": row}) for row in
+                    ({}, dict(wall_ms=dict(p95=1)), dict(cpu_ns={}), dict(cpu_ns=dict(max=1)),
+                     *(dict(cpu_ns=dict(median=x)) for x in (False, 1.0, -1, 2**63)))]
+        data = self.path.read_bytes()
+        with patch.object(bench, "environment", return_value=self.host), patch.object(bench, "_worker") as worker:
+            for raw in [data[:-1] + b', "runs": 20}', data + b" " * budget.MAX_BYTES,
+                        *(json.dumps(self.limits | change).encode() for change in changes)]:
+                self.path.write_bytes(raw)
+                with self.assertRaises(ValueError):
+                    budget.measure(self.path)
+            worker.assert_not_called()

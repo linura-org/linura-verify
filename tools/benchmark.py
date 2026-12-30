@@ -17,6 +17,7 @@ from tools.replay import identity
 
 FORMAT = "linura-verify.benchmark/v1"
 MAX_RUNS = 100
+MIN_P95 = 20
 _active = ContextVar("measurements", default=None)
 
 
@@ -103,16 +104,17 @@ def distribution(values):
     ordered = sorted(values)
     size = len(ordered)
     # Nearest rank. Below 20 observations the upper tail is too sparse.
-    return dict(median=median(ordered), p95=ordered[(95 * size - 1) // 100] if size >= 20 else None)
+    return dict(median=median(ordered), p95=ordered[(95 * size - 1) // 100] if size >= MIN_P95 else None)
+
+
+def comparable(value):
+    # Python equality alone equates true with 1 and 1.0.
+    return json.dumps(value, sort_keys=True, allow_nan=False)
 
 
 def summarize(samples):
     """Keep unlike inputs and failures out of latency comparisons."""
     require(0 < len(samples) <= MAX_RUNS, "invalid sample count")
-
-    def comparable(value):
-        # Python equality alone equates true with 1 and 1.0.
-        return json.dumps(value, sort_keys=True, allow_nan=False)
 
     reference = samples[0]
     phases = {}
@@ -185,9 +187,10 @@ def validate_count(count):
     require(type(count) is int and 1 <= count <= MAX_RUNS, f"benchmark runs must be between 1 and {MAX_RUNS}")
 
 
-def series(count):
+def series(count, *, expected_environment=None, required_phases=()):
     """Fresh process per native suite, including the single pass in make check."""
     validate_count(count)
+    required = frozenset(required_phases)
     samples = []
     for index in range(1, count + 1):
         result, data = _worker()
@@ -198,7 +201,14 @@ def series(count):
         result.check_returncode()
         require(len(samples) == index, "missing benchmark sample")
         validate_run(record)
+        if expected_environment is not None:
+            require(comparable(record["environment"]) == comparable(expected_environment),
+                    "benchmark environment differs from budget")
+        if required:
+            require(required <= {row["phase"] for row in record["measurements"]}, "missing budgeted phase")
         # Stop on the first change instead of spending the remaining run budget.
         if index > 1:
             summarize([samples[0], record])
-    print("I1 summary " + json.dumps(summarize(samples), sort_keys=True), flush=True)
+    summary = summarize(samples)
+    print("I1 summary " + json.dumps(summary, sort_keys=True), flush=True)
+    return summary, max(row["max_process_rss_kib"] for row in samples)
