@@ -1,24 +1,79 @@
-# 0077 · Matched H5 evaluation records
+# 0077 · Account for retries and unresolved proof searches
 
 ## Decision
 
-H5 compares human, scripted and optional AI attempts only when every record
-uses the same held-out goal set, checker identity, contract, seed and resource
-budgets. Every goal needs exactly one terminal attempt. A timeout, unsupported
-case, error or failed proof remains in the denominator.
+Use the [H5 evaluator](../../tools/h5.py) to compare serial searches against a
+separately frozen plan. Count each assigned goal once, including timeouts,
+unsupported inputs, errors and exhausted retries. Count the cost of *every*
+attempt. Reject mismatched budgets, incomplete goal coverage, changed outcomes
+for the same replay and missing strategies even if every submitted record
+agrees. Keep these diagnostics outside replay and release decisions.
 
-The result reports checked counts, failed counts, a deterministic checked-rate
-fraction, median elapsed time and inference-token totals. It is diagnostic
-only. It cannot establish productivity, superiority, qualification or a
-production permission. Inference and proof bytes are measurements, not trust
-inputs.
+## Reproduce the calibration
 
-## Reproduce
+Run `make check` with the [pinned tools](../../CONTRIBUTING.md#local-checks).
+Inspect the raw I1 sample and the `H5 calibration` line. Use `make benchmark`
+for the [repetition protocol](0013-replay-measurements.md). The
+[adapter](../../tools/h5_calibration.py) consumes the existing
+[H1](0032-frozen-goals.md) experiment. It derives the checker from the local
+consumer files and binds the ordered roots and polarities. One goal here
+is one packet containing two proofs and a refutation. No per-root timings
+are inferred.
 
-tools/h5.py validates and compares records. tests/test_h5.py exercises goal and
-contract drift, duplicate or missing goals, budget overflow, status mismatch,
-non-held-out inputs and duplicate strategies. Use the fixed seed and budget
-from the experiment record; retain incomplete runs and raw failures.
+| Path | Expected observation |
+| --- | --- |
+| Authored export | One check of the M0 baseline packet. Its digest and byte count match cold replay. |
+| Scripted assembly | A kernel rejection and a forbidden axiom precede the successful third packet. Keep the two failed attempts in the totals. |
+| Producer removed | Both packets check again in fresh consumer processes. Link each confirmation to its own successful packet and policy. |
 
-This milestone does not add a model adapter or claim an AI result. It provides
-the control boundary for a later H2 search study and a H5 reproduction.
+For each path, take the wall time of its H1 search phase plus its separate
+producer-free confirmation. Each has a 120 second limit. H1 retains its
+three-attempt and 2 MiB proposal limits. The nested export and check phases
+give the per-attempt work. Charge confirmation to the final attempt, including
+repair totals if it was a retry. The difference between chain time and nested
+work is overhead. Do not sum nested timings again. Replay time includes failed
+checks. Shared compilation, directory cleanup, cold replay and the rest of the
+suite remain outside these two measurements. A failed native control stops
+the suite and leaves raw I1 diagnostics. It cannot produce a completed
+calibration.
+
+The two methods use the same authored lemmas on known inputs. The calibration
+sets `held_out` to false, records zero model usage and leaves human effort
+unknown. Export timing cannot measure authoring effort or independent proof
+discovery. Search and repair remain the job of H1 and H2.
+
+## A separate held-out study
+
+Call `compare(records, expected=plan, replays=observations)` in Python.
+Freeze the plan before collecting attempts. The
+[tests](../../tests/test_h5.py) give synthetic examples and negative controls.
+Run them alone with `python3 -I -B -m unittest discover -s tests -p test_h5.py`.
+
+* Pin a sorted unique list of goal digests covering the exact subjects and
+  changes, checker and contract digests, seed, `held_out=True`, two or three
+  sorted strategies from `human`, `automated`, `ai`, and the same aggregate
+  budget per strategy. Budget wall nanoseconds, submitted bytes, inference
+  tokens and inference cost in millionths of a US dollar. Use integer counts
+  below 2⁶³. Keep the price schedule and original bills with the study.
+* Supply one record per selected strategy with the same plan, end-to-end wall
+  time, separately measured human effort or `None`, and at most 256 serial
+  attempts. Include coordination, integration and review in the wall time.
+  Number attempts per goal from one without gaps. Only kernel, axiom and
+  invalid-proof rejections permit a retry. A timeout ends that goal and stays
+  in the denominator. Preserve the raw record when a run exceeds a ceiling
+  and investigate separately before making matched comparisons.
+* For every completed check, obtain the consumer's replay outcome with workers
+  disabled. Key observations by `(checker, contract, goal, packet)` digests
+  and supply `(reason, proof_bytes)`. Keep the consumer observations separate
+  from the attempt logs. The evaluator checks agreement. Its caller owns
+  replay, holdout selection, timing and measurement integrity.
+
+Report all failed attempts by reason separately from final unresolved goals.
+Show checked bytes alongside all proposal bytes, retry costs, median goal
+work and exact per-checked ratios including failed work. With zero successes,
+per-checked costs are undefined. Unknown effort is never filled with zero.
+
+The host and measurement harness remain trusted for these diagnostics.
+No model adapter, parallel experiment, measured human baseline, stochastic
+repetitions or held-out H4 study is supplied. No productivity, qualification
+or comparative performance claim follows.

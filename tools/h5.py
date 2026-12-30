@@ -1,120 +1,142 @@
-"""H5 bounded evaluation records for matched proof-search experiments.
+"""Diagnostic accounting for serial searches. No parser, worker or admission path."""
 
-The evaluator compares diagnostics on identical frozen goals. It never turns
-an attempt count, timing or inference count into a qualification claim.
-"""
+from collections import Counter
+from fractions import Fraction
+from statistics import median
 
-import statistics
+from tools.repository import require
+from tools.trust import identity
 
 FORMAT = "linura-verify.h5/v1"
 STRATEGIES = {"human", "automated", "ai"}
-STATUSES = {"checked", "failed", "timeout", "unsupported", "error"}
-REASONS = {"checked", "counterexample", "invalid", "timeout", "unsupported", "error"}
+OUTCOMES = {"checked": "checked", "kernel": "failed", "axiom": "failed",
+            "counterexample": "failed", "invalid": "failed", "timeout": "timeout",
+            "unsupported": "unsupported", "error": "error"}
 MAX_ATTEMPTS = 256
+COSTS = ("elapsed_ns", "inference_tokens", "inference_microusd", "proof_bytes")
 
 
-def _require(condition, message):
-    if not condition:
-        raise ValueError(message)
+def _count(value):
+    return type(value) is int and 0 <= value < 2**63
 
 
-def _digest(value, label):
-    _require(type(value) is str and len(value) == 64
-             and all(char in "0123456789abcdef" for char in value), f"invalid {label}")
-    return value
-
-
-def _goal_set(goals):
-    _require(type(goals) is list and goals and goals == sorted(set(goals)),
-             "goals must be sorted and unique")
-    return tuple(_digest(goal, "goal") for goal in goals)
-
-
-def _attempts(record, goals, budget):
-    attempts = record["attempts"]
-    _require(type(attempts) is list and 0 < len(attempts) <= MAX_ATTEMPTS,
-             "invalid attempt count")
-    seen = set()
-    for item in attempts:
-        _require(type(item) is dict and set(item) == {
-            "goal", "status", "elapsed_ms", "inference_tokens", "proof_bytes", "reason"
-        }, "invalid attempt shape")
-        goal = _digest(item["goal"], "attempt goal")
-        _require(goal in goals and goal not in seen, "attempt goal mismatch or duplicate")
-        seen.add(goal)
-        _require(item["status"] in STATUSES and item["reason"] in REASONS,
-                 "unknown attempt outcome")
-        for field in ("elapsed_ms", "inference_tokens", "proof_bytes"):
-            _require(type(item[field]) is int and item[field] >= 0, "invalid attempt budget")
-            _require(item[field] <= budget[field], "attempt exceeds budget")
-        _require((item["status"] == "checked") == (item["reason"] == "checked"),
-                 "checked status and reason disagree")
-    _require(seen == set(goals), "missing frozen goal attempt")
-
-
-def validate(record, *, goals, budget):
-    expected_goals = _goal_set(goals)
-    _require(type(budget) is dict and set(budget) == {
-        "elapsed_ms", "inference_tokens", "proof_bytes"
-    }, "invalid evaluation budget")
-    for value in budget.values():
-        _require(type(value) is int and value > 0, "invalid evaluation budget")
-    _require(type(record) is dict and set(record) == {
-        "format", "strategy", "context", "attempts"
-    }, "invalid evaluation record")
-    _require(record["format"] == FORMAT and record["strategy"] in STRATEGIES,
-             "unknown evaluation strategy")
-    context = record["context"]
-    _require(type(context) is dict and set(context) == {
-        "goals", "checker", "contract", "seed", "held_out"
+def _context(context, *, calibration):
+    require(type(context) is dict and set(context) == {
+        "goals", "checker", "contract", "seed", "held_out", "budget", "strategies"
     }, "invalid evaluation context")
-    _require(list(_goal_set(context["goals"])) == list(expected_goals),
-             "evaluation goal set changed")
-    for field in ("checker", "contract"):
-        _digest(context[field], field)
-    _require(type(context["seed"]) is str and 0 < len(context["seed"]) <= 128,
-             "invalid evaluation seed")
-    _require(type(context["held_out"]) is bool and context["held_out"],
-             "evaluation must use held-out goals")
-    _attempts(record, expected_goals, budget)
-    return record
+    goals = context["goals"]
+    require(type(goals) is list and 0 < len(goals) <= MAX_ATTEMPTS
+            and all(map(identity, goals)) and goals == sorted(set(goals)),
+            "goals must be valid, sorted and unique")
+    require(identity(context["checker"]) and identity(context["contract"]),
+            "invalid checker or contract")
+    seed = context["seed"]
+    require(type(seed) is str and 0 < len(seed) <= 128 and seed.isascii() and seed.isprintable(),
+            "invalid evaluation seed")
+    require(context["held_out"] is (not calibration), "wrong held-out scope")
+    choices = {"authored", "scripted"} if calibration else STRATEGIES
+    strategies = context["strategies"]
+    require(type(strategies) is list and 2 <= len(strategies) <= len(choices)
+            and all(type(s) is str and s in choices for s in strategies)
+            and strategies == sorted(set(strategies)), "invalid strategy selection")
+    budget = context["budget"]
+    require(type(budget) is dict and set(budget) == set(COSTS)
+            and all(map(_count, budget.values())) and budget["elapsed_ns"] > 0,
+            "invalid evaluation budget")
 
 
-def compare(records, *, goals, budget):
-    _require(type(records) is list and records, "no evaluation records")
-    checked = {}
-    baseline = None
-    for record in records:
-        validate(record, goals=goals, budget=budget)
-        context = record["context"]
-        identity = (tuple(context["goals"]), context["checker"], context["contract"],
-                    context["seed"], context["held_out"])
-        if baseline is None:
-            baseline = identity
-        _require(identity == baseline, "evaluation contexts differ")
-        rows = record["attempts"]
-        checked[record["strategy"]] = sum(item["status"] == "checked" for item in rows)
-    _require(len(checked) == len(records), "duplicate evaluation strategy")
-    total = len(goals)
+def _summarize(record, expected, replays):
+    require(type(record) is dict and set(record) == {
+        "format", "strategy", "context", "attempts", "elapsed_ns", "human_effort_ns"
+    } and record["format"] == FORMAT, "invalid evaluation record")
+    require(record["strategy"] in expected["strategies"], "unknown evaluation strategy")
+    # Validate the copy too. Python equality equates true with 1 and 1.0.
+    _context(record["context"], calibration=not expected["held_out"])
+    require(record["context"] == expected, "evaluation contexts differ")
+    attempts = record["attempts"]
+    require(type(attempts) is list and 0 < len(attempts) <= MAX_ATTEMPTS,
+            "invalid attempt count")
+    require(_count(record["elapsed_ns"]) and (record["human_effort_ns"] is None
+            or _count(record["human_effort_ns"])), "invalid run effort")
+    last = {}
+    durations = Counter()
+    failures = Counter()
+    for row in attempts:
+        require(type(row) is dict and set(row) == {
+            "goal", "number", "status", "reason", "packet", "replay_ns", *COSTS
+        }, "invalid attempt shape")
+        goal, number = row["goal"], row["number"]
+        require(identity(goal) and goal in expected["goals"], "attempt goal mismatch")
+        previous = last.get(goal)
+        require(_count(number) and number == (previous["number"] + 1 if previous else 1)
+                and (not previous or previous["reason"] in ("kernel", "axiom", "invalid")),
+                "duplicate, missing or forbidden retry")
+        require(all(_count(row[k]) for k in (*COSTS, "replay_ns"))
+                and row["replay_ns"] <= row["elapsed_ns"], "invalid attempt cost")
+        reason = row["reason"]
+        require(type(reason) is str and reason in OUTCOMES and OUTCOMES[reason] == row["status"],
+                "attempt status and reason disagree")
+        if row["status"] in ("checked", "failed"):
+            require(identity(row["packet"]) and row["proof_bytes"] > 0 and row["replay_ns"] > 0,
+                    "missing replay or proof")
+            # A completed decision must match the consumer observation even across strategies.
+            key = (expected["checker"], expected["contract"], goal, row["packet"])
+            observation = replays.get(key)
+            require(type(observation) is tuple and len(observation) == 2 and _count(observation[1])
+                    and observation == (reason, row["proof_bytes"]), "replay disagreement")
+        else:
+            require(row["packet"] is None or identity(row["packet"]), "bad incomplete packet")
+        if reason != "checked":
+            failures[reason] += 1
+        last[goal] = row
+        durations[goal] += row["elapsed_ns"]
+    require(set(last) == set(expected["goals"]), "missing frozen goal attempt")
+    require(sum(durations.values()) <= record["elapsed_ns"], "omitted serial work")
+    totals = {k: sum(row[k] for row in attempts) for k in (*COSTS, "replay_ns")}
+    overhead = record["elapsed_ns"] - totals["elapsed_ns"]
+    totals["elapsed_ns"] = record["elapsed_ns"]
+    require(all(totals[k] <= expected["budget"][k] for k in COSTS), "run exceeds total budget")
+    checked = [row for row in last.values() if row["status"] == "checked"]
+    count = len(checked)
+    retries = [row for row in attempts if row["number"] > 1]
+    return dict(goals=len(last), checked=count, failed=len(last) - count, complete=count == len(last),
+                checked_rate=f"{count}/{len(last)}", attempts=len(attempts), retries=len(retries),
+                failures_by_reason=dict(failures),
+                unresolved_by_reason=dict(Counter(r["reason"] for r in last.values()
+                                                  if r["status"] != "checked")),
+                median_goal_ns=str(median(map(Fraction, durations.values()))),
+                overhead_ns=overhead, human_effort_ns=record["human_effort_ns"],
+                checked_proof_bytes=sum(r["proof_bytes"] for r in checked),
+                repair={k: sum(r[k] for r in retries) for k in totals},
+                per_checked={k: f"{v}/{count}" if count else None for k, v in totals.items()},
+                **totals)
+
+
+def _compare(records, expected, replays, *, calibration):
+    _context(expected, calibration=calibration)
+    require(type(records) is list and len(records) == len(expected["strategies"]),
+            "missing or extra evaluation strategies")
+    require(type(replays) is dict, "missing consumer observations")
     result = {}
-    for strategy, count in checked.items():
-        record = next(item for item in records if item["strategy"] == strategy)
-        elapsed = [item["elapsed_ms"] for item in record["attempts"]]
-        tokens = [item["inference_tokens"] for item in record["attempts"]]
-        result[strategy] = {
-            "goals": total,
-            "checked": count,
-            "failed": total - count,
-            "checked_rate": f"{count}/{total}",
-            "median_elapsed_ms": int(statistics.median(elapsed)),
-            "inference_tokens": sum(tokens),
-            "complete": count == total,
-        }
-    return {"format": FORMAT, "diagnostic_only": True, "context": baseline,
-            "strategies": result}
+    for record in records:
+        summary = _summarize(record, expected, replays)
+        name = record["strategy"]
+        require(name not in result, "duplicate evaluation strategy")
+        result[name] = summary
+    return dict(format=FORMAT, diagnostic_only=True, context=expected, strategies=result)
+
+
+def compare(records, *, expected, replays):
+    """Use a separately frozen study plan and consumer replay observations."""
+    return _compare(records, expected, replays, calibration=False)
+
+
+def calibrate(records, *, expected, replays):
+    """Measure only the existing authored and scripted controls on known goals."""
+    return _compare(records, expected, replays, calibration=True)
 
 
 def can_claim_productivity(result):
-    _require(type(result) is dict and result.get("diagnostic_only") is True,
-             "untrusted H5 result")
+    require(type(result) is dict and result.get("diagnostic_only") is True,
+            "untrusted H5 result")
     return False

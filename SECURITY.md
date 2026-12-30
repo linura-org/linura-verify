@@ -82,7 +82,7 @@ The [A7 loop experiment](docs/decisions/0037-terminating-loops.md) compiles and 
 
 The same worker checks [F3](docs/decisions/0021-scalar-lowering.md) with its original output restrictions. Review the typed operand stack, call linkage, observation relation and canonical image codec. Only the linked typed blocks execute. Keep source and target findings scoped to the same program.
 
-The [measurement checks](docs/decisions/0042-measurement-scope.md) compare local diagnostic fields. Keep the harness trusted and exclude benchmark records from replay inputs.
+The [measurement checks](docs/decisions/0042-measurement-scope.md) compare local diagnostic fields. Keep the harness trusted and exclude benchmark records from replay inputs. For [H5](docs/decisions/0077-h5-evaluation-records.md), independently freeze the study plan and obtain replay observations from the consumer. Neither matching records nor a held-out label authenticate the experiment or its costs.
 
 [Resource bounds](docs/decisions/0027-f3-resources.md) use the same isolation, output limits and axiom checks. Review the unit charges, behavior on faults and binding of the complete cost table to the source program and F3 image. Keep the candidate calculation and host measurements outside the proof. Never use these abstract counts to relax worker quotas.
 

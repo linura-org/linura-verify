@@ -134,8 +134,24 @@ def exercise(compiler, source, out, baseline):
                     propose(entry, timeout=timeout)
                     return native.read_packet(path)
 
+                # Keep durations out of the reproducible attempt details.
+                counter = iter(range(1, ATTEMPTS + 1))
+
+                def produce(attempt, timeout):
+                    with phase(f"h5.{label}.export.{attempt.number}") as observation:
+                        packet = export(attempt, timeout)
+                        observation.update(packet=sha256(packet).hexdigest(), proof_bytes=len(packet))
+                        return packet
+
+                def consume(packet, timeout):
+                    with phase(f"h5.{label}.check.{next(counter)}", policy=goal.policy,
+                               packet=sha256(packet).hexdigest(), proof_bytes=len(packet)) as observation:
+                        reason = check(packet, timeout)
+                        observation.update(reason=reason)
+                        return reason
+
                 with phase("h1." + label, policy=goal.policy) as details:
-                    candidate, rows = search(goal, export, check)
+                    candidate, rows = search(goal, produce, consume)
                     details.update(attempts=rows)
                     require(candidate is not None, f"H1 {label} unresolved: {rows}")
                     return candidate, rows
@@ -145,8 +161,11 @@ def exercise(compiler, source, out, baseline):
             require(human == baseline and scripted != human, "wrong H1 baseline or scripted proof")
             require([r["reason"] for r in original + trials] == ["checked", "kernel", "axiom", "checked"],
                     "H1 control did not reach the expected boundary")
-        with phase("h1.offline", policy=goal.policy, packet=sha256(scripted).hexdigest()):
-            require(not draft.exists() and check(scripted, SECONDS) == "checked", "H1 offline replay failed")
+        for name, packet in (("h5.authored.offline", human), ("h1.offline", scripted)):
+            with phase(name, policy=goal.policy, packet=sha256(packet).hexdigest(),
+                       proof_bytes=len(packet)) as observation:
+                require(not draft.exists() and check(packet, SECONDS) == "checked", "H1 offline replay failed")
+                observation.update(reason="checked")
 
 
 def validate(observed):
