@@ -802,6 +802,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         owned_buffer.exercise(compiler, root, out / "ownership", run)
         from tools import fixed_buffer
         fixed_buffer.exercise(compiler, root, out / "buffer", run)
+        from tools import buffer_abi
+        buffer_abi.exercise(compiler, root, out / "buffer-abi", run)
         from tools import length_field
         length_field.exercise(compiler, root, out / "parser", run)
         from tools import field_sequence

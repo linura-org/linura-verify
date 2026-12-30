@@ -227,6 +227,8 @@ The [owned buffer](docs/decisions/0049-owned-buffer.md) tracks an individual own
 
 The [fixed-capacity buffer](docs/decisions/0041-fixed-buffer.md) separates initialized backing storage from the prefix visible to readers. A successful push publishes one new slot. Failure preserves the entire buffer, including the previous values and length. The model proves per-operation and sequence work bounds. The safe Rust fixture tests the same contract without extending the public source grammar.
 
+The [by-value ABI experiment](docs/decisions/0078-buffer-abi.md) proves field-level results for read and push and checks one C caller against a Rust export. All bytes have valid representations. Status and length are checked as data. The general correspondence from the model to a linked image remains open.
+
 The [binary parser experiment](docs/decisions/0030-length-field.md) addresses L2 indexing, L4 results and L6 work over immutable slices. A view carries an offset and a length with a proof that its end lies inside the supplied slice. Reading a view preserves the corresponding original bytes. Rust allocation identity, borrow lifetimes and drop behavior remain separate obligations.
 
 [Field sequences](docs/decisions/0055-field-sequences.md) reuse those views to parse an entire input and each nested payload. The model proves progress even on empty fields, maps every header to the original bytes and reports the first failing field before examining later siblings. Its work measure counts end checks and single-field trace events.
@@ -351,6 +353,8 @@ The [I3 reports](docs/decisions/0008-offline-interface.md#reviewing-a-guarantee)
 Keep this review separate from performance measurements. Proof bytes, lemma and property counts, solver agreement and test coverage describe workload or diagnostics. None measures the strength of a guarantee or confers release authority.
 
 The [I1 harness](docs/decisions/0013-replay-measurements.md) records offline attempts against pinned tools and a workload fingerprint. Each sample must [match the input identities](docs/decisions/0042-measurement-scope.md) across the measured passes. It distinguishes full replay, reuse of stored bytes and selective reuse of checked facts. The [I2 workloads](docs/decisions/0014-dependency-scaling.md) use the same dependency selector with synthetic results. Compare the selected facts with the exact set that changed between full evaluations. Keep timing, cache state, host identity and inference cost outside the semantic decision. Measure intake, planning, search, proof checking, source correspondence and publication separately. Report end-to-end cost including failed attempts, setup and cleanup. Record toolchain and cache state with each run.
+
+The [joint replay budget](docs/decisions/0061-joint-budget.md) keeps measurements paired by run so that violations across several phases in one run count once. Missing work invalidates the comparison.
 
 Use the same records for [performance and tool comparisons](ROADMAP.md#performance-and-tool-comparisons) and the [release budgets](docs/qualification.md#4-reliability-and-performance). Benchmark adapters must preserve each tool's actual claim, bounds and trusted dependencies. The [evidence policy](docs/admission.md#2-evidence-policy) determines which findings may enter replay. A benchmark result alone grants no authority.
 

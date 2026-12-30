@@ -44,6 +44,8 @@ The [ownership experiment](docs/decisions/0049-owned-buffer.md) runs only the re
 
 The [buffer checks](docs/decisions/0041-fixed-buffer.md) run only the reviewed pair of Rust files and two local fault variants. Keep the fixture directory and build inputs under consumer control. The model, corpus and address observations give no authority to run another implementation or certify unsafe code.
 
+The [foreign-call experiment](docs/decisions/0078-buffer-abi.md) relies on a unique unmangled symbol and matching by-value C and Rust declarations. Build only the reviewed pair in fresh directories. Never execute the bad-layout control. Trust the bundled compiler and linker, GNU host startup objects, runtime libraries and loader for this diagnostic.
+
 The [binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.
 
 The [sequence parser](docs/decisions/0055-field-sequences.md) confines each nested read to the declared payload. Keep depth, offsets and error ordering under review. A failed parse may include diagnostic views of enclosing fields. Never treat that prefix as a valid message. Native stack, memory and runtime limits require separate checks.
@@ -83,6 +85,8 @@ The [A7 loop experiment](docs/decisions/0037-terminating-loops.md) compiles and 
 The same worker checks [F3](docs/decisions/0021-scalar-lowering.md) with its original output restrictions. Review the typed operand stack, call linkage, observation relation and canonical image codec. Only the linked typed blocks execute. Keep source and target findings scoped to the same program.
 
 The [measurement checks](docs/decisions/0042-measurement-scope.md) compare local diagnostic fields. Keep the harness trusted and exclude benchmark records from replay inputs.
+
+The [joint budget](docs/decisions/0061-joint-budget.md) can tolerate a measured overrun only on a complete run. Never count an incomplete replay, timeout or missing measurement as an allowed overrun.
 
 [Resource bounds](docs/decisions/0027-f3-resources.md) use the same isolation, output limits and axiom checks. Review the unit charges, behavior on faults and binding of the complete cost table to the source program and F3 image. Keep the candidate calculation and host measurements outside the proof. Never use these abstract counts to relax worker quotas.
 

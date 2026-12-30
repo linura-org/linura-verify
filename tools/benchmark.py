@@ -61,7 +61,7 @@ def workload(root):
     paths = [root / name for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "lean-toolchain",
                                       "ARCHITECTURE.md", "ROADMAP.md", "docs/qualification.md")]
     for folder, suffixes in (("tools", {".py", ".sha256"}), ("lean", {".lean", ".toml", ".rs"}), ("contracts", {".json"}),
-                             ("crates", {".rs", ".toml", ".lean"}), ("profiles", {".rs"}), ("examples", {".py"})):
+                             ("crates", {".rs", ".toml", ".lean"}), ("profiles", {".rs", ".c"}), ("examples", {".py"})):
         paths.extend(p for p in (root / folder).rglob("*") if p.suffix in suffixes)
     inputs = {}
     for path in paths:
@@ -176,6 +176,8 @@ def validate_run(record):
     owned_buffer.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
+    from tools import buffer_abi
+    buffer_abi.validate(observed)
     validate_parser(observed)
     from tools import field_sequence
     field_sequence.validate(observed)
@@ -277,7 +279,7 @@ def validate_conformance(observed):
             "missing or incomplete I6 measurement")
 
 
-def series(count, *, expected_environment=None, required_phases=()):
+def validated_series(count, *, expected_environment=None, required_phases=()):
     """Fresh process per native suite, including the single pass in make check."""
     validate_count(count)
     required = frozenset(required_phases)
@@ -301,4 +303,9 @@ def series(count, *, expected_environment=None, required_phases=()):
             summarize([samples[0], record])
     summary = summarize(samples)
     print("I1 summary " + json.dumps(summary, sort_keys=True), flush=True)
+    return summary, samples
+
+
+def series(count, *, expected_environment=None, required_phases=()):
+    summary, samples = validated_series(count, expected_environment=expected_environment, required_phases=required_phases)
     return summary, max(row["max_process_rss_kib"] for row in samples)

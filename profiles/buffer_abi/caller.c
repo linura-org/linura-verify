@@ -32,7 +32,7 @@ int main(void) {
         for (Byte len = 0; len <= 2; ++len) {
             Frame frame = {len, x, y};
             if (trial(frame, 0, 0) || trial(frame, 0, 1) || trial(frame, 0, x) ||
-                trial(frame, 1, y) || trial(frame, x, 255)) return 1;
+                trial(frame, 1, (Byte)(n ^ 165)) || trial(frame, x, 255)) return 1;
         }
         Frame invalid = {x, 201, 202};
         if (trial(invalid, 1, 0) || trial(invalid, 255, 0)) return 1;
