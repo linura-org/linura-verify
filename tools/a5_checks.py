@@ -8,7 +8,7 @@ from math import prod
 
 from tools import a1, a4, a5, d1, f3, native, r0, replay, storage
 from tools.benchmark import phase
-from tools.evidence import canonical
+from tools.evidence import canonical, reference
 from tools.repository import require
 
 # The requirements, argument order and return types are fixed independently
@@ -185,7 +185,7 @@ def corpus(work, execute, run, name, spec_table, plan, subject):
 
 
 def exercise(work, stage, build, isolated, execute, run, parent):
-    from tools import a6, a6_checks
+    from tools import a6, a6_checks, d3
 
     inputs = {}
 
@@ -226,9 +226,11 @@ def exercise(work, stage, build, isolated, execute, run, parent):
     plan, confirm, checker, subject = prepare(
         "a6", a6, a6_checks.SPEC, ("A6", "A6Codec"), ("A6Corpus", "A6Replay"), ("tools/a6.py", "tools/a6_checks.py"))
     guarded = corpus(work, execute, run, "a6", a6_checks.SPEC, plan, subject)
-    guarded.update(profile=a6.PROFILE, subject=subject, checker=checker)
-    with phase("a6.replay", subject=subject, entries=len(plan["order"])):
+    image = reference("artifact", storage.read_regular(work / "guarded.f3", native.MAX_PACKET, "A6 image"))
+    guarded.update(profile=a6.PROFILE, subject=subject, checker=checker, image=image)
+    with phase("a6.replay", subject=subject, entries=len(plan["order"]), image=image):
         guarded["report"] = a6_checks.audit(work, isolated, plan["program"])
+    d3.exercise(work, stage, build, isolated, plan["program"], guarded)
     require(native.read_packet(work / "expected.json", completed=True) == canonical(plan["program"]),
             "changed A6 program after replay")
     finish(confirm)
