@@ -782,6 +782,9 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
             i4.exercise(compiler)
         with phase("j1.admission"):
             assurance.run(compiler, root, out / "assurance", run_tool)
+        from tools import release_checks
+        with phase("s4.coverage"):
+            release_checks.exercise(compiler, root, out / "assurance")
         a1.exercise(compiler, root, out, run)
         run("rustc", "-vV")
         check_version("cargo", f"cargo {rust} ", env, root)

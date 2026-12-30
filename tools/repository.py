@@ -11,6 +11,8 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+RELEASE_GATES = ("Soundness regression", "Coverage", "Repeatability", "Containment",
+                 "Serviceability", "Recovery", "Independence")
 CI = "https://github.com/linura-org/linura-verify/actions/workflows/ci.yml"
 COMMANDS = ("doctor", "docs", "test", "design", "bootstrap", "check", "benchmark", "status", "proofs", "verify", "plan-source", "verify-source")
 
@@ -91,6 +93,8 @@ def doctor(*, replay_only=False):
                  "tests/test_evidence.py", "tools/evidence.py", "tools/source_decision.py", "tests/test_source_decision.py",
                  "contracts/source-cases.json", "contracts/evidence-v1.schema.json",
                  "tools/verification.py", "tools/verify.py", "tests/test_interface.py",
+                 "tools/release_coverage.py", "tools/release_checks.py", "examples/release_coverage.py",
+                 "tests/test_release_coverage.py", "lean/ReleaseCoverage.lean", "lean/ReleaseCoverageTests.lean",
                  "tools/i5.py", "examples/history.py", "tests/test_i5.py",
                  "tools/i4.py", "lean/I4.lean", "lean/I4Replay.lean", "tests/test_i4.py",
                  "profiles/i4/before.json", "profiles/i4/after.json",
@@ -175,6 +179,30 @@ def check_profiles(data):
                 "Trust entries must be single-line descriptions")
 
 
+def check_qualification_table(text, header, labels):
+    """Check the entire Markdown block so a broken row cannot truncate the inventory."""
+    name = header[0]
+    keys = {name, *labels}
+
+    def cells(row):
+        require(row.startswith("|") and row.endswith("|"), f"Malformed {name} row")
+        return tuple(cell.strip() for cell in row[1:-1].split("|"))
+
+    blocks = (block.splitlines() for block in re.split(r"\n(?:[ \t]*\n)+", text))
+    matches = [rows for rows in blocks
+               if any("|" in row and row.lstrip(" |\t").partition("|")[0].strip() in keys for row in rows)]
+    require(len(matches) == 1, f"Expected one {name} table")
+    rows = matches[0]
+    require(len(rows) == len(labels) + 2 and cells(rows[0]) == header, f"Invalid {name} table")
+    separator = cells(rows[1])
+    require(len(separator) == len(header) and all(re.fullmatch(r":?-{3,}:?", cell) for cell in separator),
+            f"Invalid {name} table separator")
+    for label, row in zip(labels, rows[2:], strict=True):
+        fields = cells(row)
+        require(len(fields) == len(header) and fields[0] == label and all(fields),
+                f"Expected a complete {name} row for {label}")
+
+
 def check_mapping(architecture, roadmap, qualification):
     def ids(text, prefix):
         return re.findall(rf"^\| ({prefix}\d+) (?:·|[|])", text, re.M)
@@ -185,6 +213,8 @@ def check_mapping(architecture, roadmap, qualification):
     require(ids(roadmap, "H") == [f"H{i}" for i in range(1, 6)], "Missing AI phase")
     cases = ids(qualification, "Q")
     require(cases == [f"Q{i:02}" for i in range(1, 22)], "Unexpected qualification inventory")
+    check_qualification_table(qualification, ("Case", "Mutation or experiment", "Required observation"), cases)
+    check_qualification_table(qualification, ("Release gate", "Required evidence"), RELEASE_GATES)
     mapping = {}
     for step, row in re.findall(r"^\| (S\d+\.\d+) \| (.*)$", roadmap, re.M):
         require(step not in mapping, f"Duplicate step: {step}")

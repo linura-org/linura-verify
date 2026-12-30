@@ -123,6 +123,33 @@ class DocumentationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "range"):
             self.mapping()
 
+    def test_release_inventory_must_be_complete_and_unambiguous(self):
+        matrix = self.qualification
+        table = matrix[matrix.index("| Release gate |"):].split("\n\n")[0]
+        rows = table.splitlines()
+        for change in (table + "\n\n" + table, table + "\n\n" + rows[-1], table + "\n| Other | Extra |",
+                       table + "\n| Coverage | Missing final delimiter",
+                       table + "\nRecovery | Missing first delimiter |",
+                       table.replace("Required evidence", "Optional evidence"),
+                       table.replace("| --- | --- |", "| --- | x |"),
+                       table.replace("| Recovery |", "| Coverage |"),
+                       table.replace("| Recovery |", "\n| Recovery |"),
+                       table.replace(rows[-1], "| Independence |   |"),
+                       table.replace(rows[-1], "| Independence | More | Columns |"),
+                       table.replace(rows[-1], "| Independence | Incomplete")):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "Release gate"):
+                self.qualification = matrix.replace(table, change)
+                self.mapping()
+        for row in rows[2:]:
+            with self.subTest(missing=row), self.assertRaisesRegex(ValueError, "Release gate"):
+                self.qualification = matrix.replace(row + "\n", "")
+                self.mapping()
+
+    def test_case_inventory_requires_an_observation(self):
+        self.qualification = re.sub(r"^\| Q07 .*", "| Q07 | Interrupt replay. |   |", self.qualification, flags=re.M)
+        with self.assertRaisesRegex(ValueError, "Case row for Q07"):
+            self.mapping()
+
     def test_broken_references(self):
         path = ROOT / "README.md"
         for link in ("missing.md", "README.md#missing", "../README.md"):

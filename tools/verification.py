@@ -321,8 +321,8 @@ def qualify(packet=None, *, expected_plan=None, from_store=None):
     return qualification_gaps(replay(packet, expected_plan=expected_plan, from_store=from_store))
 
 
-def qualification_gaps(snapshot):
-    """Report unqualified release requirements. Cannot grant qualification."""
+def qualification_inventory():
+    """Read the reviewed matrix and check each case assignment and gate."""
     root = native.ROOT
 
     def read(path):
@@ -330,13 +330,17 @@ def qualification_gaps(snapshot):
 
     matrix = read("docs/qualification.md")
     _, owners = repository.check_mapping(read("ARCHITECTURE.md"), read("ROADMAP.md"), matrix)
-    table = matrix.partition("| Release gate |")[2].partition("\n\n")[0]
-    gates = re.findall(r"^\| ([A-Z][a-z ]+) \|", table, re.M)
-    require(gates and owners, "missing qualification requirements")
+    return matrix, owners
+
+
+def qualification_gaps(snapshot):
+    """Report unqualified release requirements. Cannot grant qualification."""
+    _, owners = qualification_inventory()
     decisions = {entry: evidence.record_ref("decision", row["decision"])
                  for entry, row in snapshot["evaluations"].items()}
     return dict(format=FORMAT, operation="qualify", disposition="INCONCLUSIVE",
-                reason="NO_QUALIFIED_MATRIX", replayed=decisions, pending_cases=owners, pending_gates=gates)
+                reason="NO_QUALIFIED_MATRIX", replayed=decisions, pending_cases=owners,
+                pending_gates=list(repository.RELEASE_GATES))
 
 
 def activate(*, trust, policy, previous_epoch):

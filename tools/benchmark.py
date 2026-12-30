@@ -156,7 +156,7 @@ def validate_run(record):
                 "r0.direct_store", "r0.stored", "r0.migrate", "r0.evaluate", "a1.produce", "a1.replay",
                 "a2.produce", "a2.replay", "a3.replay", "f1.lower", "f1.replay", "f2.lower", "f2.mutations",
                 "a4.extract", "a4.replay", "a5.extract", "a5.replay", "a5.corpus", "f3.calls", "f3.mutations", "f3.replay",
-                "q14.interrupted", "q14.revoked", "q14.false_result"}
+                "q14.interrupted", "q14.revoked", "q14.false_result", "s4.coverage"}
     require(required <= observed.keys(), "missing baseline phase")
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),

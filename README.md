@@ -36,6 +36,8 @@ The [example](docs/first-profile.md) tries all 65,536 byte pairs. Look for the r
 
 For the two reviewed Rust functions, the [offline interface](docs/decisions/0008-offline-interface.md) can plan the checks, replay a local proof packet, explain a result and compare two runs. The [local policy guide](docs/decisions/0010-local-trust.md) explains how to revoke a checker and recover stored evidence. Use `python3 -I -B tools/verify.py --help` to see the commands.
 
+The [release coverage example](docs/decisions/0028-release-coverage.md) compares observations across two synthetic scopes. All release gates remain pending.
+
 ## AI-assisted development
 
 **AI proposes implementations and proofs. A deterministic verification system decides whether those proofs are valid.**
