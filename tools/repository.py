@@ -113,6 +113,8 @@ def doctor(*, replay_only=False):
                  "tools/a4.py", "tools/a4_checks.py", "tools/extract.py", "tests/test_a4.py",
                  "lean/A4.lean", "lean/A4Replay.lean", "lean/A4Corpus.lean", "profiles/a4/lib.rs", "profiles/a4/forward.rs",
                  "tools/a5.py", "tools/a5_checks.py", "tests/test_a5.py", "profiles/a5/lib.rs",
+                 "lean/A7.lean", "lean/A7Cases.lean", "lean/A7Corpus.lean", "tools/a7.py",
+                 "profiles/a7/lib.rs", "profiles/a7/corpus.rs", "tests/test_a7.py",
                  "tools/f3.py", "tests/test_f3.py", "lean/A5Scalar.lean", "lean/F3.lean", "lean/F3Artifact.lean",
                  "lean/A5Check.lean", "lean/A5SourceReplay.lean",
                  "lean/A5.lean", "lean/A5Codec.lean", "lean/A5Replay.lean", "lean/A5Corpus.lean",

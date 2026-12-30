@@ -162,6 +162,9 @@ def validate_run(record):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
     context = observed["r0.direct_store"]
+    require("a7.proofs" in observed and "a7.rust" in observed
+            and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
+            and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
     for name in ("r0.cold", "r0.stored", "r0.migrate", "r0.evaluate"):
         require(all(observed[name][key] == context[key] for key in ("plan", "packet", "proof_bytes")),
                 "inconsistent R0 measurement")

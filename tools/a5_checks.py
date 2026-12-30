@@ -233,4 +233,6 @@ def exercise(work, stage, build, isolated, execute, run, parent):
             "changed A6 program after replay")
     finish(confirm)
     print("A6 guarded returns " + json.dumps(guarded, sort_keys=True), flush=True)
+    from tools import a7
+    a7.exercise(work, stage, build, execute, run, checker)
     return result, dict(lowered, cases=result["cases"], corpus=result["corpus"])
