@@ -1,15 +1,28 @@
 import A6Codec
 import ScalarCorpus
 
-/- Compile both reviewed encodings independently. compareGrid also evaluates
-   the linked F3 blocks, preserving overflow and underflow separately. -/
+/- Record the actual parameter values and both observations for each linked
+   call. The external comparator checks each column against the frozen grid. -/
+private def inputs : (ts : List Nat) → A5.Frame ts → String
+  | [], _ => ""
+  | _ :: ts, (v, tail) => " " ++ toString v.val ++ inputs ts tail
+
+private def traceGrid (label : String) (fs : List A5.Function) (grid : String) : Except String String := do
+  let cases ← Lean.Json.parse grid >>= (Lean.fromJson? (α := List (List (List Int))))
+  if fs.length != cases.length then throw "missing paired cases"
+  let mut out := ""
+  for f in fs, axes in cases do
+    for args in ← A5.frames f.args axes do
+      let source := A5.outcome (f.run args)
+      let target := A5.outcome (F3.run f.entry.target args)
+      out := out ++ label ++ " " ++ f.name ++ inputs f.args args ++ " " ++ source ++ " " ++ target ++ "\n"
+  return out
+
 def main : IO Unit := do
   let plain ← IO.ofExcept (A5.readRows (← IO.FS.readFile "plain.json"))
   let early ← IO.ofExcept (A6.readRows (← IO.FS.readFile "early.json"))
   let some a := A5.compile [] plain | throw (IO.userError "bad expression profile")
   let some b := A6.compile [] early | throw (IO.userError "bad return profile")
   let grid ← IO.FS.readFile "paired-grid.json"
-  let left ← IO.ofExcept (A5.compareGrid a grid)
-  let right ← IO.ofExcept (A5.compareGrid (b.map A6.link) grid)
-  unless left == right do throw (IO.userError "scalar profile disagreement")
-  IO.print left
+  IO.print (← IO.ofExcept (traceGrid "plain" a grid))
+  IO.print (← IO.ofExcept (traceGrid "early" (b.map A6.link) grid))

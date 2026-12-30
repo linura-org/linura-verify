@@ -79,13 +79,18 @@ def rust_axis(ty, values):
     return "[" + ",".join(f"{v}{ty}" for v in values) + "]"
 
 
-def driver(order, cases, spec_table=SPEC):
+def driver(order, cases, spec_table=SPEC, *, keyed=False):
     lines = ["#![forbid(unsafe_code)]", "use std::io::Write;", 'include!("lib.rs");',
              "fn main() { let mut out = Vec::new(); std::panic::set_hook(Box::new(|_| {}));"]
     for name, axes in zip(order, cases, strict=True):
         result, args, _ = spec_table[name]
         for i, (ty, axis) in enumerate(zip(args, axes, strict=True)):
             lines.append(f"for x{i} in {rust_axis(ty, axis)} {{")
+        if keyed:
+            lines.append(f'write!(&mut out, "{name} ").unwrap();')
+            for i, ty in enumerate(args):
+                value = f"u8::from(x{i})" if ty == "bool" else f"x{i}"
+                lines.append('write!(&mut out, "{} ", ' + value + ').unwrap();')
         call = name + "(" + ",".join(f"x{i}" for i in range(len(args))) + ")"
         if result == "()":
             call = "{ " + call + "; 0 }"

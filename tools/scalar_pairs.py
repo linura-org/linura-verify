@@ -2,7 +2,7 @@
 
 from hashlib import sha256
 
-from tools import a1, a5, a5_checks, a6, native, replay, trust
+from tools import a1, a5, a5_checks, a6, execution_traces as traces, native, replay, trust
 from tools.benchmark import comparable, phase
 from tools.evidence import canonical
 from tools.repository import require
@@ -89,6 +89,7 @@ def validate(observed):
 def exercise(work, stage, execute, run, parent):
     names = sorted([*ROOTS, EXTRA])
     axes, expected, spec = grid(names)
+    cases = traces.freeze(names, axes, expected)
     module = stage("ScalarPairs")
     sources = {"plain": source(False), "early": source(True)}
     files = {"paired-grid.json": canonical(axes)}
@@ -111,17 +112,21 @@ def exercise(work, stage, execute, run, parent):
     with phase(PHASES[1], **scope):
         for name, data in files.items():
             (work / name).write_bytes(data)
-        require(execute(module, cwd=work, limit=len(expected)) == expected, "scalar grid disagreement")
+        linked = execute(module, cwd=work, limit=len(cases) * 2 * 192)
+        traces.check("linked source/F3", traces.reference(cases, linked=True), linked)
         require(all((work / name).read_bytes() == data for name, data in files.items()), "grid input drift")
     with phase(PHASES[2], **scope):
-        rust = expected.replace(b"underflow", b"fault").replace(b"overflow", b"fault")
+        rust = traces.reference(cases, linked=False)
         for key, raw in sources.items():
             folder = work / key
             folder.mkdir()
             path = folder / "lib.rs"
             path.write_bytes(raw)
-            for actual in a1.rust_outputs(run, folder, a5_checks.driver(names, axes, spec), len(rust)):
-                require(actual == rust and path.read_bytes() == raw, "paired Rust mismatch")
+            lines = a5_checks.driver(names, axes, spec, keyed=True)
+            outputs = a1.rust_outputs(run, folder, lines, len(cases) * 128)
+            for opt, actual in zip(traces.LEVELS, outputs, strict=True):
+                traces.check(f"{key} O{opt}", rust, actual)
+                require(path.read_bytes() == raw, "paired Rust source changed")
         require((native.ROOT / "lean" / module).read_bytes() == inputs["lean"]
                 and (native.ROOT / "tools/scalar_pairs.py").read_bytes() == inputs["driver"],
                 "paired checker changed")
