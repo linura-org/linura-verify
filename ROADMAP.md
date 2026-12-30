@@ -170,6 +170,36 @@ Each extension needs its own semantics, claims, passing and failing examples, re
 | I · Integration and scale | S3.1 | Measure replay first. Then add Cargo and CI adapters, editor diagnostics, optional isolated remote workers, policy distribution and registry mirrors. | Test disconnection, tenant isolation, stale results and local replay without services. |
 | J · Verifier assurance | S1 | Start with the [J1 admission model](docs/decisions/0011-admission-model.md). Connect it to the implementation, verify critical graph and policy checks, evaluate independent kernel replay and minimize trusted parsers. | Publish the remaining trust boundary and any common dependencies between checkers. |
 
+### Coverage and native execution milestones
+
+These priorities order work within the [existing tracks](#expansion-tracks). Start P0 with the current fixtures. Advance each P1 or P2 experiment when its own inputs are available. The [first release](#s4--release-qualification) requires no native correspondence proof or device lab. The case references below extend the [qualification experiments](docs/qualification.md#2-adversarial-qualification-matrix) for applicable profiles and retain their original owners.
+
+#### P0 · Audit existing guarantees
+
+| Track | Deliverable | Acceptance test |
+| --- | --- | --- |
+| A | Derive [per-body control flow](ARCHITECTURE.md#checking-control-flow-across-a-crate) from the A4 inventory and A6 guards. Use A7 for modeled loops. State where source correspondence ends. | Reject a missing fault edge and a redirected loop exit. Require a disconnected body in the crate inventory even when outside the selected entry. Omit a required root (Q02) and leave a call unresolved (Q06) in separate runs. |
+| J | Generate [coverage views](ARCHITECTURE.md#auditing-proof-coverage) from the plan and replay results. Start with R0 and a multi-entry caller. | Keep all names present while moving the required conclusion into a hypothesis. Expose the missing guarantee. Remove a bridge and split evidence across targets. Check Q03, Q10 and Q17 separately. |
+| I | Run [specification mutations](ARCHITECTURE.md#testing-specification-adequacy) against the existing arithmetic and parser requirements. | Show that a range-only contract admits a wrong constant and a success-only implication permits universal failure. Restore the requirements and distinguish both errors. Include a proved equivalent change and an unresolved one. Reuse Q04 and Q21 for domain and behavior checks. |
+| J, I | Extend the existing explanations and comparisons with [transitive trust paths](ARCHITECTURE.md#auditing-trust-across-revisions). | Discharge one of two uses of a shared premise. Change its meaning under the same name, then revoke it in a separate run. Require clean and selective replay to agree on affected roots and reasons under Q12 and Q14. |
+
+#### P1 · Check paths and target behavior
+
+| Track | Deliverable | Acceptance test |
+| --- | --- | --- |
+| A, B | Use normal buffer returns as the baseline. Prove cleanup after partial initialization and during unwind. Model abort separately. | Preserve the ordinary result while skipping or repeating a required drop. Check ownership of every initialized element on each exit. Withhold the cleanup guarantee for an unmodeled exit. |
+| A, B, C | Compose resource lifetimes across calls. Use explicit interference assumptions for shared resources. | Release a resource in a helper between acquisition and use. Acquisition still dominates use. Require a checked violation of the lifetime contract. Repeat with an unrelated resource contract. |
+| F | Connect one existing lowering to a [native instruction subset](ARCHITECTURE.md#connecting-native-instructions-to-a-loaded-image) with a stated calling convention. | Check encoded operations, results, faults and preserved state. Substitute a valid instruction that changes a preserved register while returning the same value. Reject stale evidence (Q05) and demonstrate the violation on the freshly bound image. |
+| F, G, I | Extend the existing measurements to [comparable execution traces](ARCHITECTURE.md#comparing-executions-across-targets) on a pinned target. | Compare the same boundary inputs across optimization levels and the instruction model. Introduce a wrong fault observation, locate the first divergence and retain a reproducer. Exercise Q09 by offering a matching trace in place of a proof. |
+
+#### P2 · Qualify the selected platform
+
+| Track | Deliverable | Acceptance test |
+| --- | --- | --- |
+| F | Carry the instruction relation through object files, relocation, linking and loading. Reuse this evidence in [E2](#embedded-system-case-study). | Reproduce a valid load at an allowed address. Change a relocation target or startup dependency while retaining the original object proof. Require fresh correspondence for the resulting image under Q05 and Q10. |
+| G, I | Reproduce the target comparison on physical hardware independently of the original run. | Separate hardware from simulation. Keep an unavailable target open. Reproduce a disagreement and withhold the affected qualification until resolved. Repeat on a second target before claiming portability. |
+| S4 | Apply the existing release gates to each proposed extension and its exact support matrix. | Replay offline without the measurement service. Withdraw a required platform premise between check and use. Confirm Q13 and Q20 preserve independent replay and withhold the affected action. Verify that unrelated source profiles still work. |
+
 ### Composing verified components
 
 These experiments exercise the [composition rules](ARCHITECTURE.md#compilation-and-composition) within existing tracks. Start each when its inputs are available. S4 retains its current scope and evidence format.
