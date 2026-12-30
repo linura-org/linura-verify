@@ -202,6 +202,8 @@ def validate_run(record):
     queue_schedule.validate(observed)
     from tools import fifo_checks
     fifo_checks.validate_measurement(observed)
+    from tools import fifo_progress
+    fifo_progress.validate_measurement(observed)
     for name in ("r0.cold", "r0.stored", "r0.migrate", "r0.evaluate"):
         require(all(observed[name][key] == context[key] for key in ("plan", "packet", "proof_bytes")),
                 "inconsistent R0 measurement")

@@ -109,6 +109,8 @@ def doctor(*, replay_only=False):
                  "tools/queue_schedule.py", "tests/test_queue_schedule.py",
                  "tools/fifo_history.py", "tools/fifo_checks.py", "examples/fifo_history.py",
                  "lean/FifoHistory.lean", "lean/FifoHistoryTests.lean", "tests/test_fifo_history.py",
+                 "lean/FifoProgress.lean", "lean/FifoProgressTests.lean", "tools/fifo_progress.py",
+                 "tests/test_fifo_progress.py",
                  "tools/trust.py", "tools/trust_checks.py", "tests/test_trust.py",
                  "lean/A4Check.lean", "lean/GraphReplay.lean", "tools/graph_replay.py", "tools/graph_checks.py",
                  "tests/test_graph_replay.py", "profiles/relay/lib.rs", "profiles/relay/common.rs",
