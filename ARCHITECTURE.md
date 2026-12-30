@@ -211,6 +211,8 @@ The [local store](docs/decisions/0009-local-evidence.md#invalidation) shares pro
 3. Recheck affected facts in dependency order. Import an unchanged fact only through a proof or certificate permitted by the profile. Check its dependency closure against current policy, revocations and the new root. If the profile requires full kernel replay, retain that requirement. Follow the [admission rules](docs/admission.md#3-decision-procedure) for missing, invalid and conflicting evidence.
 4. Derive a fresh decision for the whole request. On disagreement with a clean replay, withhold the affected result, preserve both traces and disable reuse for that scope pending investigation.
 
+The [call graph comparison](docs/decisions/0035-call-graph-replay.md) checks each selected A4 export with its full transitive table. Both paths reconstruct the current crate. Reuse lasts for one generation in memory and requires agreement on the images, findings and reasons. The experiment measures index loss, a stale image and the cost of rebuilding after rejection.
+
 ## Compilation and composition
 
 For a system claim, derive a theorem about the requested external behavior in a common proof assistant (Lean for the reference path). Use the existing plan and [bridge rules](docs/admission.md#3-decision-procedure) to connect each local result to that theorem. Checking the inventory of statements establishes which claims are present. Composition establishes what follows from them.

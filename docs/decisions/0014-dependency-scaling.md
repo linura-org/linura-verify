@@ -26,3 +26,5 @@ Each case starts a fresh trial. A full baseline seeds one generation. A node res
 The enclosing phase records fact and edge counts, longest path in edges, maximum direct fan-in and fan-out, number of edits and the two observation digests. It times selection, both callbacks and comparison. Graph construction, seeding and the final work checks count only toward the suite. The nested phases include rebuilding the complete observation even for zero selected facts.
 
 The callbacks measure hashing and reconstruction. They never check a proof or issue a decision. Fewer selected nodes need not make a run faster. Keep real Q14 results separate, compare like workloads and leave [release budgets](../qualification.md#4-reliability-and-performance) to controlled measurements.
+
+For a paired kernel measurement on a real Rust crate, see the [A4 call graph experiment](0035-call-graph-replay.md). It reports the cost of invalidation, full fallback and repair separately from the I2 hash workloads.
