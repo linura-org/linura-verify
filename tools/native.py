@@ -782,6 +782,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         from tools import a1, assurance, i4
         from tools.benchmark import phase
 
+        from tools import queue_schedule
+        queue_schedule.exercise(compiler, root, out / "observed-queue", run)
         from tools import fifo_checks
         fifo_checks.exercise(compiler, root, out / "fifo-history")
         with phase("i4.implication"):
@@ -806,6 +808,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         check_version("cargo", f"cargo {rust} ", env, root)
         from tools import f4
         f4.exercise(compiler, root, out / "a1")
+        from tools import f5
+        f5.exercise(compiler, root, out / "a1")
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
                                        "--frozen", limit=1024 * 1024)), root)
         from tools import meter

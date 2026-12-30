@@ -20,6 +20,8 @@ The [prefix recovery model](docs/decisions/0047-prefix-recovery.md) assumes orde
 
 ## Experimental proof packets
 
+The [queue observation driver](docs/decisions/0063-observed-queue.md) trusts the scheduler and the request timestamps it reconstructs. Its controlled operation turns cannot establish safety under contention.
+
 The [C1 FIFO diagnostic](docs/decisions/0046-fifo-histories.md) uses complete synthetic histories. Never infer trace integrity, implementation safety or progress from a feasible order. Keep the six-call bound in place before factorial search and treat missing or timed-out comparisons as unfinished.
 
 The [H1 experiment](docs/decisions/0032-frozen-goals.md) accepts only reviewed local adapters. Keep producer declarations in the restricted build directory. Never load a third-party Python worker, use a diagnostic as an admission result or retry outside the restrictions.
@@ -54,6 +56,8 @@ The [meter experiment](docs/decisions/0038-meter-traces.md) executes a reviewed 
 
 The [F4 worker](docs/decisions/0036-register-machine.md) rechecks the original A1 terms, source and F1 rendering before accepting the exact register image. Review the register limit, skipped instructions, flag lifetimes and trap ordering. The separate Python reader is diagnostic. The theorem covers an abstract machine and provides no loaded image guarantee.
 
+The [F5 worker](docs/decisions/0045-binary-images.md) checks a literal binary image against the same source, stack and register chain. Review byte quotation, endianness, reserved fields, exact consumption and targets in skipped code. Treat the Python encoder as a candidate producer. Only the abstract F4 instructions are modeled. No file is loaded as native code.
+
 The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedicated module directory. Keep the resulting graph private when source names are sensitive. The full build executes only the reviewed A4 fixture. Review the resolver, table decoder, fixed proof constructors, ordered export mapping and staged inputs. The new restricted worker can only write the existing replay outputs.
 
 The [call graph experiment](docs/decisions/0035-call-graph-replay.md) runs rustc only on the reviewed `profiles/relay` files and prescribed edits. Keep the table projection and worker selection under consumer control. The isolated worker has the two existing replay outputs. Never reuse its images or observations as authority for another request.
@@ -73,6 +77,8 @@ The [measurement checks](docs/decisions/0042-measurement-scope.md) compare local
 [Resource bounds](docs/decisions/0027-f3-resources.md) use the same isolation, output limits and axiom checks. Review the unit charges, behavior on faults and binding of the complete cost table to the source program and F3 image. Keep the candidate calculation and host measurements outside the proof. Never use these abstract counts to relax worker quotas.
 
 For [D2 peak storage](docs/decisions/0033-peak-storage.md), review packed argument transfer, suspended operands and frame lifetimes on success and fault. The consumer fixes the D1 or D2 theorem before reading the table. Preserve separate checker identities and verify the exact linked image even if a substitution has identical resource bounds.
+
+The [D4 arena checker](docs/decisions/0053-slot-arena.md) fixes the layout and budget independently of the submitted table. Check the original D2 peaks, region boundary and exclusive end even when total bytes agree. A model offset is never permission to access memory.
 
 For [D3 guarded returns](docs/decisions/0039-guarded-bounds.md), keep the expected A6 table and F3 image under consumer control. Review the guard order, first faults and the resources retained during calls. Equivalent renderings can hide a source substitution. Identical costs can hide a changed image.
 
