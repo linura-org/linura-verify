@@ -7,13 +7,15 @@ from tools import a1, native, replay
 from tools.benchmark import phase
 from tools.repository import require
 
-RUST = ("profiles/meter/device.rs", "profiles/meter/corpus.rs")
+DEVICE = "profiles/meter/device.rs"
+RUST = (DEVICE, "profiles/meter/corpus.rs")
 FUNCTIONS = tuple(f"crates/{native.PACKAGE}/src/{entry}.rs" for entry in ("credit", "remaining"))
+ROOTS = ("Replay.device", "Replay.noReset", "Replay.stream", "Replay.lostTag", "Replay.splitFrame")
 
 
 def audit(rows):
-    require(type(rows) is list and len(rows) == 2, "incomplete E1 evidence")
-    for row, name in zip(rows, ("Replay.device", "Replay.noReset"), strict=True):
+    require(type(rows) is list and len(rows) == len(ROOTS), "incomplete E1 evidence")
+    for row, name in zip(rows, ROOTS, strict=True):
         require(type(row) is dict and set(row) == {"root", "axioms"} and row["root"] == name
                 and replay.allowed_axioms(row["axioms"]), "unexpected E1 finding")
 
@@ -21,8 +23,9 @@ def audit(rows):
 def prove(stage, build, checked, work, packet):
     # The M0 consumer has already reconciled its own inventory. Use its
     # producer-free environment and fresh outputs for the separate claims.
-    with phase("e1.traces", packet=sha256(packet).hexdigest(), controls=2):
+    with phase("e1.traces", packet=sha256(packet).hexdigest(), controls=3, roots=list(ROOTS)):
         build("Meter")
+        build("MeterStream")
         stage("MeterReplay")
         checked("MeterReplay")
         audit(replay.read_inventory(work))
@@ -57,29 +60,45 @@ def simulate(data, *, reset=True):
     return bytes(replies)
 
 
+def rust_inputs(root, files):
+    native.copy_inputs(root, files)
+    return {path: (root / path).read_bytes() for path in (*files, *FUNCTIONS)}
+
+
+def device_id(inputs):
+    return replay.identity({path: inputs[path] for path in (DEVICE, *FUNCTIONS)})
+
+
+def compare_rust(work, run, inputs, source, harness, corpus, data, expected, broken, rule, replacement):
+    """Run one reviewed source mutation and the original under both optimization levels."""
+    unit = inputs[source]
+    require(unit.count(rule) == 1 and broken != expected, "ineffective meter control")
+    work.mkdir()
+    (work / corpus).write_bytes(data)
+    dependencies = {Path(path).name: raw for path, raw in inputs.items() if path not in (source, harness)}
+    for name, raw in dependencies.items():
+        (work / name).write_bytes(raw)
+    driver = inputs[harness].decode("ascii").splitlines()
+    for code, result in ((unit, expected), (unit.replace(rule, replacement), broken)):
+        module = work / Path(source).name
+        module.write_bytes(code)
+        debug, optimized = a1.rust_outputs(run, work, driver, len(result))
+        require(debug == optimized == result, "meter observation mismatch")
+        require((work / corpus).read_bytes() == data and module.read_bytes() == code
+                and all((work / name).read_bytes() == raw for name, raw in dependencies.items()),
+                "meter input changed")
+    require(all((native.ROOT / name).read_bytes() == raw for name, raw in inputs.items()),
+            "meter checkout changed")
+
+
 def exercise(root, work, run):
-    native.copy_inputs(root, RUST)
-    inputs = {path: (root / path).read_bytes() for path in (*RUST, *FUNCTIONS)}
+    inputs = rust_inputs(root, RUST)
     data = bytes(x for frame in frames() for x in frame)
     require(0 < len(data) <= native.MAX_PACKET, "unbounded meter corpus")
     expected = simulate(data)
     broken = simulate(data, reset=False)
     require(expected[:4] == b"\1\1\1\0" and broken[:4] == b"\1\1\1\1", "reset witness lost")
-    with phase("e1.rust", frames=len(data) // 2, program=replay.identity(inputs),
+    with phase("e1.rust", frames=len(data) // 2, program=replay.identity(inputs), device=device_id(inputs),
                input=sha256(data).hexdigest(), expected=sha256(expected).hexdigest()):
-        work.mkdir()
-        (work / "frames.bin").write_bytes(data)
-        for path in FUNCTIONS:
-            (work / Path(path).name).write_bytes(inputs[path])
-        unit, harness = (inputs[name] for name in RUST)
-        rule = b"(0, 0) => 0,"
-        require(unit.count(rule) == 1, "review the reset control")
-        for code, result in ((unit, expected), (unit.replace(rule, b"(0, 0) => self.0,"), broken)):
-            (work / "device.rs").write_bytes(code)
-            debug, optimized = a1.rust_outputs(run, work, harness.decode("ascii").splitlines(), len(result))
-            require(debug == optimized == result, "meter observation mismatch")
-            require((work / "frames.bin").read_bytes() == data and (work / "device.rs").read_bytes() == code
-                    and all((work / Path(p).name).read_bytes() == inputs[p] for p in FUNCTIONS),
-                    "meter input changed")
-        require(all((native.ROOT / name).read_bytes() == raw for name, raw in inputs.items()),
-                "meter checkout changed")
+        compare_rust(work, run, inputs, *RUST, "frames.bin", data, expected, broken,
+                     b"(0, 0) => 0,", b"(0, 0) => self.0,")
