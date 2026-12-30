@@ -17,7 +17,7 @@ def sample(n=3):
     rows = {
         "a1.produce": source, "a1.replay": proof, "f1.lower": stack.copy(), "f1.replay": stack,
         "f4.lower": dict(machine, pairs=(n+2)*a1.PAIRS), "f4.controls": machine.copy(), "f4.replay": machine,
-        "m0.cold": dict(packet="0"*64), "e1.traces": dict(packet="0"*64, controls=2),
+        "m0.cold": dict(packet="0"*64), "e1.traces": dict(packet="0"*64, controls=3),
         "e1.rust": dict(frames=1, program="1"*64, input="2"*64, expected="3"*64),
         "f3.mutations": dict(subject="4"*64), "f3.replay": dict(subject="4"*64),
     }
@@ -60,6 +60,12 @@ class ScopeTests(unittest.TestCase):
                 new = value + 1 if type(value) is int else "9"*64
                 with self.subTest(phase=phase, key=key), self.assertRaises(ValueError):
                     scope.validate({**rows, phase: {**details, key: new}})
+
+    def test_complete_frame_controls_alone_miss_the_stream_rejection(self):
+        rows = sample()
+        rows["e1.traces"]["controls"] = 2
+        with self.assertRaisesRegex(ValueError, "missing E1 trace controls"):
+            scope.validate(rows)
 
     def test_consistent_downstream_swap_still_disagrees_with_parent(self):
         for phases, key in ((("f4.lower", "f4.replay", "f4.controls"), "stack"),

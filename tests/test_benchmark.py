@@ -248,3 +248,75 @@ class Budget(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     budget.measure(self.path)
             worker.assert_not_called()
+
+    @patch.object(bench, "validate_run")
+    def test_exact_half_nanosecond_above_float_precision(self, _):
+        ceiling = 2 ** 53
+        self.limits["phases"] = {"suite": {"wall_ns": {"median": ceiling}}}
+        self.path.write_bytes(json.dumps(self.limits).encode())
+        for i, row in enumerate(self.rows):
+            row["measurements"][0]["wall_ns"] = ceiling + int(i >= 10)
+        result = self.invoke(1)
+        self.assertEqual(result["results"][0]["twice_observed"], 2 * ceiling + 1)
+        self.rows[10]["measurements"][0]["wall_ns"] -= 1
+        self.assertFalse(self.invoke(0)["exceeded"])
+
+    def joint(self):
+        self.limits.update(format=budget.JOINT, max_misses=1, phases={
+            "suite": {"wall_ns": {"per_run": 19, "p95": 19}},
+            "r0.stored": {"wall_ns": {"per_run": 19, "median": 11}}})
+        self.path.write_bytes(json.dumps(self.limits).encode())
+
+    @patch.object(bench, "validate_run")
+    def test_union_of_misses_preserves_correlations(self, _):
+        self.joint()
+        result = self.invoke(0)
+        self.assertEqual(result["missed_runs"], [20])
+        self.assertEqual(result["format"], budget.JOINT)
+        self.assertEqual(result["results"][0]["maximum"], 20)
+        self.assertEqual(result["results"][2]["missed_runs"], [20])
+        # Every marginal statistic stays fixed. Two different runs now miss.
+        first, last = (row["measurements"][1] for row in (self.rows[0], self.rows[-1]))
+        first["wall_ns"], last["wall_ns"] = last["wall_ns"], first["wall_ns"]
+        changed = self.invoke(1)
+        self.assertEqual(changed["missed_runs"], [1, 20])
+        self.assertEqual(changed["results"][1::2], result["results"][1::2])
+
+    @patch.object(bench, "validate_run")
+    def test_per_run_does_not_override_other_ceilings(self, _):
+        self.joint()
+        self.rows[0][budget.RSS] += 1
+        self.assertTrue(self.invoke(1)["exceeded"])
+        self.rows[0][budget.RSS] -= 1
+        self.rows[1]["measurements"][1]["wall_ns"] = 19
+        self.rows[2]["measurements"][1]["wall_ns"] = 19
+        self.assertEqual(self.invoke(1)["missed_runs"], [20])
+        self.rows[-1]["measurements"][1]["outcome"] = "timeout"
+        self.invoke(2)
+
+    @patch.object(bench, "validate_run")
+    def test_one_run_and_mixed_metrics(self, _):
+        self.joint()
+        self.rows = self.rows[:1]
+        self.limits.update(runs=1, max_misses=0, phases={"suite": {
+            "cpu_ns": {"per_run": 2}, "wall_ns": {"per_run": 1}}})
+        self.path.write_bytes(json.dumps(self.limits).encode())
+        self.assertEqual(self.invoke(0)["missed_runs"], [])
+        self.rows[0]["measurements"][0].update(cpu_ns=3, wall_ns=2)
+        self.assertEqual(self.invoke(1)["missed_runs"], [1])
+
+    def test_invalid_joint_allowances_are_rejected_before_launch(self):
+        self.joint()
+        missing = dict(self.limits)
+        del missing["max_misses"]
+        invalid = [missing, dict(missing, format=budget.FORMAT), dict(self.limits, format=budget.FORMAT),
+                   dict(self.limits, phases={"suite": {"cpu_ns": {"median": 5}}})]
+        invalid.extend(dict(self.limits, max_misses=n) for n in (False, None, -1, 20, 2.5))
+        invalid.extend(dict(self.limits, phases={"suite": {"wall_ns": {"per_run": n}}})
+                       for n in (True, -1, 2**63))
+        with patch.object(bench, "_worker") as worker:
+            for limits in invalid:
+                self.path.write_bytes(json.dumps(limits).encode())
+                with self.assertRaises(ValueError):
+                    budget.measure(self.path)
+            worker.assert_not_called()
