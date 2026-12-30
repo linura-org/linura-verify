@@ -278,6 +278,8 @@ For a system claim, derive a theorem about the requested external behavior in a 
 
 The [A3 source example](docs/decisions/0016-component-composition.md) proves that two complementary differences meet the input bound for exact addition. It checks that a saturating provider suffices on those calls and derives the absolute difference for every external byte pair. The [incompatible import experiment](docs/decisions/0034-incompatible-components.md) keeps the local proofs valid, reroutes the final call to clamped subtraction and establishes the external failure on a reachable input. Restoring the original image recovers the full guarantee.
 
+[Relay contracts](docs/decisions/0058-relay-contracts.md) generalize the wiring proof to arbitrary ordered F2 tables. Each successful call extends the frame and must justify its continuation. Each fault must satisfy the current postcondition without continuing. A six-entry example proves the external goal through two interchangeable providers and traces a changed middle import to a wrong result.
+
 For example, a provider proved correct for wrapping addition can return 0 for `(254, 2)`. A caller proved correct assuming saturation expects 255. Both local proofs can pass. Their identical byte signatures cannot justify substitution. A proof restricted to sums below 256 would still leave the full byte contract open.
 
 The [F1 pass](docs/decisions/0017-checked-lowering.md) carries the complete source behavior through a typed stack program. Replay binds the exact instruction rendering. The proof covers the structured program and leaves a separate obligation for each subsequent translation or interpreter.

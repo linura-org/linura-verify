@@ -237,6 +237,8 @@ def validate_run(record):
     validate_resources(observed)
     from tools import scalar_pairs
     scalar_pairs.validate(observed)
+    from tools import relay_contracts
+    relay_contracts.validate(observed)
     h1.validate(observed)
     from tools import measurement_scope
     measurement_scope.validate(observed)
