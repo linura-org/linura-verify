@@ -782,6 +782,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         from tools import a1, assurance, i4
         from tools.benchmark import phase
 
+        from tools import queue_schedule
+        queue_schedule.exercise(compiler, root, out / "observed-queue", run)
         from tools import fifo_checks
         fifo_checks.exercise(compiler, root, out / "fifo-history")
         with phase("i4.implication"):

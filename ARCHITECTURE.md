@@ -251,6 +251,8 @@ The [F4 pass](docs/decisions/0036-register-machine.md) assigns F1 locals and sta
 
 [Peak storage](docs/decisions/0033-peak-storage.md) tracks live operand and frame slots at each F3 instruction boundary. It retains caller frames and pending operands throughout nested calls and releases callee storage on return. The checked table covers every export of the same linked image. These units do not describe native stack bytes.
 
+The [D4 slot arena](docs/decisions/0053-slot-arena.md) assigns 16-byte slots in disjoint operand and frame regions under a fixed model. It carries D2's live-slot bounds to aligned intervals and checks both the exclusive end and the per-entry byte budget. Native layout and allocation remain separate obligations.
+
 [Guarded resource replay](docs/decisions/0039-guarded-bounds.md) ties the A6 return order, its linked F3 image and all four bounds to the same compilation. Changing an unexecuted path preserves the actual charges and live-storage samples. Replay still checks the exact source and image, even for equal bounds.
 
 [Source extraction](docs/decisions/0019-rust-extraction.md) resolves declarations and ordered call sites before constructing the table. Preserve the requested roots and all discovered items in the subject. The compiler theorem begins at the typed table. Changes to extraction or resolution require fresh comparisons with the Rust front end.
@@ -288,6 +290,8 @@ The [Q01 comparison](docs/decisions/0043-reproduction.md) binds both R0 reports 
 The [S4 coverage diagnostic](docs/decisions/0028-release-coverage.md) checks each observation against a consumer-selected scope and a complete set of case and gate requirements. Its Lean model proves that every scope needs its own matching row. Origin, freshness, actual execution and independent release review remain separate requirements.
 
 ### Measuring verification work
+
+[Controlled queue measurements](docs/decisions/0063-observed-queue.md) bind observed replies to the selected execution order as well as an independently checked FIFO history.
 
 The [I3 reports](docs/decisions/0008-offline-interface.md#reviewing-a-guarantee) show [what the theorem requires](#reviewing-the-top-level-theorem) on the current R0 target. The [I4 comparison](docs/decisions/0022-checked-comparisons.md) checks both directions between explicit contract revisions per target, configuration and entry. Its result concerns the declared requirements. [I5](docs/decisions/0023-historical-implementations.md) checks both consumer-pinned source trees and any structured images against the current reviewed definitions. [I6](docs/decisions/0029-implementation-conformance.md) separately checks each eligible scalar range contract on its normalized implementation and transports the result or counterexample to any bound F3 image. Each root keeps its revision, configuration, target and actual domain. Trace each requirement to its root, discharged interfaces, open edges, exclusions and residual trust. Compare revisions against the same approved requirements. Show added, removed and changed premises with their affected roots and justifications. If the scope, bounds or semantics differ, show the change before comparing results. To establish that a replacement preserves the guarantee, check that the new conclusion implies the old one under the original assumptions across the original domain. Report an unproved comparison as open. Claim a strict improvement only if a witness or proof also rules out equivalence.
 
