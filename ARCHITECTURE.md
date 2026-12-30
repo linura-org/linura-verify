@@ -233,7 +233,7 @@ The [binary parser experiment](docs/decisions/0030-length-field.md) addresses L2
 
 [Field sequences](docs/decisions/0055-field-sequences.md) reuse those views to parse an entire input and each nested payload. The model proves progress even on empty fields, maps every header to the original bytes and reports the first failing field before examining later siblings. Its work measure counts end checks and single-field trace events.
 
-The [shared view model](docs/decisions/0044-shared-views.md) checks owner identity and lifetime across multiple bounded subviews. A returned loan stays expired through subsequent state changes. The model reserves update and drop for a live owner with no outstanding views. Separate compiler controls exercise the corresponding Rust lifetime restrictions.
+The [shared view model](docs/decisions/0044-shared-views.md) checks owner identity and lifetime across multiple bounded subviews. A returned loan stays expired through subsequent state changes. The model reserves update and drop for a live owner with no outstanding views. Separate compiler controls exercise the corresponding Rust lifetime restrictions. [Scoped reborrowing](docs/decisions/0082-span-reborrow.md) adds a nested path with parent-relative offsets and child-first returns over the same loan registry.
 
 ### Extending the Rust subset
 

@@ -31,6 +31,9 @@ fn main() {
         assert!(acquire(&owner, usize::MAX, 1).is_none());
         let first = acquire(&owner, a, b);
         let second = acquire(&owner, c, d);
+        if let Some(view) = first.as_ref() {
+            assert!(view.subloan(usize::MAX, 1).is_none());
+        }
         probe(first.as_ref(), i, &mut output);
         probe(second.as_ref(), i, &mut output);
         let (leaving, survivor) = match order {
