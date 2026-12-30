@@ -4,6 +4,8 @@ The first release will let a developer check a proof against a Rust function on 
 
 The project is in design review. The [repository checks](CONTRIBUTING.md#local-checks) exercise an experimental implementation. The [status inventory](STATUS.md) records qualification separately. A stage owns the first test of each assigned case. Passing one regression does not close the entire case.
 
+Run [continuous experimental validation](ARCHITECTURE.md#continuous-experimental-validation) alongside development. The [research milestone](#research-milestone) asks whether an independent reviewer can reproduce a claim. [S4](#s4--release-qualification) decides which profiles and configurations are ready for production. Each can advance on its own evidence.
+
 ## Implementation audit
 
 | Area | Evidence in the repository | Limit and next step |
@@ -66,10 +68,12 @@ flowchart TD
 Keep the storage and local trust regressions running as the evidence format evolves. Start three existing [expansion tracks](#expansion-tracks) before selecting an S4 candidate.
 
 1. **J · Check the admission rules.** Keep the [typed acceptance and precedence proofs](docs/decisions/0011-admission-model.md) and minimized counterexamples as regressions. Apply the [J2 reference checks](docs/decisions/0011-admission-model.md#j2-reference-binding) at the boundary between metadata and typed inputs. Keep the [J5 and J6 checks](docs/decisions/0011-admission-model.md#j6-request-binding) for the four accepted records. Use [J7](docs/decisions/0011-admission-model.md#j7-record-identities) to check the record identities. Use [J8](docs/decisions/0011-admission-model.md#j8-direct-object-resolution) for direct external objects and [J9](docs/decisions/0011-admission-model.md#j9-object-dependencies) for their dependencies. Keep [J10](docs/decisions/0011-admission-model.md#j10-bounded-object-reads) for preflight and bounded reads. Use [J11](docs/decisions/0011-admission-model.md#j11-statement-binding) to compare statement bytes against the consumer plan. Connect the public decoders and storage implementation to the model. Track the remaining [trusted components](ARCHITECTURE.md#checking-the-admission-rules) separately.
-2. **A · Generalize entry selection.** Keep [A1](docs/decisions/0012-entry-inventory.md) as the regression for adding a function without editing the evaluator, packet reader or CLI. Check all byte pairs for `threshold(value, limit)`, which returns `value` only when `value > limit` and zero otherwise. Replay offline and reject swapped parameters, a substituted proof and an omitted entry separately. Extend the grammar only with new semantics and preservation proofs.
+2. **A · Expand Rust support.** Keep [A1](docs/decisions/0012-entry-inventory.md) as the regression for adding a function without editing the evaluator, packet reader or CLI. Check all byte pairs for `threshold(value, limit)`, which returns `value` only when `value > limit` and zero otherwise. Replay offline and reject swapped parameters, a substituted proof and an omitted entry separately. Use the [parser and buffer](#workloads-beyond-arithmetic) to prioritize reusable language rules and their preservation proofs.
 3. **I · Measure the existing path.** Keep the two-function baseline, A1, shared dependency changes and S3.3 controls in one harness. Repeat the measurements before and after changing replay. Extend the harness to [comparative experiments](#performance-and-tool-comparisons).
 
 S4 qualifies only the declared release scope. Keep the experimental profiles, AI services and comparison tools optional so the offline build stays independent.
+
+Start [H1 and the unassisted baseline](#ai-assisted-development) in parallel with A, I and J. Use the [first validation experiments](#first-validation-experiments) to check conformance, composition, replay cost and trust before expanding a claim. Continue resource and lowering proofs on the representations D and F already support. A missing workload feature should defer only the experiment that needs it. Keep optional comparisons outside the default build.
 
 ### S0 · Rust subset and evidence format
 
@@ -141,7 +145,7 @@ Each extension needs its own semantics, claims, passing and failing examples, re
 
 | Track | Starts from | First deliverable | Limits to document |
 | --- | --- | --- | --- |
-| A · Safe Rust | S2 | Generalize entry selection first. Add structured control flow, loops with invariants and variants, then slices, borrowing, enums, generics and multi-module crates in separate profiles. Compare extraction with Aeneas. | Require exact feature inventory, semantics and correspondence for each extension. |
+| A · Safe Rust | S2 | Extend scalar calls with structured control flow. Prioritize checked length arithmetic, slices, indexing, borrowing and enums for structured parser results. Add loops with invariants and variants, generics and broader module support as workloads require. Compare extraction with Aeneas. | Require exact feature inventory, semantics and correspondence for each extension. |
 | B · Unsafe and FFI | A's ownership model | Prove a fixed-capacity buffer's safe interface, initialization and drop invariants. Then validate one explicit foreign ABI contract. | Expose allocator, provenance, aliasing, unwinding and foreign assumptions. |
 | C · Concurrency | A's state semantics | Verify a bounded queue's invariants and linearizability. Introduce weak memory, cancellation and progress separately. | Record scheduler bounds and fairness. Bounded schedules cannot establish unbounded progress. |
 | D · Resources | S2 | Prove work and allocation bounds for a fixed-work routine. Extend to stack and deadline claims with target evidence from F. | Validate units and target assumptions separately from measurements. |
@@ -171,18 +175,29 @@ These experiments exercise the [composition rules](ARCHITECTURE.md#compilation-a
 | I · Existing S3.1 explanations and comparisons | [I4](docs/decisions/0022-checked-comparisons.md) extends [I3](docs/decisions/0008-offline-interface.md#reviewing-a-guarantee) with multi-target matrices and fresh implication checks. | Splitting a lemma with the same assumptions changes proof details only. Narrow the domain or add a trusted premise under the same root name and require the report to flag the change. Reports remain diagnostic. |
 | I · Historical implementations | [I5](docs/decisions/0023-historical-implementations.md) replays both sides of an independently pinned comparison. | Swap the pins, alter a helper, or retain the old image after an equivalent rewrite. Require rejection without partial findings. |
 
+### First validation experiments
+
+Run these experiments independently using the [existing component proofs](#composing-verified-components). Use the same inputs to measure review and repair effort before and after an equivalent provider change.
+
+| Question | Starting point | Evidence to collect |
+| --- | --- | --- |
+| Does a replacement satisfy its advertised contract? | A, F and I extend the [I5 history example](examples/history.py). | Prove each normalized A5 program meets its own range contract on all admitted inputs. Transport the result to its F3 image. Check the source mapping separately. Replace `x + 0i16` with `x + 1i16` and rebuild the image and reviewed identities. At `x = 10`, the result 11 exceeds the upper bound. Require a checked refutation of conformance while identity and contract comparison still succeed. |
+| Does integration catch an incompatible component? | A and F reuse the A3 and F1 controls. | Compare local checks alone with the composed theorem on the same incompatible interfaces. Show the exact missing implication. Restore the compatible provider and reproduce the external guarantee. |
+| Does selective replay save work without changing the result? | I pairs [Q14](#selective-replay) with full replay on a real dependency graph. | Change a private fact, change a shared definition and remove an import in separate runs. Require identical decisions and reasons. Compare total cost including invalidation, fallback and repair. Publish regressions. |
+| Did a refinement reduce trust? | J runs its trusted step replacement experiment above. | Compare the before and after [trust inventories](ARCHITECTURE.md#trusted-computing-base) for the same claim. Identify shared dependencies and any new premises that weaken the result. |
+
 ### Workloads beyond arithmetic
 
-Introduce each workload when its prerequisites are available. Reuse its contract, deliberately faulty version and minimized counterexamples across language support, replay, benchmarks and qualification. Start with the [layer tests](#layer-roadmap) where they already specify a failure.
+Start with the parser and develop the buffer against shared bounds and borrowing rules. Select a third-party API before tuning the implementation and reserve an unseen revision for evaluation. Record unsupported paths immediately. Use the [layer tests](#layer-roadmap) for initial failures. Start the queue and log when their state models are available.
 
 | Workload | Track | First experiment |
 | --- | --- | --- |
-| Fixed-capacity buffer | A, B, D | Start with safe indexing and a capacity invariant. Reuse the contract for the L3 implementation and measure allocation behavior on failure. |
-| Binary parser | A, D | Check that a length-prefixed read stays inside the slice and consumes exactly the declared bytes. Reject a truncated payload and an overflowing length calculation. |
+| Binary parser | A, D | For a length-prefixed field, prove termination, safe indexing and overflow-free length checks on every admitted slice. Return the specified payload and exact consumed length or the specified error. Reject truncation and length overflow. Test empty inputs, maximum lengths and trailing data. State the work bound in the model's units. |
+| Fixed-capacity buffer | A, B, D | Start with safe indexing, initialized elements and a capacity invariant. Prove that a failed push leaves the full buffer intact. Reuse the contract for the L3 implementation and measure allocation behavior on failure. |
 | Concurrent queue | C | Reuse the L5 history and duplicate-removal case. Vary the schedule and disclose bounds and fairness separately. |
 | Crash-recoverable log | E | Reuse the L7 log and interrupt recovery a second time. Compare observed prefixes with the model. |
 | Embedded state machine | E1–E4 | Start with reset and repeated-input traces from the [device case study](#embedded-system-case-study). Remove a reset transition and require the trace check to fail. |
-| Third-party Rust crate | A, I | Pin a redistributable crate, features, dependencies and target. Check a public API from a clean checkout. Substitute a faulty dependency and reject the stale proof. Publish excluded or unresolved paths alongside coverage. |
+| Third-party Rust crate | A, I | Pin a redistributable upstream revision, features, dependencies and target. Check the selected public API from a clean checkout. Report any rewrite as a separate subject. Substitute a faulty dependency and reject the stale proof. Publish excluded and unresolved paths. |
 
 ### Performance and tool comparisons
 
@@ -190,7 +205,17 @@ Use the [I1 benchmark harness](docs/decisions/0013-replay-measurements.md) for o
 
 Start the [comparison experiments](docs/research.md#experiment-record) on the common arithmetic tasks with Verus, Aeneas and Kani. Extend to RefinedRust for the buffer and NVIDIA cuda-oxide for G when the claims overlap. For the device study, compare the interfaces covered by the end-to-end theorem with the [software and hardware case study](docs/research.md#candidate-tools-and-experiments). Record a mismatch in scope when the same theorem cannot be expressed.
 
-Repeat the comparisons when adding a workload or changing a tool version. Publish a reproducible report per pinned tool and workload. Freeze the contract, coverage, resource ceilings and success criteria before running. Report support as a fraction of the full corpus. Count proofs, refutations, unresolved goals, unsupported cases, timeouts and execution failures. Compare cost on matched guarantees and show bounded results separately. Report trust differences and retain disagreements. Limit any claim of improvement to the measured property, workload, versions and environment.
+Repeat the comparisons when adding a workload or changing a tool version. Publish each pinned tool's results, trust assumptions and supported fraction of the full workload. Include conventional Rust tests as a baseline for detecting known faults. Count proofs, refutations, unresolved goals, unsupported cases, timeouts and execution failures over the full corpus. On independently classified cases, report false admissions and incorrect rejections separately from incomplete checks. Compare cost on matched guarantees and separate observed, bounded and universal results. Limit any improvement claim to the measured scope.
+
+### Research milestone
+
+Aim for a first study that an independent reviewer can reproduce from a clean checkout. Have the reviewer perform three checks before describing the study as independently reproduced.
+
+- Reconstruct one nontrivial Rust workload and its [top-level theorem](ARCHITECTURE.md#reviewing-the-top-level-theorem). Identify the exact proof boundary, assumptions and unverified paths. Replay the working case and the incompatible component experiment.
+- Reproduce comparisons with two relevant alternatives. Publish which properties each tool can express and why any results are incomparable. Report the third-party evaluation separately, including unsupported inputs.
+- Rebuild the tables from raw observations and explain any disagreement between hosts. Keep failed runs and minimized counterexamples. Include only redistributable inputs and sanitized logs. Withhold claims that the independent run cannot substantiate.
+
+Package the [experiment record](docs/research.md#experiment-record), source and tool pins, reviewed contracts, proof artifacts, exact commands, expected outcomes and raw results together. Use `make check` for the repository baseline and [`make benchmark`](docs/decisions/0013-replay-measurements.md#reproduce-a-run) for measurements. Provide separate instructions for replay without a producer, optional comparison tools and regenerating reports. Preserve the original study when issuing a correction. Research publication leaves all [release gates](docs/qualification.md#4-reliability-and-performance) intact.
 
 ### AI-assisted development
 
@@ -204,7 +229,7 @@ Implement the [proposal and repair loop](ARCHITECTURE.md#ai-assisted-development
 | H4 · Incremental maintenance | H3 and S3 | Apply [selective replay](#selective-replay) to proposed repairs. | A changed binding invalidates its mapping. Repaired and independently rebuilt decisions agree under the same approved contract. |
 | H5 · Evaluation | H4 | Compare unaided, conventional automated and AI-assisted search on frozen tasks and held-out changes. | Report checked goals over all attempted goals, failures by reason, effort, inference cost, proof size, replay time and repair cost. Retain runs that time out. |
 
-Use identical specifications, checker versions and declared resource ceilings. Record human effort separately. Repeat stochastic searches and report variability. Require the same decision for the same completed replay across producers. Publish no cost or productivity claim without a measured baseline.
+At H1, record human and scripted attempts on frozen goals before adding model adapters. At H2, try proof repair on one changed provider while keeping the caller's contract fixed. At H5, compare single and parallel workers on held-out changes with the same checker, specifications and total resource ceilings. Include coordination, retries, review and integration in elapsed time and record human effort separately. Recheck outputs against the frozen goals with all workers disabled. Repeat stochastic searches and report variability. Require the same decision for the same completed replay across producers. Publish no cost or productivity claim without a measured baseline.
 
 ## Layer roadmap
 
