@@ -48,11 +48,14 @@ def parse(argv):
                                  help="require an exact match with this consumer's saved plan")
         elif name == "explain":
             command.add_argument("path", type=Path)
+            command.add_argument("--policy", type=Path, action=Once, help="inspect a supplied R0 policy snapshot")
         elif name == "diff":
             command.add_argument("before", type=Path)
             command.add_argument("after", type=Path)
             command.add_argument("--objects", type=Path, action=Once, help="private I5 implementation store")
             for side in ("before", "after"):
+                command.add_argument("--" + side + "-policy", type=Path, action=Once,
+                                     help="paired R0 policy snapshot for diagnostic comparison")
                 command.add_argument("--expect-" + side, action=Once, help="consumer-pinned SHA-256 of the " + side + " matrix")
             command.add_argument("--check-conformance", action="store_true",
                                  help="check I6 ranges against both pinned historical implementations")
