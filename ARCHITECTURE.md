@@ -229,6 +229,8 @@ The [fixed-capacity buffer](docs/decisions/0041-fixed-buffer.md) separates initi
 
 The [binary parser experiment](docs/decisions/0030-length-field.md) addresses L2 indexing, L4 results and L6 work over immutable slices. A view carries an offset and a length with a proof that its end lies inside the supplied slice. Reading a view preserves the corresponding original bytes. Rust allocation identity, borrow lifetimes and drop behavior remain separate obligations.
 
+[Field sequences](docs/decisions/0055-field-sequences.md) reuse those views to parse an entire input and each nested payload. The model proves progress even on empty fields, maps every header to the original bytes and reports the first failing field before examining later siblings. Its work measure counts end checks and single-field trace events.
+
 The [shared view model](docs/decisions/0044-shared-views.md) checks owner identity and lifetime across multiple bounded subviews. A returned loan stays expired through subsequent state changes. The model reserves update and drop for a live owner with no outstanding views. Separate compiler controls exercise the corresponding Rust lifetime restrictions.
 
 ### Extending the Rust subset
