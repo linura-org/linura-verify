@@ -784,6 +784,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
 
         from tools import fifo_checks
         fifo_checks.exercise(compiler, root, out / "fifo-history")
+        from tools import fifo_progress
+        fifo_progress.exercise(compiler, root, out / "fifo-progress")
         with phase("i4.implication"):
             i4.exercise(compiler)
         from tools import i6
