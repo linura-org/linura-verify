@@ -78,6 +78,8 @@ The [Q01 comparator](docs/decisions/0043-reproduction.md) cannot authenticate ho
 
 For [S4 comparisons](docs/decisions/0028-release-coverage.md) retain the reviewed plan pin outside the submitted evidence and protect the checkout and observation files against concurrent edits. Treat all observations as untrusted data. A submitter can copy expected results without running a test. Keep raw records private, independently verify each result and never authorize a release from coverage.
 
+The [G1 workgroup model](docs/decisions/0054-workgroup.md) runs only synthetic launch schedules on the CPU. Keep the memory model, disjoint storage and launch limits explicit. A successful schedule gives no authority to load code, allocate device memory or dispatch a hardware kernel.
+
 ## Build threat model
 
 The [S0.3 build](docs/engineering.md#offline-build) executes repository code. Its inputs are the reviewed checkout, pinned compilers, host tools and public fixtures. Protect the developer account, CI credentials, source bytes and build results. Run unreviewed changes only on disposable hosts without secrets. Do not pass user-supplied Rust or Lean programs to this build.

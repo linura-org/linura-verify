@@ -199,6 +199,8 @@ def validate_run(record):
             and observed["m0.cold"]["packet"] == context["packet"]
             and observed["r0.stored"]["manifest_bytes"] == context["manifest_bytes"],
             "baseline inputs changed")
+    from tools import workgroup
+    workgroup.validate(observed)
     from tools import graph_checks
     graph_checks.validate(observed)
     from tools import prefix_log

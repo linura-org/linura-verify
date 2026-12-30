@@ -147,6 +147,8 @@ def doctor(*, replay_only=False):
                  "tests/test_shared_views.py", "profiles/borrow/views.rs", "profiles/borrow/corpus.rs",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
                  "rust-toolchain.toml", "lean-toolchain", "tools/lean-linux.sha256",
+                 "tools/workgroup.py", "lean/Workgroup.lean", "lean/WorkgroupTests.lean",
+                 "tests/test_workgroup.py", "examples/workgroup.py",
                  "lean/Arithmetic.lean", "lean/Corpus.lean", "lean/M0.lean",
                  "lean/M0Tests.lean", "lean/ArithmeticModels.lean", "lean/M0Claims.lean",
                  "lean/ArithmeticProofs.lean", "lean/ModelFixtures.lean", "lean/FixtureTests.lean",
