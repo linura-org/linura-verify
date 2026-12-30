@@ -40,11 +40,16 @@ private partial def emit (env : Environment) (owner : ModuleIdx) (e : Expr) :
   modify fun g => {nodes := g.nodes.push node, index := g.index.insert e i}
   return i
 
+/-- Export a constructed candidate, inlining the producer's local lemmas. -/
+def exportExpr (env : Environment) (owner : ModuleIdx) (value : Expr) :
+    Except String (Array Node) := do
+  let (root, g) ← (emit env owner value).run {}
+  unless root + 1 == g.nodes.size do throw "unexpected proof root"
+  return g.nodes
+
 def exportTerm (env : Environment) (name : Name) : Except String (Array Node) := do
   let some owner := env.getModuleIdxFor? name | throw s!"missing module for {name}"
   let some (.thmInfo thm) := env.find? name | throw s!"missing theorem {name}"
-  let (root, g) ← (emit env owner thm.value).run {}
-  unless root + 1 == g.nodes.size do throw "unexpected proof root"
-  return g.nodes
+  exportExpr env owner thm.value
 
 end ProofExport

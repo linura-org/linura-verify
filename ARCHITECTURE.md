@@ -135,6 +135,8 @@ flowchart TD
     I --> J["Runtime assumption monitoring"]
 ```
 
+[H1](docs/decisions/0032-frozen-goals.md) exercises the retry rule on closed M0 terms. The consumer fixes the model and statements before search and rechecks every candidate from scratch. Only a packet crosses from the restricted producer to replay.
+
 The retry arrow covers a failed proof attempt under a fixed goal. If the search runs out of time, the goal stays open. A confirmed counterexample ends the search for that implementation. A code change creates a new verification request.
 
 The worker receives a fixed request, an isolated working copy and a resource budget. It can return patches, proof candidates and diagnostics. It has no write access to the approved specification, policy, dependencies or checker.

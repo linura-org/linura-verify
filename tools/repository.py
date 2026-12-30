@@ -124,6 +124,7 @@ def doctor(*, replay_only=False):
                  "lean/Arithmetic.lean", "lean/Corpus.lean", "lean/M0.lean",
                  "lean/M0Tests.lean", "lean/ArithmeticModels.lean", "lean/M0Claims.lean",
                  "lean/ArithmeticProofs.lean", "lean/ModelFixtures.lean", "lean/FixtureTests.lean",
+                 "lean/H1Export.lean", "tools/h1.py", "tests/test_h1.py",
                  "lean/ProofData.lean", "lean/ProofExport.lean", "lean/ProofReplay.lean",
                  "lean/R0.lean", "lean/SourceClaims.lean", "lean/SourceUnits.lean", "lean/SourceReplay.lean", "tools/r0.py",
                  "lean/ReplayTests.lean", "lean/CheckPacket.lean", "tools/isolate.py", "tools/replay.py", "LICENSE"):
