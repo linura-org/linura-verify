@@ -28,6 +28,8 @@ The [J12 development comparison](docs/decisions/0031-statement-construction.md) 
 
 The [J13](docs/decisions/0040-object-decoder.md) development profile rejects malformed configurations and mappings even when an unrelated decoder would report no imports. Keep the profile and model under consumer control. Source labels never select filesystem paths. The index covers declared object dependencies only. Continue to verify the source interpretation, findings, other codecs and snapshot integrity separately.
 
+Select the [J14 stack decoder](docs/decisions/0056-image-imports.md) only for I5 image mappings. A decoded artifact reference cannot authorize execution or supply a public v1 role. Verify the image against its subject independently.
+
 For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the active policy directory, operator-selected identities and clock separately from stored evidence. Keep the checkout and toolchain stable during evaluation. Only the consumer may activate policy. Never restore trust from a candidate bundle. Loss or rollback of the trusted host requires independent recovery.
 
 The [buffer checks](docs/decisions/0041-fixed-buffer.md) run only the reviewed pair of Rust files and two local fault variants. Keep the fixture directory and build inputs under consumer control. The model, corpus and address observations give no authority to run another implementation or certify unsafe code.
