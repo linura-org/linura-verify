@@ -38,6 +38,7 @@ OUTPUTS = {
     "A1Replay.lean": ("checked.json", "inventory.json"),
     "F1Replay.lean": ("checked.json", "inventory.json"),
     "F4Replay.lean": ("checked.json", "inventory.json"),
+    "F6Replay.lean": ("checked.json", "inventory.json"),
     "F5Replay.lean": ("checked.json", "inventory.json"),
     "ProofExport.lean": ("proofs.json",),
     "H1Export.lean": ("proofs.json",),

@@ -57,20 +57,23 @@ def encode : List Instr → Bytes
   | [] => [0xc3]
   | i :: rest => encoding i ++ encode rest
 
-private def scan : List Nat → Option (List Instr)
-  | [0xc3] => some []
-  | 0x40 :: 0x88 :: 0xf8 :: rest => (scan rest).map (.left :: ·)
-  | 0x40 :: 0x88 :: 0xf1 :: rest => (scan rest).map (.right :: ·)
-  | 0x00 :: 0xc8 :: rest => (scan rest).map (.add :: ·)
-  | 0x28 :: 0xc8 :: rest => (scan rest).map (.sub :: ·)
-  | 0x0f :: 0x92 :: 0xc2 :: rest => (scan rest).map (.setCarry :: ·)
-  | 0x00 :: 0xd2 :: rest => (scan rest).map (.twice :: ·)
-  | 0xb2 :: 0 :: rest => (scan rest).map (.clearStatus :: ·)
-  | 0xb1 :: 0 :: rest => (scan rest).map (.clearScratch :: ·)
-  | 0xb3 :: 0 :: rest => (scan rest).map (.clearSaved :: ·)
-  | _ => none
-
-def decode (bytes : Bytes) := scan (bytes.map Fin.val)
+def decode : Bytes → Option (List Instr)
+  | [] => none
+  | [last] => if last.val = 0xc3 then some [] else none
+  | a :: b :: rest =>
+    if a.val = 0x00 ∧ b.val = 0xc8 then (decode rest).map (.add :: ·)
+    else if a.val = 0x28 ∧ b.val = 0xc8 then (decode rest).map (.sub :: ·)
+    else if a.val = 0x00 ∧ b.val = 0xd2 then (decode rest).map (.twice :: ·)
+    else if a.val = 0xb2 ∧ b.val = 0 then (decode rest).map (.clearStatus :: ·)
+    else if a.val = 0xb1 ∧ b.val = 0 then (decode rest).map (.clearScratch :: ·)
+    else if a.val = 0xb3 ∧ b.val = 0 then (decode rest).map (.clearSaved :: ·)
+    else match rest with
+      | [] => none
+      | c :: tail =>
+        if a.val = 0x40 ∧ b.val = 0x88 ∧ c.val = 0xf8 then (decode tail).map (.left :: ·)
+        else if a.val = 0x40 ∧ b.val = 0x88 ∧ c.val = 0xf1 then (decode tail).map (.right :: ·)
+        else if a.val = 0x0f ∧ b.val = 0x92 ∧ c.val = 0xc2 then (decode tail).map (.setCarry :: ·)
+        else none
 
 theorem roundtrip (code : List Instr) : decode (encode code) = some code := by
   induction code with
