@@ -14,6 +14,8 @@ python3 -I -B tools/repository.py benchmark --runs 3
 
 The last command runs three complete native suites. Choose 1–100 runs before starting. Python tests and repository checks run once outside the measured suite. Each repetition uses a fresh process and temporary build directories, the cached Lean archive and installed Rust toolchain. No network access is required. A fresh workspace does not imply cold operating system caches. The workload is deterministic and has no random seed.
 
+To compare fresh runs with explicit latency, CPU or memory limits, follow the [replay budget guide](0025-replay-budgets.md). Choose the limits before measuring. A budget comparison cannot qualify a release.
+
 Retain the revision, exit status and all `I1 sample` and `I1 summary` lines. Each prefix is followed by JSON. A sample records the run number, workload digest, tool versions, Lean archive digest, platform, CPU affinity count, host page counts and individual operations. The digest covers the driver, proof producers and consumers, J1 corpus, Rust workspace, A1 extensions, pins, contracts, examples and qualification inputs. A changed fingerprint during a run invalidates the sample. Keep the checkout stable. Endpoint comparisons cannot detect a transient edit restored before the second read.
 
 ## Reading the measurements
