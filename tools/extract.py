@@ -7,7 +7,7 @@ import sys
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools import a4, a5, evidence, r0  # noqa: E402
+from tools import a4, a5, a6, evidence, r0  # noqa: E402
 
 
 def diagnostic(profile, stage, error):
@@ -28,12 +28,12 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("source", type=Path, help="dedicated directory containing lib.rs")
     parser.add_argument("--entry", action="append", required=True, help="qualified function name, repeatable")
-    parser.add_argument("--profile", choices=("a4", "a5"), default="a4",
-                        help="two-byte graph (default) or typed scalar signatures")
+    parser.add_argument("--profile", choices=("a4", "a5", "a6"), default="a4",
+                        help="two-byte graph (default), typed scalars or guarded returns")
     parser.add_argument("--diagnostics", choices=("text", "json"), default="text",
                         help="format of extraction errors on stderr")
     args = parser.parse_args(argv)
-    profile = a5 if args.profile == "a5" else a4
+    profile = {"a4": a4, "a5": a5, "a6": a6}[args.profile]
     stage = "read"
     try:
         folder = args.source.absolute()

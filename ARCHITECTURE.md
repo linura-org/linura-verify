@@ -196,6 +196,8 @@ Before exposing broader source selection to callers, make the requested scope an
 
 The [A5 scalar profile](docs/decisions/0020-scalar-signatures.md) binds ordered input and result types to the complete extracted program. Its typed interpreter checks both conditional arms and evaluates one. Preserve the distinction between a type-correct operation and a proof that it cannot fault.
 
+[Guarded returns](docs/decisions/0026-guarded-returns.md) give each invocation its own exit. Check every guard and fallthrough path, including any skipped calls. The A6 theorem preserves the selected result or first arithmetic fault through lowering to the typed stack.
+
 A new function in an existing language fragment should need only a reviewed entry, contract and proofs. A new construct requires separate semantic rules and a preservation argument. Keep original bytes and source spans even if a later profile permits alternate spellings. Require a checked mapping before sharing evidence across such spellings.
 
 ### Reusing evidence across changes

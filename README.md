@@ -18,7 +18,7 @@ The first release will check that the arithmetic model satisfies the rule for ev
 
 Inspect the [Rust call graph](docs/decisions/0019-rust-extraction.md) of a multi-module byte program with `python3 -I -B tools/extract.py profiles/a4 --entry twice`. The command reads source without building it.
 
-Use `--profile a5` to inspect [mixed scalar signatures](docs/decisions/0020-scalar-signatures.md), including signed and unsigned integers through 128 bits.
+Use `--profile a5` to inspect [mixed scalar signatures](docs/decisions/0020-scalar-signatures.md), including signed and unsigned integers through 128 bits. With `--profile a6`, inspect [early returns and fallthrough](docs/decisions/0026-guarded-returns.md) in the same scalar language.
 
 The full offline check also [lowers scalar calls](docs/decisions/0021-scalar-lowering.md) and verifies that the typed stack program preserves results and arithmetic faults.
 

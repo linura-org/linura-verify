@@ -36,6 +36,8 @@ The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedic
 
 The [A5 scalar worker](docs/decisions/0020-scalar-signatures.md) uses the existing restricted replay outputs and axiom policy. Review the scalar bounds, signed literal handling, frame construction and signature mapping. Only the reviewed fixture enters the differential Rust harness. Never interpret an extracted signature as proof of safety.
 
+For [A6 guarded returns](docs/decisions/0026-guarded-returns.md), review the source spans, split between guards and fallthrough, expression encoding and earlier callee bindings. The isolated worker checks the exact consumer table under the existing axiom and output restrictions. Only the reviewed A6 fixture enters the Rust harness.
+
 The same worker checks [F3](docs/decisions/0021-scalar-lowering.md) with its original output restrictions. Review the typed operand stack, call linkage, observation relation and canonical image codec. Only the linked typed blocks execute. Keep source and target findings scoped to the same program.
 
 [I4 comparisons](docs/decisions/0022-checked-comparisons.md) require consumer-selected contract matrices. Review the declared scope, rank conversion, named definitions, goal construction and target bindings. The restricted worker checks implication or its negation independently per direction. Treat matrix metadata and reports as diagnostic. Never use a comparison to authenticate historical definitions or authorize a deployment.
