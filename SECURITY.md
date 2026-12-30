@@ -16,6 +16,8 @@ Maintainers should isolate the affected input, suspend reliance on the affected 
 
 Repository scripts and editor tasks execute code from the checkout. Review them before running work from an unfamiliar source. Pull request checks use disposable hosted runners with read-only repository permissions. Do not supply release credentials, private evidence, privileged runners or production access to these jobs.
 
+The [append retry experiment](docs/decisions/0052-log-retry.md) assumes the application retains its request position. The position provides no caller authentication or protection against store rollback.
+
 The [prefix recovery model](docs/decisions/0047-prefix-recovery.md) assumes ordered record writes and an atomic commit marker. Do not rely on it to restore trusted state or establish disk durability.
 
 ## Experimental proof packets
