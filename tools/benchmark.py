@@ -179,6 +179,8 @@ def validate_run(record):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
     validate_conformance(observed)
+    from tools import i7
+    i7.validate(observed)
     context = observed["r0.direct_store"]
     from tools import trust
     comparison = observed.get("s4.reproduction")
