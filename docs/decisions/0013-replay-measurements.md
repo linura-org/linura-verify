@@ -37,7 +37,7 @@ Retain the revision, exit status and all `I1 sample` and `I1 summary` lines. Eac
 
 Wall time uses a monotonic clock. CPU time combines the driver with completed children and their waited-for descendants. Both are in nanoseconds. `max_process_rss_kib` reports the largest Linux resident high-water mark among the driver and its waited-for children for that repetition. It cannot measure concurrent aggregate memory or per-phase peaks. The host CPU and page counts do not establish container entitlements. Nested times overlap. Do not add them or subtract unrelated phases to estimate a component cost.
 
-The summary groups like phases across successful runs of the same workload, environment and observed work. Median uses the middle observation or the mean of the two middle observations. The nearest-rank p95 field stays null below 20 observations. Twenty observations allow reporting this statistic but do not establish a stable tail estimate.
+The [scope checks](0042-measurement-scope.md) run even on a single sample. The summary groups like phases across successful runs of the same workload, environment and observed work. Median uses the middle observation or the mean of the two middle observations. The nearest-rank p95 field stays null below 20 observations. Twenty observations allow reporting this statistic but do not establish a stable tail estimate.
 
 ## Failure and trust boundaries
 
