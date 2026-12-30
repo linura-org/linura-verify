@@ -14,6 +14,7 @@ from tools import benchmark, native, repository, storage  # noqa: E402
 from tools.repository import require  # noqa: E402
 
 FORMAT = "linura-verify.budget/v1"
+JOINT = "linura-verify.budget/v2"
 RSS = "max_process_rss_kib"
 MAX_BYTES = 65536
 
@@ -27,9 +28,17 @@ def read_budget(path):
     except ValueError:
         raise ValueError("invalid budget JSON") from None
     fields = {"format", "runs", "environment", "phases"}
-    require(type(limits) is dict and fields <= limits.keys() <= fields | {RSS} and limits["format"] == FORMAT,
+    require(type(limits) is dict and limits.get("format") in (FORMAT, JOINT), "unknown budget")
+    if limits["format"] == JOINT:
+        fields.add("max_misses")
+    require(fields <= limits.keys() <= fields | {RSS},
             "invalid budget fields or version")
     benchmark.validate_count(limits["runs"])
+
+    joint = limits["format"] == JOINT
+    if joint:
+        require(type(limits["max_misses"]) is int and 0 <= limits["max_misses"] < limits["runs"],
+                "invalid joint allowance")
 
     def ceiling(value):
         require(type(value) is int and 0 <= value < 2**63, "invalid ceiling")
@@ -38,14 +47,18 @@ def read_budget(path):
         ceiling(limits[RSS])
     phases = limits["phases"]
     require(type(phases) is dict and phases, "missing phase budgets")
+    has_limit = False
     for name, metrics in phases.items():
         require(name and type(metrics) is dict and metrics and metrics.keys() <= {"wall_ns", "cpu_ns"},
                 "invalid phase budget")
         for stats in metrics.values():
-            require(type(stats) is dict and stats and stats.keys() <= {"median", "p95"}, "invalid statistic")
+            allowed = {"median", "p95", "per_run"} if joint else {"median", "p95"}
+            require(type(stats) is dict and stats and stats.keys() <= allowed, "invalid statistic")
+            has_limit |= "per_run" in stats
             require("p95" not in stats or limits["runs"] >= benchmark.MIN_P95, "too few runs for p95")
             for value in stats.values():
                 ceiling(value)
+    require(not joint or has_limit, "missing joint phase ceiling")
     current = benchmark.environment(native.lean_pin(), native.rust_pin())
     require(benchmark.comparable(limits["environment"]) == benchmark.comparable(current),
             "budget requires a different environment or workload")
@@ -54,18 +67,47 @@ def read_budget(path):
 
 def measure(path):
     limits, digest = read_budget(path)
-    summary, peak = benchmark.series(limits["runs"], expected_environment=limits["environment"],
-                                     required_phases=limits["phases"])
+    summary, samples = benchmark.validated_series(limits["runs"], expected_environment=limits["environment"],
+                                                  required_phases=limits["phases"])
+    # Preserve run identity across all phases. Independent percentiles lose
+    # the distinction between coincident and disjoint spikes.
+    rows = [{row["phase"]: row for row in sample["measurements"]} for sample in samples]
     results = []
+    missed = set()
+    exceeded = False
     for name, metrics in limits["phases"].items():
         for metric, stats in metrics.items():
+            values = [run[name][metric] for run in rows]
             for stat, ceiling in stats.items():
-                observed = summary["phases"][name][metric][stat]
-                results.append(dict(phase=name, metric=metric, statistic=stat, ceiling=ceiling, observed=observed))
+                entry = dict(phase=name, metric=metric, statistic=stat, ceiling=ceiling)
+                if stat == "per_run":
+                    misses = [i for i, value in enumerate(values, 1) if value > ceiling]
+                    missed.update(misses)
+                    entry.update(missed_runs=misses, maximum=max(values))
+                elif stat == "median":
+                    # Compare twice the median exactly even above 2**53.
+                    ordered = sorted(values)
+                    middle = len(values) // 2
+                    twice = ordered[middle] + ordered[(len(values) - 1) // 2]
+                    whole, half = divmod(twice, 2)
+                    observed = whole if not half else whole + 0.5
+                    entry.update(observed=observed, twice_observed=twice)
+                    exceeded |= twice > 2 * ceiling
+                else:
+                    value = summary["phases"][name][metric][stat]
+                    entry.update(observed=value)
+                    exceeded |= value > ceiling
+                results.append(entry)
     if RSS in limits:
+        peak = max(row[RSS] for row in samples)
         results.append(dict(phase="suite", metric=RSS, statistic="max", ceiling=limits[RSS], observed=peak))
-    return dict(format=FORMAT, diagnostic_only=True, budget_sha256=digest, environment=summary["environment"],
-                runs=summary["runs"], results=results, exceeded=any(r["observed"] > r["ceiling"] for r in results))
+        exceeded |= peak > limits[RSS]
+    report = dict(format=limits["format"], diagnostic_only=True, budget_sha256=digest,
+                  environment=summary["environment"], runs=summary["runs"], results=results, exceeded=exceeded)
+    if limits["format"] == JOINT:
+        report.update(missed_runs=sorted(missed), max_misses=limits["max_misses"],
+                      exceeded=exceeded or len(missed) > limits["max_misses"])
+    return report
 
 
 def main(argv):

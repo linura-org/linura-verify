@@ -277,7 +277,7 @@ def validate_conformance(observed):
             "missing or incomplete I6 measurement")
 
 
-def series(count, *, expected_environment=None, required_phases=()):
+def validated_series(count, *, expected_environment=None, required_phases=()):
     """Fresh process per native suite, including the single pass in make check."""
     validate_count(count)
     required = frozenset(required_phases)
@@ -301,4 +301,9 @@ def series(count, *, expected_environment=None, required_phases=()):
             summarize([samples[0], record])
     summary = summarize(samples)
     print("I1 summary " + json.dumps(summary, sort_keys=True), flush=True)
+    return summary, samples
+
+
+def series(count, *, expected_environment=None, required_phases=()):
+    summary, samples = validated_series(count, expected_environment=expected_environment, required_phases=required_phases)
     return summary, max(row["max_process_rss_kib"] for row in samples)
