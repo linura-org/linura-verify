@@ -48,6 +48,8 @@ The [F1 worker](docs/decisions/0017-checked-lowering.md) uses the same restricti
 
 The [meter experiment](docs/decisions/0038-meter-traces.md) and [stream receiver](docs/decisions/0050-meter-stream.md) execute reviewed Rust drivers and reset and pending-tag mutations as the caller. Use only the bundled fixtures. Keep separate byte streams isolated and report any pending tag at finalization. The isolated checker accepts proof terms and checks the named device contract. No test report supplies firmware or hardware authority.
 
+The [E3 monitor](docs/decisions/0062-meter-monitor.md) and its previous-tick mutation use synthetic observations in the offline build. Real use would require a trusted monotonic clock, authenticated generation and sequence bindings, and a grant and reply path valid throughout the transition. A caller-supplied tick or flag cannot establish those conditions. The model has no persistence across process restarts.
+
 [Call lowering](docs/decisions/0018-call-lowering.md) runs within the A3 worker. Review the table indices, call frames, argument order and revision binding. Only reviewed arithmetic and direct-call syntax enters the typed execution model. The worker reads the staged module as data and checks its exact rendering.
 
 The [F4 worker](docs/decisions/0036-register-machine.md) rechecks the original A1 terms, source and F1 rendering before accepting the exact register image. Review the register limit, skipped instructions, flag lifetimes and trap ordering. The separate Python reader is diagnostic. The theorem covers an abstract machine and provides no loaded image guarantee.

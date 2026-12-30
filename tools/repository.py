@@ -96,6 +96,8 @@ def doctor(*, replay_only=False):
                  "profiles/meter/stream.rs", "profiles/meter/chunks.rs",
                  "tools/meter.py", "tests/test_meter.py", "lean/Meter.lean", "lean/MeterReplay.lean",
                  "profiles/meter/device.rs", "profiles/meter/corpus.rs",
+                 "tools/meter_monitor.py", "lean/MeterMonitor.lean", "lean/MeterMonitorReplay.lean",
+                 "profiles/meter/monitor.rs", "profiles/meter/attempts.rs", "tests/test_meter_monitor.py",
                  "tools/verification.py", "tools/verify.py", "tests/test_interface.py",
                  "tools/reproduction.py", "tools/reproduction_checks.py", "tests/test_reproduction.py",
                  "tools/release_coverage.py", "tools/release_checks.py", "examples/release_coverage.py",
