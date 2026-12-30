@@ -119,13 +119,14 @@ def exercise(compiler, root, work):
         inputs[path] = (native.ROOT / path).read_bytes()
     scope = dict(checker=replay.identity(inputs), packet=sha256(packet).hexdigest(),
                  stack=replay.identity(prior), entries=len(names))
-    with phase("f4.lower", **scope, pairs=(len(names) + 2) * a1.PAIRS):
+    with phase("f4.lower", **scope, pairs=(len(names) + 2) * a1.PAIRS) as detail:
         actual = execute("F4Corpus.lean", cwd=work, limit=(len(names) + 2) * a1.PAIRS * 2)
         images = f1.images(work, names, "F4")
         controls = f1.images(work, ("hoisted", "ordered"), "control")
         differential(images, controls, corpus, actual)
+        scope["machine"] = replay.identity(images)
+        detail.update(machine=scope["machine"])
     module = "F4Replay.lean"
-    scope["machine"] = replay.identity(images)
     with phase("f4.controls", **scope):
         for ext, original, changed in (
                 ("f1", prior["credit"], prior["credit"].replace(b"add.checked", b"add.wrap", 1)),

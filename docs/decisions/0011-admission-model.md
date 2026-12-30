@@ -181,9 +181,13 @@ The consumer must still protect the selection and establish that it describes th
 
 [J12](0031-statement-construction.md) derives the R0 selection from the request and arithmetic formula. It shares J11's snapshot check and requires the precise contract bytes at the request's contract reference. The proof covers all requested targets under the typed model. The [comparison](../../tools/construction_checks.py) checks the constructed bytes against the actual planner and tests stale contracts that can pass J11.
 
+## J13 object dependency decoding
+
+[J13](0040-object-decoder.md) instantiates J9 and J10 for a development configuration index, I5 source-only implementation descriptors and source leaves. It proves exact decoding and checks each edge against the object's own bytes, including shared uses whose omission would preserve the reachable set. Other roles still depend on the consumer decoder.
+
 ## Comparing implementations
 
-Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, J2 substitutions, J3 reference results, J5 record checks, J6 request checks, J7 identity results, J8 inventory results, J9 dependency results, J10 reads, J11 selections and J12 construction results before the Rust corpus results.
+Run `make design` for the Python corpus and adapter tests. Run `make check` with the [pinned tools](../engineering.md#offline-build) for the formal proofs, axiom audit and executable comparison. Look for the J1 comparison count, J2 substitutions, J3 reference results, J5 record checks, J6 request checks, J7 identity results, J8 inventory results, J9 dependency results, J10 reads, J11 selections, J12 construction results and J13 decoding and closure results before the Rust corpus results.
 
 The [adapter](../../tools/assurance.py) starts from the [four published records](../../contracts/vectors/README.md). It reconstructs expected links from canonical bytes and obtains required dependencies from the registry. It assigns equal identifiers the same natural number within each case. The [adapter tests](../../tests/test_assurance.py) check that the assignment preserves both equality and inequality. The Lean program receives the typed inputs without the expected verdict.
 

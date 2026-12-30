@@ -54,13 +54,16 @@ def exercise(work, stage, build, isolated, execute, models, corpus, packet, rows
     inputs = {f"lean/{name}.lean": (work / f"{name}.lean").read_bytes() for name in MODULES}
     inputs["tools/f1.py"] = (native.ROOT / "tools/f1.py").read_bytes()
     checker = replay.identity(dict(inputs, parent=subject.encode("ascii")))
-    with phase("f1.lower", checker=checker, entries=len(models)):
+    scope = dict(checker=checker, entries=len(models), subject=subject, packet=sha256(packet).hexdigest())
+    with phase("f1.lower", **scope) as detail:
         actual = execute("F1Corpus.lean", cwd=work, limit=len(models) * a1.PAIRS)
         a1.compare(models, corpus, actual)
         artifacts = images(work, models)
+        scope["stack"] = replay.identity(artifacts)
+        detail.update(stack=scope["stack"])
 
     build("F1Tests")
-    with phase("f1.replay", checker=checker, entries=len(models)):
+    with phase("f1.replay", **scope):
         image = artifacts["credit"]
         changed = image.replace(b"add.checked\n", b"add.wrap\n", 1)
         require(changed != image, "unchanged F1 control")

@@ -2,6 +2,8 @@
 
 [A5/v1](../../ROADMAP.md#composing-verified-components) is an opt-in extension of [A4 source extraction](0019-rust-extraction.md). The default inspector, byte compiler and public verification interface retain their existing scopes.
 
+The [paired comparison](0048-scalar-pairs.md) checks the A5 table separately from its A6 counterpart on equivalent Rust fixtures.
+
 ## Inspect a typed crate
 
 ```sh

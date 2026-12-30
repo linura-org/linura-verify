@@ -589,6 +589,8 @@ def check_interface(root, env, packet, plans):
             restored = call("replay", "--from-store", str(saved.relative_to(root)))
             repository.require(restored == checked, "stored and direct cold replay differ")
         print("Stored and direct cold replay agree without the producer or original packet.", flush=True)
+        from tools import reproduction_checks
+        reproduction_checks.exercise(checked, restored, original, context)
         from tools import trust_checks
 
         trust_checks.recover(root, call, saved, context)
@@ -780,6 +782,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         from tools import a1, assurance, i4
         from tools.benchmark import phase
 
+        from tools import fifo_checks
+        fifo_checks.exercise(compiler, root, out / "fifo-history")
         with phase("i4.implication"):
             i4.exercise(compiler)
         from tools import i6
@@ -796,6 +800,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         fixed_buffer.exercise(compiler, root, out / "buffer", run)
         from tools import length_field
         length_field.exercise(compiler, root, out / "parser", run)
+        from tools import shared_views
+        shared_views.exercise(compiler, root, out / "borrow", run, env)
         run("rustc", "-vV")
         check_version("cargo", f"cargo {rust} ", env, root)
         from tools import f4
@@ -804,6 +810,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
                                        "--frozen", limit=1024 * 1024)), root)
         from tools import meter
         meter.exercise(root, out / "meter", run)
+        from tools import prefix_log
+        prefix_log.exercise(compiler, root, out / "prefix-log")
         run("cargo", "fmt", "--all", "--", "--check")
         run("cargo", "clippy", "--frozen", "--workspace", "--all-targets", "--", "-D", "warnings")
         for profile in ("debug", "release"):
