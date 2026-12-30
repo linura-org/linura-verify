@@ -66,6 +66,8 @@ For [I5](docs/decisions/0023-historical-implementations.md) retain both expected
 
 [I6](docs/decisions/0029-implementation-conformance.md) checks normalized conformance only under the supported scalar semantics and explicit finite domain. Protect the current rank translation, entry binding and witness decoder alongside the I5 checker. Treat a missing or unproved entry as unresolved. A successful diagnostic exit may include a checked violation. Historical source stays inert, and the separate Rust differential uses reviewed example literals only.
 
+The [Q01 comparator](docs/decisions/0043-reproduction.md) cannot authenticate host independence. Review collection logs separately and obtain both pins outside the reports.
+
 For [S4 comparisons](docs/decisions/0028-release-coverage.md) retain the reviewed plan pin outside the submitted evidence and protect the checkout and observation files against concurrent edits. Treat all observations as untrusted data. A submitter can copy expected results without running a test. Keep raw records private, independently verify each result and never authorize a release from coverage.
 
 ## Build threat model

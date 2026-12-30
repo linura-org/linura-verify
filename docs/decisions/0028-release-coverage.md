@@ -26,6 +26,8 @@ PY
 
 The report now identifies one missing scope and label, even though the other scope still has that label. Each well-formed comparison returns `qualification: INCONCLUSIVE` with exit 5. Invalid input, a stale plan or a changed inventory yields exit 2 without a report. Discard partial output on interruption. The [library](../../tools/release_coverage.py) exposes the same report through `inspect(plan_path, observations_path, expect_plan=pin)`.
 
+For the Q01 case, use the [R0 comparison](0043-reproduction.md) alongside independent host records. An empty comparison alone cannot close this case.
+
 ## Freeze independent inputs
 
 Use [canonical JSON](../evidence-format.md) via `tools.evidence.canonical` and regular files up to one MiB each. Preserve the plan separately from the evidence and supply its lowercase SHA-256 digest from a protected consumer record. Never take that pin from the submitted observations. Use a stable, reviewed checkout.

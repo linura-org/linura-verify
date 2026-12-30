@@ -14,6 +14,8 @@ The [roadmap](../ROADMAP.md#first-release) assigns the checks below to release s
 | Qualified | Enforce decisions within one published support matrix. | All applicable gates below passed, independent review recorded, operating limits and recovery procedure tested. |
 | Suspended or retired | Historical inspection and migration only. | Requalification for a new revision before admitting new releases. |
 
+For Q01, [compare the two reports](decisions/0043-reproduction.md) using the reviewed reference pins. Check host independence and execution separately.
+
 [The offline `qualify` command](decisions/0008-offline-interface.md) and `make docs` check the same case and gate tables. Keep each table in one block with the reviewed names in order and every field filled in. If the inventory is incomplete or ambiguous, the command withholds the report. A complete inventory still leaves all gates pending.
 
 Use the [coverage comparison](decisions/0028-release-coverage.md) to identify missing or conflicting observations before review. Verify the actual results and evidence independently, even if the comparison finds no gaps.

@@ -277,6 +277,8 @@ The [experimental CLI and library](docs/decisions/0008-offline-interface.md) sha
 
 CI and library calls consume the same machine-readable results. Never parse a progress message as a decision. The default installation keeps sources local. Optional remote workers receive only authorized input slices and have no access to release credentials. Device profiles must preserve CPU-only replay for existing proofs.
 
+The [Q01 comparison](docs/decisions/0043-reproduction.md) binds both R0 reports to the reviewed plan and proof packet. Independent host preparation remains a separate review.
+
 The [S4 coverage diagnostic](docs/decisions/0028-release-coverage.md) checks each observation against a consumer-selected scope and a complete set of case and gate requirements. Its Lean model proves that every scope needs its own matching row. Origin, freshness, actual execution and independent release review remain separate requirements.
 
 ### Measuring verification work
