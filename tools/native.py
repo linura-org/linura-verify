@@ -796,6 +796,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         with phase("s4.coverage"):
             release_checks.exercise(compiler, root, out / "assurance")
         a1.exercise(compiler, root, out, run)
+        from tools import owned_buffer
+        owned_buffer.exercise(compiler, root, out / "ownership", run)
         from tools import fixed_buffer
         fixed_buffer.exercise(compiler, root, out / "buffer", run)
         from tools import length_field
@@ -806,6 +808,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         check_version("cargo", f"cargo {rust} ", env, root)
         from tools import f4
         f4.exercise(compiler, root, out / "a1")
+        from tools import f5
+        f5.exercise(compiler, root, out / "a1")
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
                                        "--frozen", limit=1024 * 1024)), root)
         from tools import meter_stream

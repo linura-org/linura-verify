@@ -172,6 +172,8 @@ def validate_run(record):
                 "q14.interrupted", "q14.revoked", "q14.false_result", "s4.coverage"}
     required.update(("f4.lower", "f4.controls", "f4.replay"))
     require(required <= observed.keys(), "missing baseline phase")
+    from tools import owned_buffer
+    owned_buffer.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
     validate_parser(observed)
@@ -180,6 +182,8 @@ def validate_run(record):
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
+    from tools import f5
+    f5.validate(observed)
     validate_conformance(observed)
     context = observed["r0.direct_store"]
     from tools import trust

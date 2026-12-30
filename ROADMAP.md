@@ -11,7 +11,8 @@ Run [continuous experimental validation](ARCHITECTURE.md#continuous-experimental
 | Area | Evidence in the repository | Limit and next step |
 | --- | --- | --- |
 | S0 · Records and build | [Two encoders](tests/test_evidence.py) check the v1 vectors. [CI](.github/workflows/ci.yml) provisions tools, then runs the build without network access. | The vectors exercise a fixed vocabulary. The [local migration](docs/decisions/0010-local-trust.md) keeps v1 records intact. Portable bundle evolution remains open. |
-| A, B, D · Fixed-capacity buffer | [Initialized storage](docs/decisions/0041-fixed-buffer.md) preserves prior reads and the full state on rejection, with a bound on push sequences. | The safe Rust fixture has differential tests. Allocation accounting, destruction and an unsafe implementation remain open. |
+| A, B · Owned elements | [Transfer and cleanup](docs/decisions/0049-owned-buffer.md) preserve the occupied prefix and account for every owner exactly once on normal exit. | A modeled client immediately drops returned owners. Rust comparison is finite. General destructor effects and unwinding remain open. |
+| A, B, D · Fixed-capacity buffer | [Initialized storage](docs/decisions/0041-fixed-buffer.md) preserves prior reads and the full state on rejection, with a bound on push sequences. | The safe Rust fixture has differential tests. Allocation accounting and an unsafe implementation remain open. |
 | A, D · Binary parser | [Immutable views](docs/decisions/0030-length-field.md) give exact payload and remainder bounds. Lean proves the error order and a seven-step work limit. | The Rust implementation has differential tests. A checked Rust mapping, lifetime semantics and native bounds remain open. |
 | A · Shared views | [Borrowed spans](docs/decisions/0044-shared-views.md) stay readable through other returns. Expired loans cannot revive, and live loans exclude mutation and drop. | One owner per history. Reborrowing, mutable references and a proof of Rust lifetime inference remain open. |
 | S1 · Model | [Lean proofs](lean/ArithmeticProofs.lean) cover both arithmetic models. [Replay tests](lean/ReplayTests.lean) challenge the expected statements and axioms. | Replay runs without the producer but uses the same Lean kernel. Track J evaluates a second kernel separately from the admission rules. |
@@ -44,6 +45,7 @@ Run [continuous experimental validation](ARCHITECTURE.md#continuous-experimental
 | F2 · Call lowering | [Ordered tables](docs/decisions/0018-call-lowering.md) preserve every entry and bind both direct callers and the composed result to one module. | Pure binary byte functions. F3 handles the A5 scalar grammar. |
 | F3 · Scalar lowering | [Linked stack blocks](docs/decisions/0021-scalar-lowering.md) preserve results, first faults and traces across all A5 signatures. | The proof starts at normalized A5 and ends at the structured target. Native compilation and loaded images remain open. |
 | F4 · Register lowering | [A flat register machine](docs/decisions/0036-register-machine.md) preserves observations for F1 programs that fit sixteen byte registers. Replay binds both images per A1 entry. | Forward branches and pure byte functions. Native encoding, linking and loading remain open. |
+| F5 · Binary images | [Canonical encoding](docs/decisions/0045-binary-images.md) binds F4 instructions to exact bytes with round-trip, framing and execution proofs. | One abstract image with a single final return and up to 65,535 words. Physical encodings and loaders remain open. |
 | D1 · Resource bounds | [Metered F3 execution](docs/decisions/0027-f3-resources.md) preserves outcomes and bounds work and logical frame allocation on every input. | Native time, peak live storage, allocation bytes and stack limits need target evidence. |
 | D2 · Peak storage | [Live F3 slots](docs/decisions/0033-peak-storage.md) bound operand and frame occupancy across nested calls on every input. | Native layout, scratch space and physical stack sizing remain open. |
 | D4 · Slot arena | [Byte reservations](docs/decisions/0053-slot-arena.md) cover every D2 sample under a consumer-selected layout and budget. | Relative addresses and a fixed 16-byte stride. No native stack or allocator guarantee. |
@@ -169,6 +171,36 @@ Each extension needs its own semantics, claims, passing and failing examples, re
 | I · Integration and scale | S3.1 | Measure replay first. Then add Cargo and CI adapters, editor diagnostics, optional isolated remote workers, policy distribution and registry mirrors. | Test disconnection, tenant isolation, stale results and local replay without services. |
 | J · Verifier assurance | S1 | Start with the [J1 admission model](docs/decisions/0011-admission-model.md). Connect it to the implementation, verify critical graph and policy checks, evaluate independent kernel replay and minimize trusted parsers. | Publish the remaining trust boundary and any common dependencies between checkers. |
 
+### Coverage and native execution milestones
+
+These priorities order work within the [existing tracks](#expansion-tracks). Start P0 with the current fixtures. Advance each P1 or P2 experiment when its own inputs are available. The [first release](#s4--release-qualification) requires no native correspondence proof or device lab. The case references below extend the [qualification experiments](docs/qualification.md#2-adversarial-qualification-matrix) for applicable profiles and retain their original owners.
+
+#### P0 · Audit existing guarantees
+
+| Track | Deliverable | Acceptance test |
+| --- | --- | --- |
+| A | Derive [per-body control flow](ARCHITECTURE.md#checking-control-flow-across-a-crate) from the A4 inventory and A6 guards. Use A7 for modeled loops. State where source correspondence ends. | Reject a missing fault edge and a redirected loop exit. Require a disconnected body in the crate inventory even when outside the selected entry. Omit a required root (Q02) and leave a call unresolved (Q06) in separate runs. |
+| J | Generate [coverage views](ARCHITECTURE.md#auditing-proof-coverage) from the plan and replay results. Start with R0 and a multi-entry caller. | Keep all names present while moving the required conclusion into a hypothesis. Expose the missing guarantee. Remove a bridge and split evidence across targets. Check Q03, Q10 and Q17 separately. |
+| I | Run [specification mutations](ARCHITECTURE.md#testing-specification-adequacy) against the existing arithmetic and parser requirements. | Show that a range-only contract admits a wrong constant and a success-only implication permits universal failure. Restore the requirements and distinguish both errors. Include a proved equivalent change and an unresolved one. Reuse Q04 and Q21 for domain and behavior checks. |
+| J, I | Extend the existing explanations and comparisons with [transitive trust paths](ARCHITECTURE.md#auditing-trust-across-revisions). | Discharge one of two uses of a shared premise. Change its meaning under the same name, then revoke it in a separate run. Require clean and selective replay to agree on affected roots and reasons under Q12 and Q14. |
+
+#### P1 · Check paths and target behavior
+
+| Track | Deliverable | Acceptance test |
+| --- | --- | --- |
+| A, B | Use normal buffer returns as the baseline. Prove cleanup after partial initialization and during unwind. Model abort separately. | Preserve the ordinary result while skipping or repeating a required drop. Check ownership of every initialized element on each exit. Withhold the cleanup guarantee for an unmodeled exit. |
+| A, B, C | Compose resource lifetimes across calls. Use explicit interference assumptions for shared resources. | Release a resource in a helper between acquisition and use. Acquisition still dominates use. Require a checked violation of the lifetime contract. Repeat with an unrelated resource contract. |
+| F | Connect one existing lowering to a [native instruction subset](ARCHITECTURE.md#connecting-native-instructions-to-a-loaded-image) with a stated calling convention. | Check encoded operations, results, faults and preserved state. Substitute a valid instruction that changes a preserved register while returning the same value. Reject stale evidence (Q05) and demonstrate the violation on the freshly bound image. |
+| F, G, I | Extend the existing measurements to [comparable execution traces](ARCHITECTURE.md#comparing-executions-across-targets) on a pinned target. | Compare the same boundary inputs across optimization levels and the instruction model. Introduce a wrong fault observation, locate the first divergence and retain a reproducer. Exercise Q09 by offering a matching trace in place of a proof. |
+
+#### P2 · Qualify the selected platform
+
+| Track | Deliverable | Acceptance test |
+| --- | --- | --- |
+| F | Carry the instruction relation through object files, relocation, linking and loading. Reuse this evidence in [E2](#embedded-system-case-study). | Reproduce a valid load at an allowed address. Change a relocation target or startup dependency while retaining the original object proof. Require fresh correspondence for the resulting image under Q05 and Q10. |
+| G, I | Reproduce the target comparison on physical hardware independently of the original run. | Separate hardware from simulation. Keep an unavailable target open. Reproduce a disagreement and withhold the affected qualification until resolved. Repeat on a second target before claiming portability. |
+| S4 | Apply the existing release gates to each proposed extension and its exact support matrix. | Replay offline without the measurement service. Withdraw a required platform premise between check and use. Confirm Q13 and Q20 preserve independent replay and withhold the affected action. Verify that unrelated source profiles still work. |
+
 ### Composing verified components
 
 These experiments exercise the [composition rules](ARCHITECTURE.md#compilation-and-composition) within existing tracks. Start each when its inputs are available. S4 retains its current scope and evidence format.
@@ -185,6 +217,7 @@ These experiments exercise the [composition rules](ARCHITECTURE.md#compilation-a
 | F · Calls and composition | [F2](docs/decisions/0018-call-lowering.md) lowers the A2 and A3 calls with shared providers and ordered return slots. | Check all exports and all four bindings. Reject substituted images and changed call edges even when the external result agrees. |
 | F · Scalar calls | [F3](docs/decisions/0021-scalar-lowering.md) lowers A5 during assembly and transports postconditions for every export. | Check all arities, first faults, branch selection and frame isolation. Reject a changed image with all source proofs intact. |
 | F · Register allocation and branch lowering | [F4](docs/decisions/0036-register-machine.md) carries the F1 guarantee through register assignment, forward jumps and explicit traps. | Reject a changed F1 or F4 image and a seventeenth register. Refute a speculative addition before the saturation guard. |
+| F · Binary register images | [F5](docs/decisions/0045-binary-images.md) checks a unique frame against the actual F4 lowering for each A1 entry. | Reject hidden instructions with invalid targets, reserved bits and a valid trap substitution. Exercise the longest legal jump. |
 | D · Linked resource bounds | [D1](docs/decisions/0027-f3-resources.md) checks both cost metrics in export order against the exact F3 image. | Preserve early faults and lazy branches. Reject an understated component, missing entry and equal-cost image substitution. |
 | D · Live storage | [D2](docs/decisions/0033-peak-storage.md) bounds F3 operand and frame peaks including suspended callers. | Exercise nested calls, faults and released locals. Reject altered peaks and arithmetic substitutions with equal costs. |
 | D · Guarded resources | [D3](docs/decisions/0039-guarded-bounds.md) checks cumulative and peak bounds for ordered guards, fallthrough and linked helpers. | Exercise skipped calls and first faults. Reject a changed source with identical rendering and a changed guard with identical bounds. |
