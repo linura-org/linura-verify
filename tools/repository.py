@@ -149,6 +149,8 @@ def doctor(*, replay_only=False):
                  "tools/d1.py", "tests/test_d1.py", "lean/D1.lean", "lean/D1Replay.lean", "lean/D1Tests.lean",
                  "lean/FixedBuffer.lean", "lean/FixedBufferTests.lean", "tools/fixed_buffer.py",
                  "tests/test_fixed_buffer.py", "profiles/buffer/fixed.rs", "profiles/buffer/corpus.rs",
+                 "lean/SpecMutations.lean", "lean/SpecMutationTests.lean",
+                 "tools/spec_mutations.py", "tests/test_spec_mutations.py",
                  "lean/SliceBounds.lean", "lean/LengthField.lean", "lean/LengthFieldTests.lean",
                  "tools/length_field.py", "tests/test_length_field.py",
                  "profiles/parser/field.rs", "profiles/parser/corpus.rs",

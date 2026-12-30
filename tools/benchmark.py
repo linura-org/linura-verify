@@ -174,6 +174,8 @@ def validate_run(record):
     require(required <= observed.keys(), "missing baseline phase")
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
+    from tools import spec_mutations
+    spec_mutations.validate(observed)
     validate_parser(observed)
     from tools import shared_views
     shared_views.validate(observed)

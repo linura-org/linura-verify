@@ -140,6 +140,8 @@ Treat contract edits separately from proof repairs. Flag narrowed preconditions,
 
 ### Testing specification adequacy
 
+The [arithmetic and parser experiment](docs/decisions/0065-specification-mutations.md) tests fixed candidates before and after restoring a missing clause.
+
 Derive positive and negative cases from the reviewed requirement wherever possible. For progress properties, specify the required reasoning about complete executions. Where feasible, check that the assumptions admit the example, the clause can apply and the contract excludes the forbidden observation. Include errors, effects and progress when required. An unreachable antecedent can hide a missing guarantee even on a nonempty domain.
 
 Run two experiments separately. Hold the contract fixed and vary the implementation. Then hold the examples fixed and weaken one clause at a time. For example, remove the parser's obligation to succeed on a well-formed field. An implementation that always returns an error may now satisfy every remaining bound. Record the distinguishing input and the missing obligation.
