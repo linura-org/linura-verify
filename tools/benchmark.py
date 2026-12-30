@@ -194,6 +194,8 @@ def validate_run(record):
     graph_checks.validate(observed)
     scaling.validate(observed)
     validate_resources(observed)
+    from tools import scalar_pairs
+    scalar_pairs.validate(observed)
     h1.validate(observed)
 
 
