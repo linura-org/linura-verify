@@ -249,6 +249,8 @@ A new function in an existing language fragment should need only a reviewed entr
 
 ### Checking control flow across a crate
 
+The [P0 flow check](docs/decisions/0066-control-flow.md) compares syntax and postfix graphs for A6. It checks the typed block paths and A7 tick transfers separately.
+
 For a fixed build, extend the extracted call graph with basic blocks and their possible successors. Check entry points, branch targets, loop back edges, calls and continuations against the admitted semantics. Retain disconnected bodies in the inventory. Distinguish the closure of selected entries from a claim covering every body. For indirect and cross-crate calls, cover every possible target or justify a conservative interface contract. Check that every possible callee satisfies any such contract. Report unresolved calls under the profile’s existing admission rules.
 
 Check that every permitted transition appears in the graph before using dominance to justify an ordering requirement. Acquisition before use is insufficient if an intervening call can release the resource. Track ownership through transfers, normal returns, panic and cleanup, with distinct rules for unwinding and abort. Check each permitted exit against the obligations still held there. Use loop invariants and checked recursive contracts for cyclic control flow. Keep functional results, termination and interference between threads as separate claims.

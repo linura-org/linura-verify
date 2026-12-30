@@ -60,6 +60,8 @@ The [F5 worker](docs/decisions/0045-binary-images.md) checks a literal binary im
 
 The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedicated module directory. Keep the resulting graph private when source names are sensitive. The full build executes only the reviewed A4 fixture. Review the resolver, table decoder, fixed proof constructors, ordered export mapping and staged inputs. The new restricted worker can only write the existing replay outputs.
 
+The [control-flow comparison](docs/decisions/0066-control-flow.md) trusts the Rust extractor and the shared graph renderer. Its typed path theorem alone cannot establish source correspondence or safe ownership.
+
 The [call graph experiment](docs/decisions/0035-call-graph-replay.md) runs rustc only on the reviewed `profiles/relay` files and prescribed edits. Keep the table projection and worker selection under consumer control. The isolated worker has the two existing replay outputs. Never reuse its images or observations as authority for another request.
 
 The [paired scalar check](docs/decisions/0048-scalar-pairs.md) compiles only fixed templates from the reviewed checkout. Do not feed generated drivers unreviewed sources.
