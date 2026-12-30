@@ -36,7 +36,8 @@ The project is in design review. The [repository checks](CONTRIBUTING.md#local-c
 | I1 · Measurement | [Offline samples](docs/decisions/0013-replay-measurements.md) cover R0, A1, Q14 and trust recovery. | Controlled host comparisons and release budgets remain open. |
 | I2 · Dependency scaling | [Synthetic graphs](docs/decisions/0014-dependency-scaling.md) exercise Q14 up to 256 facts and 64 premises per fact. | Measure representative proof workloads as source profiles grow. Graph timings alone cannot predict kernel cost. |
 | I3 · Guarantee comparisons | [Offline reports](docs/decisions/0008-offline-interface.md#reviewing-a-guarantee) trace each R0 entry to its source guarantee and separate plan and trust changes from evidence changes. | R0 snapshots remain single-target diagnostics. I4 checks explicit contract revisions. |
-| I4 · Checked comparisons | [Directional proofs](docs/decisions/0022-checked-comparisons.md) compare named byte contracts and scalar ranges independently for each target and configuration. | Authenticating historical implementations, arbitrary predicates and changes to trusted premises remain open. |
+| I4 · Checked comparisons | [Directional proofs](docs/decisions/0022-checked-comparisons.md) compare named byte contracts and scalar ranges independently for each target and configuration. | I5 authenticates implementation bytes. Arbitrary predicates and changes to trusted premises remain open. |
+| I5 · Historical identity | [Pinned revision matrices](docs/decisions/0023-historical-implementations.md) bind complete A5 sources and F3 images to the reviewed interpretation. | Implementation conformance to each declared contract, publisher provenance and native binaries remain open. |
 | S4 · Release | [Qualification reporting](tools/verification.py) returns `INCONCLUSIVE` after replay and lists the outstanding gates. | Independent host recovery, measured budgets and independent qualification of a release artifact remain open. |
 
 ## First release
@@ -164,6 +165,7 @@ These experiments exercise the [composition rules](ARCHITECTURE.md#compilation-a
 | F · Scalar calls | [F3](docs/decisions/0021-scalar-lowering.md) lowers A5 during assembly and transports postconditions for every export. | Check all arities, first faults, branch selection and frame isolation. Reject a changed image with all source proofs intact. |
 | J · First replacement of a trusted implementation step | Use the [admission refinement](ARCHITECTURE.md#checking-the-admission-rules) to trace the affected roots before and after the change. | Independently replay the replacement. Withhold its proof and confirm that the reduced-trust profile cannot accept. Never fall back to a more permissive policy. Retain any shared decoder, checker or host assumption still in use. |
 | I · Existing S3.1 explanations and comparisons | [I4](docs/decisions/0022-checked-comparisons.md) extends [I3](docs/decisions/0008-offline-interface.md#reviewing-a-guarantee) with multi-target matrices and fresh implication checks. | Splitting a lemma with the same assumptions changes proof details only. Narrow the domain or add a trusted premise under the same root name and require the report to flag the change. Reports remain diagnostic. |
+| I · Historical implementations | [I5](docs/decisions/0023-historical-implementations.md) replays both sides of an independently pinned comparison. | Swap the pins, alter a helper, or retain the old image after an equivalent rewrite. Require rejection without partial findings. |
 
 ### Workloads beyond arithmetic
 

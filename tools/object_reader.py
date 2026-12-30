@@ -1,6 +1,6 @@
 """J10 development reader for a stable, private consumer directory on Linux."""
 
-from tools import evidence, storage
+from tools import evidence, storage, trust
 from tools.repository import require
 
 RECORDS = ("request", "graph", "bundle", "decision")
@@ -38,11 +38,14 @@ def read_snapshot(root, records, references):
     """Return all verified bytes in plan order, or fail without a partial result."""
     plan = preflight(records, references)
     directory = storage.directory(root)
-    objects = []
-    for ref in plan:
-        # Only the validated, framed digest selects a file in this private store.
-        raw = storage.read_regular(directory / ref["sha256"], ref["bytes"], "external object")
-        require(len(raw) == ref["bytes"], "wrong object length")
-        require(evidence.reference(ref["kind"], raw) == ref, "wrong object identity")
-        objects.append(raw)
-    return tuple(objects)
+    return tuple(read_object(directory, ref) for ref in plan)
+
+
+def read_object(directory, ref):
+    """Resolve a preflighted, typed reference in the consumer's private directory."""
+    require(trust.identity(ref["sha256"]) and type(ref["bytes"]) is int
+            and 0 < ref["bytes"] <= evidence.MAX_OBJECT, "invalid object path or size")
+    raw = storage.read_regular(directory / ref["sha256"], ref["bytes"], "external object")
+    require(len(raw) == ref["bytes"], "wrong object length")
+    require(evidence.reference(ref["kind"], raw) == ref, "wrong object identity")
+    return raw

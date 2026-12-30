@@ -7,6 +7,7 @@ from tools.benchmark import phase
 from tools.evidence import canonical, reference
 from tools.repository import require
 
+MODULES = ("A5Scalar", "F3", "A5", "F3Artifact", "A5Codec", "A5Check")
 PROFILE = "F3/v1"
 HEADER = (PROFILE + "\n").encode("ascii")
 
@@ -47,6 +48,17 @@ def mutations(data, rows):
         op[field] = previous
 
 
+def replay_table(work, isolated, rows, data, *, target):
+    module = "A5Replay.lean" if target else "A5SourceReplay.lean"
+    report = a1.replay_packet(work, isolated, module, data)
+    fields = {"entries", "axioms"} | ({"target"} if target else set())
+    require(type(report) is dict and set(report) == fields
+            and type(report["entries"]) is int and report["entries"] == len(rows)
+            and replay.allowed_axioms(report["axioms"])
+            and (not target or replay.allowed_axioms(report["target"])), "incorrect scalar audit")
+    return report
+
+
 def check_target(work, isolated, rows, data, subject):
     path = work / "scalar.f3"
     image = storage.read_regular(path, native.MAX_PACKET, "F3 image")
@@ -63,9 +75,7 @@ def check_target(work, isolated, rows, data, subject):
         finally:
             path.write_bytes(image)
     with phase("f3.replay", subject=subject, image=artifact):
-        report = a1.replay_packet(work, isolated, "A5Replay.lean", data)
-        require(type(report) is dict and set(report) == {"entries", "axioms", "target"}
-                and replay.allowed_axioms(report["target"]), "incorrect F3 audit")
+        report = replay_table(work, isolated, rows, data, target=True)
         require(storage.read_regular(path, native.MAX_PACKET, "F3 image") == image, "changed F3 image")
         target = dict(profile=PROFILE, subject=subject, image=artifact,
                       axioms=report["target"], rejected=len(controls) + 2)
