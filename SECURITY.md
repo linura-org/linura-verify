@@ -22,6 +22,8 @@ The [prefix recovery model](docs/decisions/0047-prefix-recovery.md) assumes orde
 
 ## Experimental proof packets
 
+The [C5 model](docs/decisions/0079-queue-publication.md) assumes generation-matched counter reads, no wrap and atomic payload coherence. A matching Rust transcript cannot establish these premises or detect every weakened ordering. Check the reviewed driver digest and retain the separate model controls.
+
 The [queue observation driver](docs/decisions/0063-observed-queue.md) trusts the scheduler and the request timestamps it reconstructs. Its controlled operation turns cannot establish safety under contention.
 
 The [C1 FIFO diagnostic](docs/decisions/0046-fifo-histories.md) uses complete synthetic histories. Never infer trace integrity, implementation safety or progress from a feasible order. Keep the six-call bound in place before factorial search and treat missing or timed-out comparisons as unfinished.

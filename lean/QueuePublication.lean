@@ -10,6 +10,7 @@ structure Order where
   acquireReady : Bool
   releaseFree : Bool
   acquireFree : Bool
+  deriving Lean.FromJson
 
 def forward (o : Order) := o.releaseReady && o.acquireReady
 def reverseEdge (o : Order) := o.releaseFree && o.acquireFree
@@ -86,5 +87,101 @@ theorem fresh (publish : forward o = true) (reuse : reverseEdge o = true)
     (ok : Coherent o n i v) : v = i+1 := by
   obtain ⟨_, _, lower, upper⟩ := exactBounds.mp ok
   exact Nat.le_antisymm (upper reuse) (lower publish)
+
+-- A canonical order for completed rounds. These are synthetic C1 intervals,
+-- not measurements of invocation or response times on either thread.
+def calls (value seen : Nat → Nat) (k : Nat) : Nat → List FifoHistory.Call
+  | 0 => []
+  | count + 1 =>
+    ⟨2*k, 0, 4*k, 4*k+1, .push (value (k+1)) true⟩ ::
+    ⟨2*k+1, 1, 4*k+2, 4*k+3, .pop (some (value (seen k)))⟩ ::
+    calls value seen (k+1) count
+
+theorem projected (value seen : Nat → Nat) (publish : forward o = true)
+    (reuse : reverseEdge o = true) (valid : ∀ k, k < n → Coherent o n k (seen k))
+    (start count : Nat) (room : start+count ≤ n) :
+    FifoHistory.Run 1 [] (calls value seen start count) [] := by
+  induction count generalizing start with
+  | zero => exact .nil
+  | succ k ih =>
+    have inside : start < n :=
+      Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (Nat.zero_lt_succ k)) room
+    rw [calls, fresh publish reuse (valid start inside)]
+    exact .cons (.push (by decide)) (.cons .pop (ih (start+1) (by
+      change start.succ + k ≤ n
+      rw [Nat.succ_add]
+      exact room)))
+
+structure Trial where
+  order : Order
+  items : List Nat    -- initial value followed by the producer stream
+  ready : List Nat    -- generation observed by consumer
+  free : List Nat     -- generation observed by producer (initially zero)
+  versions : List Nat -- generation of the observed payload
+  deriving Lean.FromJson
+
+namespace Trial
+
+def rounds (t : Trial) := t.versions.length
+def atOrZero : List Nat → Nat → Nat
+  | [], _ => 0
+  | x :: _, 0 => x
+  | _ :: xs, k+1 => atOrZero xs k
+
+def value (t : Trial) (k : Nat) := atOrZero t.items k
+def seen (t : Trial) (k : Nat) := atOrZero t.versions k
+
+def matched (t : Trial) : Bool :=
+  t.items.length == t.rounds + 1 && t.free == List.range t.rounds &&
+  t.ready == (List.range t.rounds).map Nat.succ &&
+  t.versions.all (fun v => v ≤ t.rounds)
+
+-- Include read-read coherence of successive payload observations.
+def monotone (last : Nat) : List Nat → Bool
+  | [] => true
+  | v :: vs => decide (last ≤ v) && monotone v vs
+
+def checkReads (t : Trial) : Nat → Bool
+  | 0 => true
+  | k + 1 => checkReads t k && decide (Allowed t.order t.rounds k (t.seen k))
+
+theorem checked (t : Trial) (m : Nat) (ok : t.checkReads m = true)
+    (k : Nat) (hk : k < m) : Coherent t.order t.rounds k (t.seen k) := by
+  induction m with
+  | zero => exact False.elim (Nat.not_lt_zero _ hk)
+  | succ m ih =>
+    rw [checkReads] at ok
+    obtain ⟨prior, last⟩ := Bool.and_eq_true_iff.mp ok
+    rcases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ hk) with eq | lt
+    · rw [eq]
+      exact exactBounds.mpr (of_decide_eq_true last)
+    · exact ih prior lt
+
+def consistent (t : Trial) : Bool :=
+  monotone 0 t.versions && t.checkReads t.rounds
+
+def check (t : Trial) : String :=
+  if !t.matched then "invalid"
+  else if !t.consistent then "forbidden"
+  else if FifoHistory.replay 1 [] (calls t.value t.seen 0 t.rounds) != some [] then "violation"
+  else if t.versions == t.ready then "fresh"
+  else "alias"
+
+theorem replay (t : Trial) (publish : forward t.order = true)
+    (reuse : reverseEdge t.order = true) (ok : t.consistent = true) :
+    FifoHistory.replay 1 [] (calls t.value t.seen 0 t.rounds) = some [] := by
+  apply FifoHistory.replayExact.mpr
+  apply projected t.value t.seen publish reuse (n := t.rounds) _ 0 t.rounds
+    (by rw [Nat.zero_add]; exact Nat.le_refl _)
+  exact checked t t.rounds (Bool.and_eq_true_iff.mp ok).2
+
+end Trial
+
+-- Removing one half of either handoff admits a non-current version.
+theorem stale : Coherent ⟨true, false, true, true⟩ 1 0 0 :=
+  exactBounds.mpr (by decide)
+
+theorem overwrite : Coherent ⟨true, true, false, true⟩ 2 0 2 :=
+  exactBounds.mpr (by decide)
 
 end QueuePublication
