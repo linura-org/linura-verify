@@ -800,6 +800,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         length_field.exercise(compiler, root, out / "parser", run)
         from tools import shared_views
         shared_views.exercise(compiler, root, out / "borrow", run, env)
+        from tools import buffer_allocation
+        buffer_allocation.exercise(out / "allocation", run)
         run("rustc", "-vV")
         check_version("cargo", f"cargo {rust} ", env, root)
         from tools import f4
