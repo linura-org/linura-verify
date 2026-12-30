@@ -9,7 +9,7 @@ from tools.incremental import Fact
 from tools.repository import require
 
 ROOTS = ("distance",)
-MODULES = ("A3Composition", "A3Distance", "F2", "F2Artifact", "A3Replay")
+MODULES = ("A3Composition", "A3Distance", "F2", "F2Artifact", "A3Integration", "A3Replay")
 
 
 class SystemParser(a2.DirectCalls):
@@ -52,6 +52,42 @@ def findings(result, provider, revision):
     return {"distance": canonical(result)}
 
 
+def reroute(image):
+    """Keep the caller slots fixed and change only the last import."""
+    tail = b"load 2\nload 3\ntail 3\n"
+    require(image.endswith(tail) and image.count(tail) == 1, "ambiguous distance import")
+    return image[:-len(tail)] + tail.replace(b"tail 3", b"tail 0")
+
+
+def integration(result, provider, revision, original, changed):
+    require(type(result) is dict and set(result) == {"source", "target", "integration"},
+            "missing integration evidence")
+    row = result["integration"]
+    require(type(row) is dict and set(row) ==
+            {"provider", "revision", "root", "localRoot", "witness", "localAxioms", "axioms"}
+            and row["provider"] == provider and row["revision"] == revision
+            and row["root"] == "Replay.integration" and row["localRoot"] == "Replay.locals"
+            and replay.allowed_axioms(row["localAxioms"]) and replay.allowed_axioms(row["axioms"]),
+            "wrong composition proof or binding")
+    require(changed == reroute(original) and canonical(row["witness"]) == canonical([2, 254, 0, 252, 0, 252]),
+            "wrong composition counterexample or image")
+    x, y, a, b, actual, expected = row["witness"]
+    require([a, b] == [max(0, x - y), max(0, y - x)] and a + b <= 255
+            and actual == max(0, a - b) and actual != expected == abs(x - y) == a + b,
+            "unreachable composition counterexample")
+    source, target = f2.findings(dict(source=result["source"], target=result["target"]))
+    findings(source, provider, revision)
+    required = {"locals", "edge", "distance"}
+    report = dict(row, changed=reference("artifact", changed), restored=reference("artifact", original),
+                  edge=dict(offered="A2.v1", required="A3.exactSum", status="refuted"),
+                  counterexample=dict(inputs=[x, y], intermediate=[a, b], actual=actual, expected=expected),
+                  local_only=replay.summarize(required, {"locals"}, set(), {"open"}),
+                  composed=replay.summarize(required, {"locals"}, {"edge", "distance"}, set()),
+                  recovery=dict(provider="credit", edge="A3.creditRefines", distance="proved"),
+                  wrapping=dict(exactSum="proved", full_credit="refuted"))
+    return source, target, report
+
+
 def exercise(work, stage, build, isolated, execute, run, parent, calls, providers, caller_corpus):
     source, top = inventory(native.ROOT)
     path = work / "distance.rs"
@@ -66,16 +102,23 @@ def exercise(work, stage, build, isolated, execute, run, parent, calls, provider
         inputs[key] = (native.ROOT / key).read_bytes()
     checker = replay.identity(dict(inputs, parent=parent.encode("ascii")))
     credit = providers["credit"]
-    audits, targets = {}, {}
+    audits, targets, comparisons = {}, {}, {}
     expected = bytes(abs(x - y) for x in range(256) for y in range(256))
     artifacts, corpus = f2.lower(work, execute, checker, caller_corpus, expected)
     candidate = work / "module.ir"
+    alternative = work / "candidate.ir"
 
     def plan(name, data, proof, revision):
         graph = dependencies(checker, calls, top, credit, name, data, proof, revision)
-        return f2.bind(graph, artifacts[f"{name}-{revision}"])
+        image = artifacts[f"{name}-{revision}"]
+        bound = f2.bind(graph, image)
+        root = bound["distance"]
+        changed = Fact(canonical(reference("artifact", reroute(image))))
+        return dict(bound, candidate=changed,
+                    distance=Fact(root.value, (*root.edges, ("comparison", "candidate"))))
 
-    def check(provider, revision, selected, data, proof, *, finish=credit[1], image=None, rejection=None):
+    def check(provider, revision, selected, data, proof, *, finish=credit[1], image=None,
+              changed=None, rejection=None):
         require(selected == ROOTS, "incomplete A3 root selection")
         packet = b"[" + proof + (b"," + finish if finish else b"") + b"]"
         require(len(packet) <= native.MAX_PACKET, "oversized A3 packet")
@@ -83,13 +126,16 @@ def exercise(work, stage, build, isolated, execute, run, parent, calls, provider
         (work / "selection.json").write_bytes(canonical(dict(provider=provider, revision=revision)))
         chosen = artifacts[f"{provider}-{revision}"] if image is None else image
         candidate.write_bytes(chosen)
+        other = reroute(artifacts[f"{provider}-{revision}"]) if changed is None else changed
+        alternative.write_bytes(other)
         result = a1.replay_packet(work, isolated, "A3Replay.lean", packet, rejection)
         if rejection is None:
-            source_row, target = f2.findings(result)
-            findings(source_row, provider, revision)
+            source_row, target, comparison = integration(result, provider, revision, chosen, other)
+            require(storage.read_regular(alternative, len(other), "A3 candidate") == other, "changed A3 candidate")
             require(storage.read_regular(candidate, len(chosen), "F2 module") == chosen, "changed F2 module")
             key = f"{provider}/{revision}"
             audits[key] = source_row
+            comparisons[key] = comparison
             targets[key] = dict(target, image=reference("artifact", chosen), packet=sha256(packet).hexdigest())
             return {"distance": canonical(result)}
 
@@ -105,6 +151,11 @@ def exercise(work, stage, build, isolated, execute, run, parent, calls, provider
             check(*args, rejection="A3 system proof failed")
         finally:
             path.write_bytes(source)
+    with phase("a3.integration", checker=checker, controls=3):
+        check(*args)
+        for replacement in (artifacts["remaining-v1"], reroute(artifacts["strict-v1"]),
+                            reroute(artifacts["remaining-v2"])):
+            check(*args, changed=replacement, rejection="A3 candidate: kernel rejected proof")
     with phase("f2.mutations", checker=checker):
         for changed in f2.mutations(artifacts):
             check(*args, image=changed, rejection="F2 image: kernel rejected proof")
@@ -121,6 +172,7 @@ def exercise(work, stage, build, isolated, execute, run, parent, calls, provider
         require(storage.read_regular(native.ROOT / name, len(data), "A3 checker") == data, "A3 checker changed")
     require(set(audits) == {f"{name}/{revision}" for _, name, revision in changes}, "missing A3 audit")
     require(set(audits) == set(targets), "incomplete F2 audits")
-    return (dict(root="Replay.distance", checker=checker, observations=traces, audits=audits),
+    require(set(comparisons) == set(audits), "incomplete integration comparisons")
+    return (dict(root="Replay.distance", checker=checker, observations=traces, audits=audits, integration=comparisons),
             dict(profile="F2/v1", checker=checker, corpus=sha256(corpus).hexdigest(),
                  pairs=len(corpus), audits=targets))

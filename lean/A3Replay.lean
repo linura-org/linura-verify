@@ -1,5 +1,5 @@
 import A2Bridge
-import F2Artifact
+import A3Integration
 
 namespace A3
 open Lean Elab Command
@@ -61,7 +61,34 @@ run_cmd do
     let .error "kernel rejected proof" ← ProofReplay.checkOne `Replay.compiled targetGoal bad
       | throwError "F2 incomplete or miswired proof passed"
   let compiled := Json.mkObj [("root", toJson "Replay.compiled"), ("axioms", toJson (used.map Name.toString))]
-  let result := Json.mkObj [("source", report), ("target", compiled)]
+  -- Check each candidate component without any assumption about its final import.
+  let changed := mkStrLit (← A1.readSource "candidate.ir")
+  let binding := mkApp2 (mkConst ``Eq.refl [Level.succ Level.zero]) (mkConst ``String) changed
+  let fields := #[calls.text, left, right, mkStrLit finish, calls.unit, rev, changed]
+  let localGoal := mkAppN (mkConst ``Integration.Locals) fields
+  let parts := mkAppN (mkConst ``Integration.locals)
+    (fields ++ #[binding, calls.supplied, calls.promised, a, b, creditProof])
+  let localAxioms ← match ← ProofReplay.checkOne `Replay.locals localGoal parts with
+    | .ok names => pure names
+    | .error reason => throwError "A3 candidate: {reason}"
+  let pair := args ++ #[rev, changed, bytes]
+  let comparison := mkAppN (mkConst ``Integration.Comparison) pair
+  let complete := mkAppN (mkConst ``Integration.compare) (pair ++ #[parts, term])
+  let integrationAxioms ← match ← ProofReplay.checkOne `Replay.integration comparison complete with
+    | .ok names => pure names
+    | .error reason => throwError "A3 comparison: {reason}"
+  let swapped := mkAppN (mkConst ``Integration.Comparison) (args ++ #[rev, bytes, changed])
+  let falseEdge := mkApp2 (mkConst ``Refines) (mkApp (mkConst ``totalContract) (mkConst ``A2.v1))
+    (mkConst ``exactSum)
+  for (wanted, bad) in [(comparison, parts), (comparison, term), (swapped, complete), (falseEdge, edge)] do
+    let .error "kernel rejected proof" ← ProofReplay.checkOne `Replay.integration wanted bad
+      | throwError "A3 incomplete comparison passed"
+  let integration := Json.mkObj [("root", toJson "Replay.integration"), ("localRoot", toJson "Replay.locals"),
+    ("provider", toJson provider), ("revision", toJson revision),
+    ("witness", toJson Integration.sample.values),
+    ("localAxioms", toJson (localAxioms.map Name.toString)),
+    ("axioms", toJson (integrationAxioms.map Name.toString))]
+  let result := Json.mkObj [("source", report), ("target", compiled), ("integration", integration)]
   IO.FS.writeFile "inventory.json" result.compress
   IO.FS.writeFile "checked.json" data
 

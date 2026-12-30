@@ -1,4 +1,4 @@
-import A3Distance
+import A3Integration
 
 namespace A3.Tests
 
@@ -30,5 +30,24 @@ example : ¬ Meets (fun _ _ _ _ => False) exactSum := by
 example : chain (fun r t => r = .error .overflow ∧ t = ["first"])
     (fun _ _ _ => False) (.error .overflow) ["first"] :=
   .inl ⟨.overflow, ⟨rfl, rfl⟩, rfl⟩
+
+-- The same wrong import can agree on one order and disagree on the reverse.
+example : Integration.exportAt Sources.remaining 4 254 2 (.ok 252) [] := by
+  apply (F2.preserves (F2.routed Sources.remaining 0) 4 _ _ _ _).mpr
+  exact .inr ⟨252, [], [], ⟨rfl, rfl⟩,
+    .inr ⟨0, [], [], ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, rfl⟩, rfl⟩
+
+example : Integration.exportAt Sources.remaining 4 2 254 (.ok 0) [] := by
+  apply (F2.preserves (F2.routed Sources.remaining 0) 4 _ _ _ _).mpr
+  exact .inr ⟨0, [], [], ⟨rfl, rfl⟩,
+    .inr ⟨252, [], [], ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, rfl⟩, rfl⟩
+
+-- The F1 wrap counterexample lies outside exactSum. It cannot alone refute this edge.
+example : ¬ exactSum.pre 254 2 := by
+  change ¬ 254 + 2 ≤ (255 : Nat)
+  decide
+example : Refines (totalContract F1.wrapSpec) exactSum := Integration.wrappingRefines
+example : ¬ Refines (totalContract F1.wrapSpec) (totalContract Fixtures.credit) :=
+  Integration.fullDomainFails
 
 end A3.Tests

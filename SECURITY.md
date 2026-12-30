@@ -32,7 +32,7 @@ The [A1 experiment](docs/decisions/0012-entry-inventory.md) runs only in the ful
 
 The [A2 experiment](docs/decisions/0015-shared-contracts.md) uses the same isolation and axiom policy. Review the caller and provider files in `profiles/a2`, the versioned interface, and the driver’s Rust import binding. Only reviewed files may enter the native harness. The caller proofs depend on this binding and the source interpretation.
 
-The [A3 worker](docs/decisions/0016-component-composition.md) additionally checks a top-level source and two model terms. Review `profiles/a3`, the import mapping and the direction of each compatibility proof. The worker uses the same restricted outputs as A2. A local finding alone cannot authorize a system result.
+The [A3 worker](docs/decisions/0016-component-composition.md) additionally checks a top-level source and two model terms. Review `profiles/a3`, the import mapping and the direction of each compatibility proof. The worker uses the same restricted outputs as A2. A local finding alone cannot authorize a system result. The [integration comparison](docs/decisions/0034-incompatible-components.md) binds both exact images. Check that the candidate violation uses a reachable call before drawing any conclusion about the external guarantee.
 
 The [F1 worker](docs/decisions/0017-checked-lowering.md) uses the same restrictions and axiom policy. Review the target semantics, observation relation and renderer. Only the typed program executes in the model. An F1 report cannot authorize a native binary.
 

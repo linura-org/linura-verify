@@ -105,6 +105,7 @@ def doctor(*, replay_only=False):
                  "tools/storage.py", "tests/test_storage.py", "tools/q14.py", "tools/incremental.py", "tests/test_q14.py",
                  "lean/ProofWriter.lean", "lean/SourceBridge.lean", "tools/a1.py", "tests/test_a1.py",
                  "lean/A1Entries.lean", "lean/A1Corpus.lean", "lean/A1Replay.lean", "lean/A1Proofs.lean",
+                 "lean/A3Integration.lean", "lean/A3Replay.lean", "tools/a3.py", "tests/test_a3.py",
                  "lean/A1Export.lean", "profiles/a1/threshold.rs",
                  "lean/A1Bridge.lean", "lean/F1.lean", "lean/F1Artifact.lean", "lean/F1Replay.lean",
                  "lean/F1Corpus.lean", "lean/F1Tests.lean", "tools/f1.py", "tests/test_f1.py",
