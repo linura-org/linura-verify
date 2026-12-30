@@ -211,6 +211,8 @@ def validate_run(record):
     validate_measurement(observed)
     from tools import decoder_checks
     decoder_checks.validate_measurement(observed)
+    from tools import image_imports
+    image_imports.validate(observed)
     require(observed["r0.plan"]["plan"] == context["plan"]
             and observed["m0.cold"]["packet"] == context["packet"]
             and observed["r0.stored"]["manifest_bytes"] == context["manifest_bytes"],
