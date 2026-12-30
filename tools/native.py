@@ -802,6 +802,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         fixed_buffer.exercise(compiler, root, out / "buffer", run)
         from tools import length_field
         length_field.exercise(compiler, root, out / "parser", run)
+        from tools import field_sequence
+        field_sequence.exercise(compiler, root, out / "sequences", run)
         from tools import shared_views
         shared_views.exercise(compiler, root, out / "borrow", run, env)
         run("rustc", "-vV")

@@ -158,6 +158,8 @@ def doctor(*, replay_only=False):
                  "lean/SliceBounds.lean", "lean/LengthField.lean", "lean/LengthFieldTests.lean",
                  "tools/length_field.py", "tests/test_length_field.py",
                  "profiles/parser/field.rs", "profiles/parser/corpus.rs",
+                 "lean/FieldSequence.lean", "lean/FieldSequenceTests.lean", "tools/field_sequence.py",
+                 "profiles/parser/sequence.rs", "profiles/parser/repeated.rs", "tests/test_field_sequence.py",
                  "lean/SharedViews.lean", "lean/SharedViewsTests.lean", "tools/shared_views.py",
                  "tests/test_shared_views.py", "profiles/borrow/views.rs", "profiles/borrow/corpus.rs",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
