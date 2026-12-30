@@ -214,6 +214,8 @@ def validate_run(record):
     from tools import scalar_pairs
     scalar_pairs.validate(observed)
     h1.validate(observed)
+    from tools import h2
+    h2.validate(observed)
     from tools import measurement_scope
     measurement_scope.validate(observed)
 
