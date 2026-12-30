@@ -395,9 +395,9 @@ def lean_tools(compiler, source, work):
     def build(module):
         run_tool([*flags, "-o", f"{module}.olean", stage(module)], env=env, cwd=work)
 
-    def isolated(module):
+    def isolated(module, *, timeout=120):
         run_tool([sys.executable, "-I", "-B", ROOT / "tools/isolate.py", compiler, module],
-                 env=env, cwd=work, limit=65536, capture_errors=True)
+                 env=env, cwd=work, limit=65536, capture_errors=True, timeout=timeout)
 
     def execute(module, *, cwd=source, limit=None):
         return run_tool([*flags, "--run", module], env=env, cwd=cwd, limit=limit)
@@ -800,6 +800,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
             check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
 
         data = proof_commands(compiler, root / "lean", out, command)
+        from tools import h1
+        h1.exercise(compiler, root / "lean", out, data)
         # Q14 uses disposable contracts and never returns a replay report.
         trial = out / "trial"
         copy_inputs(trial, CONSUMER_INPUTS)

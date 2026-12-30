@@ -147,7 +147,7 @@ def summarize(samples):
 
 def validate_run(record):
     """The live suite must cover the baseline even if every repetition misses the same step."""
-    from tools import scaling
+    from tools import h1, scaling
 
     summarize([record])
     observed = {row["phase"]: row["details"] for row in record["measurements"]}
@@ -171,6 +171,7 @@ def validate_run(record):
             "baseline inputs changed")
     scaling.validate(observed)
     validate_resources(observed)
+    h1.validate(observed)
 
 
 def validate_resources(observed):
