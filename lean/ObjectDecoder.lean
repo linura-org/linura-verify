@@ -85,7 +85,7 @@ private def parseField (k : Format) (first : Bool) (input : Bytes) : Option (Fie
   let rest := (names.drop label.length).drop 2
   extract k label rest
 
-private def scan (k : Format) : Nat → Bool → Bytes → List Field
+def scan (k : Format) : Nat → Bool → Bytes → List Field
   | 0, _, _ => []
   | n+1, first, input =>
     if input.head? = some 125 then [] else
@@ -120,7 +120,7 @@ private theorem readField (k : Format) (first : Bool) (prev : Bytes) (x : Field)
   rw [spanWidthExact _ _ _ fixed ok.1, List.take_left, List.drop_left, validRef]
   rfl
 
-private theorem readAll (k : Format) (first : Bool) (prev : Bytes) (xs : List Field) (fuel : Nat)
+theorem readAll (k : Format) (first : Bool) (prev : Bytes) (xs : List Field) (fuel : Nat)
     (fit : xs.length ≤ fuel) (ok : ordered k prev xs = true) :
     scan k fuel first (fields first xs) = xs := by
   induction xs generalizing first prev fuel with
