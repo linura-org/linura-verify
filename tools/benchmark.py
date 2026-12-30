@@ -172,6 +172,8 @@ def validate_run(record):
                 "q14.interrupted", "q14.revoked", "q14.false_result", "s4.coverage"}
     required.update(("f4.lower", "f4.controls", "f4.replay"))
     require(required <= observed.keys(), "missing baseline phase")
+    from tools import fixed_buffer
+    fixed_buffer.validate(observed)
     validate_parser(observed)
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
