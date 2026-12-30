@@ -134,6 +134,8 @@ def doctor(*, replay_only=False):
                  "lean/A5Check.lean", "lean/A5SourceReplay.lean",
                  "lean/A5.lean", "lean/A5Codec.lean", "lean/A5Replay.lean", "lean/A5Corpus.lean",
                  "lean/Admission.lean", "lean/AdmissionTests.lean", "tools/assurance.py", "tests/test_assurance.py",
+                 "lean/ObjectDecoder.lean", "lean/ObjectDecoderTests.lean", "tools/object_decoder.py",
+                 "tools/decoder_checks.py", "tests/test_object_decoder.py",
                  "lean/StatementBinding.lean", "tools/statement_checks.py", "lean/StatementConstruction.lean",
                  "lean/StatementConstructionTests.lean", "tools/construction_checks.py",
                  "tools/benchmark.py", "tests/test_benchmark.py",
