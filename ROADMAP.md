@@ -217,6 +217,8 @@ Start with the parser and develop the buffer against shared bounds and borrowing
 | Embedded state machine | E1–E4 | Start with reset and repeated-input traces from the [device case study](#embedded-system-case-study). Remove a reset transition and require the trace check to fail. |
 | Third-party Rust crate | A, I | Pin a redistributable upstream revision, features, dependencies and target. Check the selected public API from a clean checkout. Report any rewrite as a separate subject. Substitute a faulty dependency and reject the stale proof. Publish excluded and unresolved paths. |
 
+The [controlled queue experiment](docs/decisions/0063-observed-queue.md) connects actual Rust responses to C1. Vary invocation, execution and return order separately. Contended operations and weak memory remain open.
+
 ### Performance and tool comparisons
 
 Use the [I1 benchmark harness](docs/decisions/0013-replay-measurements.md) for offline replay. Collect [per-attempt measurements](ARCHITECTURE.md#measuring-verification-work) on the current implementation and repeat after changes to the checker or dependency graph. Use the minimum, typical and stressed environments in [qualification](docs/qualification.md#4-reliability-and-performance). Keep [I2](docs/decisions/0014-dependency-scaling.md) as the control for graph size, depth, number of dependents and fraction changed. Repeat these comparisons with real proof graphs and record how they differ from the synthetic workloads. Report median and p95 latency, peak memory, CPU time, proof and stored bytes, replayed work and repair effort. H5 adds inference usage and cost per checked goal.
