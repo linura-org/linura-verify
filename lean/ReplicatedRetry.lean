@@ -53,6 +53,20 @@ theorem effect (xs : Log) (m : Delivery) :
   · rw [stale _ _ _ _ next]
     simp [stored, next]
 
+-- Specialized list lemmas keep the transitive axiom audit within propext.
+private theorem foldAppend {β : Type} (f : α → β → α) (a : α) (xs ys : List β) :
+    (xs ++ ys).foldl f a = ys.foldl f (xs.foldl f a) := by
+  induction xs generalizing a with
+  | nil => rfl
+  | cons _ _ ih => exact ih _
+
+private theorem recoverPrefix {xs history : Log} (h : xs <+: history) :
+    xs = history.take xs.length := by
+  obtain ⟨suffix, rfl⟩ := h
+  induction xs with
+  | nil => rfl
+  | cons x _ ih => exact congrArg (List.cons x) ih
+
 -- A command influences the value exactly when it owns a newly published slot.
 theorem one (xs : Log) (m : Delivery) :
     receive apply initial (restore apply initial xs) m =
@@ -61,7 +75,16 @@ theorem one (xs : Log) (m : Delivery) :
           else ⟨step xs m.slot m.body m.attempt,
             if answer xs m = .stored then apply (xs.foldl apply initial) m.body else xs.foldl apply initial⟩) = _
   rw [effect]
-  by_cases h : answer xs m = .stored <;> simp [h, restore, List.foldl_append]
+  by_cases reboot : m.reboot = true
+  · rw [ite_eq_left reboot]
+  rw [ite_eq_right reboot]
+  by_cases h : answer xs m = .stored
+  · rw [ite_eq_left h, ite_eq_left h]
+    unfold restore
+    rw [foldAppend]
+    rfl
+  · rw [ite_eq_right h, ite_eq_right h]
+    rfl
 
 -- Authenticity is a premise on the network, not an oracle at the receiver.
 def Issued (history : Log) (m : Delivery) := findSlot history m.slot = some m.body
@@ -104,5 +127,122 @@ theorem preserved {history xs : Log} (prior : xs <+: history) (messages : List D
     refine ⟨ys, grew.trans more, valid, ?_⟩
     rw [run, List.foldl_cons, one]
     exact same
+
+theorem agreement {history left right : Log} (l : left <+: history) (r : right <+: history)
+    (xs ys : List Delivery) (issuedLeft : ∀ m ∈ xs, Issued history m)
+    (issuedRight : ∀ m ∈ ys, Issued history m)
+    (same : (run apply initial (restore apply initial left) xs).log.length =
+      (run apply initial (restore apply initial right) ys).log.length) :
+    run apply initial (restore apply initial left) xs =
+      run apply initial (restore apply initial right) ys := by
+  obtain ⟨ls, _, hl, a⟩ := preserved apply initial l xs issuedLeft
+  obtain ⟨rs, _, hr, b⟩ := preserved apply initial r ys issuedRight
+  rw [a, b] at same ⊢
+  change ls.length = rs.length at same
+  have eq : ls = rs := (recoverPrefix hl).trans
+    (by rw [same]; exact (recoverPrefix hr).symm)
+  rw [eq]
+
+-- Repair resends the writer's missing suffix in order. Each slot can have
+-- its own finite sequence of failed writes, restarts and lost replies.
+structure Try where
+  attempt : Attempt
+  reboot : Bool
+
+abbrev Plan := Nat → List Try
+
+def retry (slot : Nat) (body : Payload) (batch : List Try) : List Delivery :=
+  batch.map fun t => ⟨slot, body, t.attempt, t.reboot⟩
+
+theorem batchEffect (xs : Log) (slot : Nat) (body : Payload) (batch : List Try) :
+    run apply initial (restore apply initial xs) (retry slot body batch) =
+      restore apply initial (attempts xs slot body (batch.map Try.attempt)) := by
+  induction batch generalizing xs with
+  | nil => rfl
+  | cons t ts ih =>
+    rw [run, retry, List.map_cons, List.foldl_cons, one, List.map_cons, attempts]
+    exact ih _
+
+def resend (plan : Plan) : Nat → Log → List Delivery
+  | _, [] => []
+  | i, body :: tail => retry i body (plan i) ++ resend plan (i + 1) tail
+
+def PublishedRange (plan : Plan) (first stop : Nat) :=
+  ∀ i, first ≤ i → i < stop → ((plan i).map Try.attempt).any published = true
+
+theorem catchUp (plan : Plan) (xs suffix : Log) (success : PublishedRange plan xs.length (xs ++ suffix).length) :
+    run apply initial (restore apply initial xs) (resend plan xs.length suffix) =
+      restore apply initial (xs ++ suffix) := by
+  induction suffix generalizing xs with
+  | nil => simp [resend, run]
+  | cons body tail ih =>
+    have storedHere := success xs.length (Nat.le_refl _) (by simp)
+    rw [resend, run, foldAppend]
+    change run apply initial (run apply initial _ (retry xs.length body (plan xs.length))) _ = _
+    rw [batchEffect, once, ite_eq_left storedHere]
+    have later : PublishedRange plan (xs ++ [body]).length (xs ++ [body] ++ tail).length := by
+      intro i lo hi
+      exact success i (Nat.le_trans (by simp) lo) (by simpa using hi)
+    simpa using ih (xs ++ [body]) later
+
+def repair (history : Log) (plan : Plan) (s : Replica α) : Replica α :=
+  run apply initial s (resend plan s.log.length (history.drop s.log.length))
+
+theorem convergence {history xs : Log} (prior : xs <+: history) (messages : List Delivery)
+    (auth : ∀ m ∈ messages, Issued history m) (plan : Plan)
+    (success : PublishedRange plan (run apply initial (restore apply initial xs) messages).log.length
+      history.length) :
+    repair apply initial history plan (run apply initial (restore apply initial xs) messages) =
+      restore apply initial history := by
+  obtain ⟨ys, _, valid, same⟩ := preserved apply initial prior messages auth
+  have exactSuffix := List.prefix_iff_eq_append.mp valid
+  rw [same] at success
+  rw [same, repair]
+  change run apply initial (restore apply initial ys) (resend plan ys.length (history.drop ys.length)) = _
+  rw [catchUp _ _ _ _ _ (by rw [exactSuffix]; exact success), exactSuffix]
+
+-- Diagnostic applicability of the theorem, checked separately from execution.
+def applicable (history xs : Log) (messages : List Delivery) (plan : Plan) : Bool :=
+  let first := (run apply initial (restore apply initial xs) messages).log.length
+  decide (xs = history.take xs.length) &&
+    messages.all (fun m => decide (findSlot history m.slot = some m.body)) &&
+    (List.range history.length).all (fun i =>
+      decide (i < first) || ((plan i).map Try.attempt).any published)
+
+private theorem allMembers {β : Type} {xs : List β} {p : β → Bool}
+    (h : xs.all p = true) (x : β) (mem : x ∈ xs) : p x = true := by
+  induction xs with
+  | nil => contradiction
+  | cons y ys ih =>
+    rw [List.all_cons, Bool.and_eq_true_iff] at h
+    cases mem with
+    | head => exact h.1
+    | tail _ rest => exact ih h.2 rest
+
+private theorem below {i n : Nat} (h : i < n) : i ∈ List.range n := by
+  induction n with
+  | zero => contradiction
+  | succ n ih =>
+    rw [List.range_succ, List.mem_append]
+    rcases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ h) with eq | lt
+    · exact .inr (by rw [eq]; exact List.Mem.head _)
+    · exact .inl (ih lt)
+
+theorem checkedRepair (history xs : Log) (messages : List Delivery) (plan : Plan)
+    (checked : applicable apply initial history xs messages plan = true) :
+    repair apply initial history plan (run apply initial (restore apply initial xs) messages) =
+      restore apply initial history := by
+  simp only [applicable, Bool.and_eq_true_iff, decide_eq_true_iff] at checked
+  obtain ⟨⟨prior, issued⟩, success⟩ := checked
+  have good : xs <+: history := prior.symm ▸ List.take_prefix xs.length history
+  have authentic : ∀ m ∈ messages, Issued history m := by
+    intro m mem
+    unfold Issued
+    exact of_decide_eq_true (allMembers issued m mem)
+  apply convergence apply initial good messages authentic
+  intro i lo hi
+  have progress := allMembers success i (below hi)
+  rw [decide_eq_false (Nat.not_lt.mpr lo)] at progress
+  exact progress
 
 end ReplicatedRetry

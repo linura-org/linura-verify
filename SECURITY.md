@@ -18,6 +18,8 @@ Repository scripts and editor tasks execute code from the checkout. Review them 
 
 The [append retry experiment](docs/decisions/0052-log-retry.md) assumes the application retains its request position. The position provides no caller authentication or protection against store rollback.
 
+The [replica experiment](docs/decisions/0074-replicated-retries.md) assumes one authentic slot assignment and intact initial prefixes. A receiver cannot detect a forged first write from its local state alone. Ordered repair cannot replace an already committed conflicting prefix.
+
 The [prefix recovery model](docs/decisions/0047-prefix-recovery.md) assumes ordered record writes and an atomic commit marker. Do not rely on it to restore trusted state or establish disk durability.
 
 ## Experimental proof packets

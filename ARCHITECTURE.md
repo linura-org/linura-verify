@@ -367,6 +367,8 @@ The [research milestone](ROADMAP.md#research-milestone) concerns reproducibility
 
 The [retry model](docs/decisions/0052-log-retry.md) assigns one stable position to each single-writer request. After recovery, matching positions require matching payloads.
 
+The [replicated state machine](docs/decisions/0074-replicated-retries.md) applies each newly published command to a deterministic local value. A reboot reconstructs the value from the committed prefix. Equal progress implies agreement under one authentic writer history. A missing publication can prevent convergence.
+
 The [append log model](docs/decisions/0047-prefix-recovery.md) checks recovery under repeated crashes. An ordered durable write precedes each atomic publication. Physical storage and the offline evidence store require their own checks.
 
 ### Comparing executions across targets
