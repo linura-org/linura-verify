@@ -62,12 +62,12 @@ def accumulate (acc d : Nat) := acc * 10 + (d - 48)
 
 -- Only a payload has two possible kinds. The canonical comparison still
 -- checks the entire name, even though extraction only needs the first byte.
-private def readKind (role : String) (rest : List Nat) : String :=
+def readKind (role : String) (rest : List Nat) : String :=
   if role = "payload" then
     if rest.head? = some 112 then "proof" else "witness"
   else role
 
-private def propose (role : String) (raw : Array Nat) : ContentRef :=
+def propose (role : String) (raw : Array Nat) : ContentRef :=
   let body := raw.toList.drop (ascii "{\"bytes\":").length
   let digits := (body.take 8).takeWhile decimal
   let size := digits.foldl accumulate 0
@@ -242,19 +242,22 @@ def spanWidth (role : String) (input : List Nat) : Nat :=
   start + digits.length + kindSeparator.length + (ascii role).length +
     (ascii "\",\"revision\":1,\"sha256\":\"").length + 64 + (ascii "\"}").length
 
-theorem spanWidthExact (role : String) (r : ContentRef) (rest : List Nat)
-    (fixed : role ≠ "payload") (ok : allowed role r) :
+theorem fixedSpan (role : String) (r : ContentRef) (rest : List Nat)
+    (kind : r.kind = role) (small : r.bytes < 10 ^ 8) (size : r.sha256.length = 64) :
     spanWidth role (encode r ++ rest) = (encode r).length := by
-  obtain ⟨fits, digits, _⟩ := digitFacts 8 r.bytes (sizeBound role r ok)
-  have size := ok.2.2.2.2.1
-  have kind : r.kind = role := by
-    rcases ok.1 with h | h
-    · exact (fixed h.1).elim
-    · exact h.2
+  obtain ⟨fits, digits, _⟩ := digitFacts 8 r.bytes small
   simp only [spanWidth, encode, List.length_append, size, kind, List.append_assoc, List.drop_left]
   simp only [kindSeparator, List.cons_append]
   rw [scanDigits _ _ _ fits digits]
   simp only [Nat.add_assoc]
+
+theorem spanWidthExact (role : String) (r : ContentRef) (rest : List Nat)
+    (fixed : role ≠ "payload") (ok : allowed role r) :
+    spanWidth role (encode r ++ rest) = (encode r).length := by
+  apply fixedSpan _ _ _ _ (sizeBound role r ok) ok.2.2.2.2.1
+  rcases ok.1 with h | h
+  · exact (fixed h.1).elim
+  · exact h.2
 
 private theorem digestEnd (front digest : List Nat) (len : digest.length = 64) :
     let bytes := front ++ digest ++ ascii "\"}"
@@ -264,13 +267,15 @@ private theorem digestEnd (front digest : List Nat) (len : digest.length = 64) :
   change ((front ++ (digest ++ ascii "\"}")).drop (front.length + 66 - 66)).take 64 = digest
   rw [Nat.add_sub_cancel, List.drop_left, ← len, List.take_left]
 
-private theorem extractCanonical (role : String) (raw : Array Nat) (r : ContentRef)
-    (h : canonical role raw r) : propose role raw = r := by
-  obtain ⟨ok, bytes⟩ := h
-  obtain ⟨fits, digits, value⟩ := digitFacts 8 r.bytes (sizeBound role r ok)
+-- Extraction alone never validates a role or authorizes a reference.
+theorem extractFields (role : String) (raw : Array Nat) (r : ContentRef)
+    (small : r.bytes < 10 ^ 8) (len : r.sha256.length = 64) (rev : r.revision = 1)
+    (bytes : raw.toList = encode r)
+    (kind : ∀ tail, readKind role (ascii r.kind ++ tail) = r.kind) : propose role raw = r := by
+  obtain ⟨fits, digits, value⟩ := digitFacts 8 r.bytes small
   have digest : (raw.toList.drop (raw.size - 66)).take 64 = r.sha256 := by
     rw [← Array.length_toList, bytes]
-    exact digestEnd _ _ ok.2.2.2.2.1
+    exact digestEnd _ _ len
   have scan : (((raw.toList.drop (ascii "{\"bytes\":").length).take 8).takeWhile decimal)
       = digitsOf 8 r.bytes := by
     rw [bytes]
@@ -280,7 +285,11 @@ private theorem extractCanonical (role : String) (raw : Array Nat) (r : ContentR
   dsimp only
   rw [digest, scan, value, bytes]
   simp only [encode, List.append_assoc, List.drop_left]
-  rw [(kindFacts role r ok).2, ← ok.2.1]
+  rw [kind, ← rev]
+
+private theorem extractCanonical (role : String) (raw : Array Nat) (r : ContentRef)
+    (h : canonical role raw r) : propose role raw = r := by
+  exact extractFields role raw r (sizeBound role r h.1) h.1.2.2.2.2.1 h.1.2.1 h.2 (kindFacts role r h.1).2
 
 theorem decodeComplete (role : String) (raw : Array Nat) (r : ContentRef)
     (h : canonical role raw r) : decode role raw = some r := by

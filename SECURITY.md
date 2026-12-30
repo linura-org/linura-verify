@@ -16,9 +16,13 @@ Maintainers should isolate the affected input, suspend reliance on the affected 
 
 Repository scripts and editor tasks execute code from the checkout. Review them before running work from an unfamiliar source. Pull request checks use disposable hosted runners with read-only repository permissions. Do not supply release credentials, private evidence, privileged runners or production access to these jobs.
 
+The [append retry experiment](docs/decisions/0052-log-retry.md) assumes the application retains its request position. The position provides no caller authentication or protection against store rollback.
+
 The [prefix recovery model](docs/decisions/0047-prefix-recovery.md) assumes ordered record writes and an atomic commit marker. Do not rely on it to restore trusted state or establish disk durability.
 
 ## Experimental proof packets
+
+The [queue observation driver](docs/decisions/0063-observed-queue.md) trusts the scheduler and the request timestamps it reconstructs. Its controlled operation turns cannot establish safety under contention.
 
 The [C1 FIFO diagnostic](docs/decisions/0046-fifo-histories.md) uses complete synthetic histories. Never infer trace integrity, implementation safety or progress from a feasible order. Keep the six-call bound in place before factorial search and treat missing or timed-out comparisons as unfinished.
 
@@ -32,11 +36,17 @@ The [J12 development comparison](docs/decisions/0031-statement-construction.md) 
 
 The [J13](docs/decisions/0040-object-decoder.md) development profile rejects malformed configurations and mappings even when an unrelated decoder would report no imports. Keep the profile and model under consumer control. Source labels never select filesystem paths. The index covers declared object dependencies only. Continue to verify the source interpretation, findings, other codecs and snapshot integrity separately.
 
+Select the [J14 stack decoder](docs/decisions/0056-image-imports.md) only for I5 image mappings. A decoded artifact reference cannot authorize execution or supply a public v1 role. Verify the image against its subject independently.
+
 For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the active policy directory, operator-selected identities and clock separately from stored evidence. Keep the checkout and toolchain stable during evaluation. Only the consumer may activate policy. Never restore trust from a candidate bundle. Loss or rollback of the trusted host requires independent recovery.
+
+The [ownership experiment](docs/decisions/0049-owned-buffer.md) runs only the reviewed safe buffer, local driver and deliberate transfer and cleanup faults. Keep the sources under checkout control. Assume normal return and nonpanicking destructors. Drop logs cannot authorize an arbitrary destructor or establish safety on unwind.
 
 The [buffer checks](docs/decisions/0041-fixed-buffer.md) run only the reviewed pair of Rust files and two local fault variants. Keep the fixture directory and build inputs under consumer control. The model, corpus and address observations give no authority to run another implementation or certify unsafe code.
 
 The [binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.
+
+The [sequence parser](docs/decisions/0055-field-sequences.md) confines each nested read to the declared payload. Keep depth, offsets and error ordering under review. A failed parse may include diagnostic views of enclosing fields. Never treat that prefix as a valid message. Native stack, memory and runtime limits require separate checks.
 
 The [shared view experiment](docs/decisions/0044-shared-views.md) executes two reviewed Rust units and compiles local lifetime controls. Review the owner identity and non-reuse assumptions separately from the native compiler diagnostics. Loan serials have no authorization role.
 
@@ -48,11 +58,13 @@ The [A3 worker](docs/decisions/0016-component-composition.md) additionally check
 
 The [F1 worker](docs/decisions/0017-checked-lowering.md) uses the same restrictions and axiom policy. Review the target semantics, observation relation and renderer. Only the typed program executes in the model. An F1 report cannot authorize a native binary.
 
-The [meter experiment](docs/decisions/0038-meter-traces.md) executes a reviewed Rust driver and one reset mutation as the caller. Use only the bundled fixtures. The isolated checker accepts proof terms and checks the named device contract. No test report supplies firmware or hardware authority.
+The [meter experiment](docs/decisions/0038-meter-traces.md) and [stream receiver](docs/decisions/0050-meter-stream.md) execute reviewed Rust drivers and reset and pending-tag mutations as the caller. Use only the bundled fixtures. Keep separate byte streams isolated and report any pending tag at finalization. The isolated checker accepts proof terms and checks the named device contract. No test report supplies firmware or hardware authority.
 
 [Call lowering](docs/decisions/0018-call-lowering.md) runs within the A3 worker. Review the table indices, call frames, argument order and revision binding. Only reviewed arithmetic and direct-call syntax enters the typed execution model. The worker reads the staged module as data and checks its exact rendering.
 
 The [F4 worker](docs/decisions/0036-register-machine.md) rechecks the original A1 terms, source and F1 rendering before accepting the exact register image. Review the register limit, skipped instructions, flag lifetimes and trap ordering. The separate Python reader is diagnostic. The theorem covers an abstract machine and provides no loaded image guarantee.
+
+The [F5 worker](docs/decisions/0045-binary-images.md) checks a literal binary image against the same source, stack and register chain. Review byte quotation, endianness, reserved fields, exact consumption and targets in skipped code. Treat the Python encoder as a candidate producer. Only the abstract F4 instructions are modeled. No file is loaded as native code.
 
 The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedicated module directory. Keep the resulting graph private when source names are sensitive. The full build executes only the reviewed A4 fixture. Review the resolver, table decoder, fixed proof constructors, ordered export mapping and staged inputs. The new restricted worker can only write the existing replay outputs.
 
@@ -74,6 +86,8 @@ The [measurement checks](docs/decisions/0042-measurement-scope.md) compare local
 
 For [D2 peak storage](docs/decisions/0033-peak-storage.md), review packed argument transfer, suspended operands and frame lifetimes on success and fault. The consumer fixes the D1 or D2 theorem before reading the table. Preserve separate checker identities and verify the exact linked image even if a substitution has identical resource bounds.
 
+The [D4 arena checker](docs/decisions/0053-slot-arena.md) fixes the layout and budget independently of the submitted table. Check the original D2 peaks, region boundary and exclusive end even when total bytes agree. A model offset is never permission to access memory.
+
 For [D3 guarded returns](docs/decisions/0039-guarded-bounds.md), keep the expected A6 table and F3 image under consumer control. Review the guard order, first faults and the resources retained during calls. Equivalent renderings can hide a source substitution. Identical costs can hide a changed image.
 
 [I4 comparisons](docs/decisions/0022-checked-comparisons.md) require consumer-selected contract matrices. Review the declared scope, rank conversion, named definitions, goal construction and target bindings. The restricted worker checks implication or its negation independently per direction. Treat matrix metadata and reports as diagnostic. Never use a comparison to authenticate historical definitions or authorize a deployment.
@@ -82,9 +96,13 @@ For [I5](docs/decisions/0023-historical-implementations.md) retain both expected
 
 [I6](docs/decisions/0029-implementation-conformance.md) checks normalized conformance only under the supported scalar semantics and explicit finite domain. Protect the current rank translation, entry binding and witness decoder alongside the I5 checker. Treat a missing or unproved entry as unresolved. A successful diagnostic exit may include a checked violation. Historical source stays inert, and the separate Rust differential uses reviewed example literals only.
 
+For [I7](docs/decisions/0051-domain-partitions.md) keep the complete partition list, table, entry, result band and image in one consumer goal. Reject holes, duplicate coverage and changed subjects even if the remaining intervals agree. Check each local witness against its own input band before reporting the full-domain finding.
+
 The [Q01 comparator](docs/decisions/0043-reproduction.md) cannot authenticate host independence. Review collection logs separately and obtain both pins outside the reports.
 
 For [S4 comparisons](docs/decisions/0028-release-coverage.md) retain the reviewed plan pin outside the submitted evidence and protect the checkout and observation files against concurrent edits. Treat all observations as untrusted data. A submitter can copy expected results without running a test. Keep raw records private, independently verify each result and never authorize a release from coverage.
+
+The [G1 workgroup model](docs/decisions/0054-workgroup.md) runs only synthetic launch schedules on the CPU. Keep the memory model, disjoint storage and launch limits explicit. A successful schedule gives no authority to load code, allocate device memory or dispatch a hardware kernel.
 
 ## Build threat model
 
