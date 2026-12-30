@@ -175,6 +175,8 @@ def validate_run(record):
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
     validate_parser(observed)
+    from tools import shared_views
+    shared_views.validate(observed)
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
