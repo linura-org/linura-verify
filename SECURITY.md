@@ -30,6 +30,8 @@ The [A3 worker](docs/decisions/0016-component-composition.md) additionally check
 
 The [F1 worker](docs/decisions/0017-checked-lowering.md) uses the same restrictions and axiom policy. Review the target semantics, observation relation and renderer. Only the typed program executes in the model. An F1 report cannot authorize a native binary.
 
+The [meter experiment](docs/decisions/0038-meter-traces.md) executes a reviewed Rust driver and one reset mutation as the caller. Use only the bundled fixtures. The isolated checker accepts proof terms and checks the named device contract. No test report supplies firmware or hardware authority.
+
 [Call lowering](docs/decisions/0018-call-lowering.md) runs within the A3 worker. Review the table indices, call frames, argument order and revision binding. Only reviewed arithmetic and direct-call syntax enters the typed execution model. The worker reads the staged module as data and checks its exact rendering.
 
 The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedicated module directory. Keep the resulting graph private when source names are sensitive. The full build executes only the reviewed A4 fixture. Review the resolver, table decoder, fixed proof constructors, ordered export mapping and staged inputs. The new restricted worker can only write the existing replay outputs.
