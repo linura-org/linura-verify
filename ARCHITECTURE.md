@@ -227,6 +227,8 @@ The [F1 pass](docs/decisions/0017-checked-lowering.md) carries the complete sour
 
 [F3](docs/decisions/0021-scalar-lowering.md) extends preservation to the A5 interpreter. Typed stack instructions preserve every prior operand, construct fresh argument frames and link to earlier blocks. The caller inherits the callee’s proved result and first-fault behavior. The theorem binds the ordered module and its complete instruction rendering.
 
+[Resource replay](docs/decisions/0027-f3-resources.md) counts executed F3 instructions and logical frame allocations. The metered semantics preserves the complete result or first fault on every typed stack. The bound follows linked callees, takes the larger cost of the two arms for each metric and covers every export of the exact target. Relating these counts to a native resource or deadline requires separate platform evidence.
+
 [Source extraction](docs/decisions/0019-rust-extraction.md) resolves declarations and ordered call sites before constructing the table. Preserve the requested roots and all discovered items in the subject. The compiler theorem begins at the typed table. Changes to extraction or resolution require fresh comparisons with the Rust front end.
 
 For a binary-level safety claim require a checked relation of the form

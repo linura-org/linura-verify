@@ -40,6 +40,8 @@ For [A6 guarded returns](docs/decisions/0026-guarded-returns.md), review the sou
 
 The same worker checks [F3](docs/decisions/0021-scalar-lowering.md) with its original output restrictions. Review the typed operand stack, call linkage, observation relation and canonical image codec. Only the linked typed blocks execute. Keep source and target findings scoped to the same program.
 
+[Resource bounds](docs/decisions/0027-f3-resources.md) use the same isolation, output limits and axiom checks. Review the unit charges, behavior on faults and binding of the complete cost table to the source program and F3 image. Keep the candidate calculation and host measurements outside the proof. Never use these abstract counts to relax worker quotas.
+
 [I4 comparisons](docs/decisions/0022-checked-comparisons.md) require consumer-selected contract matrices. Review the declared scope, rank conversion, named definitions, goal construction and target bindings. The restricted worker checks implication or its negation independently per direction. Treat matrix metadata and reports as diagnostic. Never use a comparison to authenticate historical definitions or authorize a deployment.
 
 For [I5](docs/decisions/0023-historical-implementations.md) retain both expected matrix digests under independent consumer control. Protect the reviewed definition set and the private object directory from concurrent writes. Treat a matching archive as evidence of byte identity under those pins. Publisher identity, freshness, actual execution and contract conformance require separate checks.

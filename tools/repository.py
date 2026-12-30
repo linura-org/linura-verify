@@ -114,6 +114,7 @@ def doctor(*, replay_only=False):
                  "lean/A5.lean", "lean/A5Codec.lean", "lean/A5Replay.lean", "lean/A5Corpus.lean",
                  "lean/Admission.lean", "lean/AdmissionTests.lean", "tools/assurance.py", "tests/test_assurance.py",
                  "tools/benchmark.py", "tests/test_benchmark.py",
+                 "tools/d1.py", "tests/test_d1.py", "lean/D1.lean", "lean/D1Replay.lean", "lean/D1Tests.lean",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
                  "rust-toolchain.toml", "lean-toolchain", "tools/lean-linux.sha256",
                  "lean/Arithmetic.lean", "lean/Corpus.lean", "lean/M0.lean",

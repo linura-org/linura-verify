@@ -6,7 +6,7 @@ import json
 from itertools import product
 from math import prod
 
-from tools import a1, a4, a5, f3, native, r0, replay, storage
+from tools import a1, a4, a5, d1, f3, native, r0, replay, storage
 from tools.benchmark import phase
 from tools.evidence import canonical
 from tools.repository import require
@@ -217,6 +217,7 @@ def exercise(work, stage, build, isolated, execute, run, parent):
     result = corpus(work, execute, run, "a5", SPEC, plan, subject)
     with phase("a5.replay", subject=subject, entries=len(order)):
         report, lowered = audit(work, isolated, plan["program"], subject)
+    d1.exercise(work, stage, build, isolated, plan["program"], lowered, checker)
     require(native.read_packet(work / "expected.json", completed=True) == canonical(plan["program"]),
             "changed A5 program after replay")
     result.update(profile=a5.PROFILE, subject=subject, checker=checker, report=report)

@@ -14,6 +14,8 @@ python3 -I -B tools/repository.py benchmark --runs 3
 
 The last command runs three complete native suites. Choose 1–100 runs before starting. Python tests and repository checks run once outside the measured suite. Each repetition uses a fresh process and temporary build directories, the cached Lean archive and installed Rust toolchain. No network access is required. A fresh workspace does not imply cold operating system caches. The workload is deterministic and has no random seed.
 
+To compare fresh runs with explicit latency, CPU or memory limits, follow the [replay budget guide](0025-replay-budgets.md). Choose the limits before measuring. A budget comparison cannot qualify a release.
+
 Retain the revision, exit status and all `I1 sample` and `I1 summary` lines. Each prefix is followed by JSON. A sample records the run number, workload digest, tool versions, Lean archive digest, platform, CPU affinity count, host page counts and individual operations. The digest covers the driver, proof producers and consumers, J1 corpus, Rust workspace, A1 extensions, pins, contracts, examples and qualification inputs. A changed fingerprint during a run invalidates the sample. Keep the checkout stable. Endpoint comparisons cannot detect a transient edit restored before the second read.
 
 ## Reading the measurements
@@ -30,6 +32,7 @@ Retain the revision, exit status and all `I1 sample` and `I1 summary` lines. Eac
 | `q14.<change>` | One [differential trial](../../tools/q14.py) from dependency selection through comparison, with graph size and actual kernel calls. Includes interruption, denial and false-result controls. |
 | `q14.<change>.selective`, `q14.<change>.full` | Paired callbacks on successful cases. Each rebuilds the observations. Only the selective path can reuse checked facts. Selection and comparison belong to the enclosing trial. |
 | `i2.<case>`, `i2.<case>.selective`, `i2.<case>.full` | [Dependency scaling](0014-dependency-scaling.md) with synthetic inputs. Invalid graphs have only an enclosing rejection phase. |
+| `d1.controls`, `d1.replay` | [F3 resource checks](0027-f3-resources.md). Time the rejection controls and positive replay separately. The proved bounds describe the linked program, while these phases measure the checker. |
 
 Wall time uses a monotonic clock. CPU time combines the driver with completed children and their waited-for descendants. Both are in nanoseconds. `max_process_rss_kib` reports the largest Linux resident high-water mark among the driver and its waited-for children for that repetition. It cannot measure concurrent aggregate memory or per-phase peaks. The host CPU and page counts do not establish container entitlements. Nested times overlap. Do not add them or subtract unrelated phases to estimate a component cost.
 
