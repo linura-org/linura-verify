@@ -94,4 +94,6 @@ def exercise(compiler, root, work):
                                                   for k, v in sources.items()), "changed log inputs")
     with phase(PHASES[2], **scope):
         controls()
+    from tools import log_retry
+    log_retry.exercise(work, stage, build, execute)
     print(f"Log recovery matched {count} crash schedules.", flush=True)

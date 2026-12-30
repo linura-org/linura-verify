@@ -43,11 +43,17 @@ class MeterTests(unittest.TestCase):
 
     def test_replay_needs_both_polarities_for_the_exact_device(self):
         device, negative = [dict(root=root, axioms=["propext"]) for root in ("Replay.device", "Replay.noReset")]
-        meter.audit([device, negative])
+        stream = [dict(root=root, axioms=["propext"])
+                  for root in ("Replay.stream", "Replay.lostTag", "Replay.splitFrame")]
+        meter.audit([device, negative, *stream])
         for bad in ([], [device], [negative, device], [device, device], [device, negative, device],
                     [device, dict(negative, axioms=["Classical.choice"])], [dict(device, safe=True), negative]):
             with self.assertRaises(ValueError):
-                meter.audit(bad)
+                meter.audit(bad + stream)
+        for bad in ([], stream[:2], stream[1:], stream[::-1], stream + stream,
+                    [stream[0], stream[1], stream[1]], [dict(stream[0], axioms=["Quot.sound"]), *stream[1:]]):
+            with self.assertRaises(ValueError):
+                meter.audit([device, negative, *bad])
 
     def test_public_replay_is_independent_of_device_code(self):
         self.assertFalse(any("meter" in path.lower() for path in native.CONSUMER_INPUTS))

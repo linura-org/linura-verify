@@ -1,4 +1,4 @@
-"""J1–J12 development comparisons only. The Lean result cannot authorize a request."""
+"""J1–J13 development comparisons only. The Lean result cannot authorize a request."""
 
 from copy import deepcopy
 from graphlib import TopologicalSorter
@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 
 from tools import closure_checks, evidence, identity_checks, object_checks, reader_checks, reference_checks
-from tools import construction_checks, statement_checks, trust
+from tools import construction_checks, decoder_checks, statement_checks, trust
 from tools.evidence import canonical, reference
 from tools.repository import require, unique_object
 
@@ -509,7 +509,7 @@ def request_result(case, ok, intent, raw):
     return dict(valid=True, matched=matched, accepted=matched and ok)
 
 
-def record_suite():
+def record_suite(configuration=None):
     checks, trials = [], []
 
     def add(label, index, intent, raw):
@@ -528,6 +528,12 @@ def record_suite():
         for label, intent, raw in request_variants(name, request):
             add(f"{name}-{label}", first, intent, raw)
         if name == "model":
+            if configuration is not None:
+                indexed = deepcopy(records)
+                indexed[0]["targets"][0]["configuration"] = reference("configuration", configuration)
+                relink(indexed)
+                checks.extend(record_fixture("indexed", indexed, approved))
+                add("indexed", len(checks) - 1, indexed[0], canonical(indexed[0]))
             source = vectors()[0]
             checks.extend(record_fixture("missing-bridge", records, approved, reported=source))
             add("missing-bridge", len(checks) - 1, source, canonical(source))
@@ -607,13 +613,14 @@ def run(compiler, root, work, run_tool):
     env = dict(LEAN_PATH=str(work), PATH="/usr/bin:/bin", HOME=str(work), TMPDIR=str(work), LANG="C.UTF-8")
     flags = [compiler, "-DwarningAsError=true"]
     modules = ("Admission", "Reference", "RecordBinding", "RequestBinding", "RecordIdentity", "ObjectResolution",
-               "ObjectClosure", "ObjectReader", "StatementBinding", "StatementConstruction")
-    for name in (*modules, "AdmissionTests", "StatementConstructionTests"):
+               "ObjectClosure", "ObjectReader", "ObjectDecoder", "StatementBinding", "StatementConstruction")
+    for name in (*modules, "AdmissionTests", "ObjectDecoderTests", "StatementConstructionTests"):
         filename = f"{name}.lean"
         (work / filename).write_bytes((root / "lean" / filename).read_bytes())
     for name in modules:
         run_tool([*flags, "-o", f"{name}.olean", f"{name}.lean"], env=env, cwd=work)
     planner_bytes = construction_checks.exercise(flags, env, work, run_tool, request_intent)
+    package, decoder_bytes = decoder_checks.exercise(flags, env, work, run_tool)
     samples = list(corpus())
     _, accepted, verdict = next(row for row in samples if row[0] == "roots-63")
     require(verdict["disposition"] == "ACCEPTED", "missing positive reference control")
@@ -627,13 +634,15 @@ def run(compiler, root, work, run_tool):
     probes = list(reference_probes())
     data = canonical(sample_transport(inputs))
     raw = canonical([dict(caseId=i, **probe) for i, (_, probe, _) in enumerate(probes)])
-    checks, trials = record_suite()
+    checks, trials = record_suite(package.index)
     suite = transport(checks, trials)
     identities = list(identity_checks.probes(suite))
-    objects = list(object_checks.probes(checks, trials))
+    objects = list(object_checks.probes(checks, trials, package.index))
     store = object_checks.extend(suite, objects)
     closures = list(closure_checks.probes(objects, trials, checks, store))
-    suite["closures"] = [dict(caseId=i, **data) for i, (_, data, _) in enumerate(closures)]
+    concrete = list(decoder_checks.certificates(package, objects, trials, checks, store))
+    closures.extend(concrete)
+    suite["closures"] = [dict(caseId=i, model=None) | data for i, (_, data, _) in enumerate(closures)]
     reads = list(reader_checks.probes(suite, closures, store, work))
     suite["reads"] = [dict(caseId=i, **data) for i, (_, data, _) in enumerate(reads)]
     selections = list(statement_checks.probes(suite, reads, store_input))
@@ -641,7 +650,8 @@ def run(compiler, root, work, run_tool):
     constructions = list(construction_checks.probes(suite, selections))
     suite["constructions"] = [dict(caseId=i, **data) for i, (_, data, _) in enumerate(constructions)]
     records = record_transport(suite)
-    require(planner_bytes + len(data) + len(raw) + len(records) <= 8 * evidence.MAX_RECORD, "oversized admission corpus")
+    require(planner_bytes + decoder_bytes + len(data) + len(raw) + len(records) <= 8 * evidence.MAX_RECORD,
+            "oversized admission corpus")
     (work / "cases.json").write_bytes(data)
     (work / "references.json").write_bytes(raw)
     (work / "records.json").write_bytes(records)
@@ -681,3 +691,4 @@ def run(compiler, root, work, run_tool):
     print(f"J10 matched {len(reads)} bounded object reads.", flush=True)
     print(f"J11 matched {len(selections)} consumer statement selections.", flush=True)
     print(f"J12 matched {len(constructions)} reconstructed statement checks.", flush=True)
+    print(f"J13 matched {len(concrete)} concrete dependency closures and snapshots.", flush=True)

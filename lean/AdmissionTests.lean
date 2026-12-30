@@ -1,3 +1,4 @@
+import ObjectDecoder
 import StatementConstruction
 
 open Lean Admission
@@ -35,6 +36,11 @@ run_cmd do
       ``Admission.ObjectReader.acquiredBudget,
       ``Admission.ObjectReader.check, ``Admission.ObjectReader.checkExact,
       ``Admission.ObjectReader.reachableBytes,
+      ``Admission.Reference.spanWidthExact, ``Admission.ObjectDecoder.read,
+      ``Admission.ObjectDecoder.decodeAsExact, ``Admission.ObjectDecoder.readExact,
+      ``Admission.ObjectDecoder.exactImports, ``Admission.ObjectDecoder.omission,
+      ``Admission.ObjectDecoder.pathExact, ``Admission.ObjectDecoder.snapshotExact,
+      ``Admission.ObjectDecoder.checkedSnapshot,
       ``Admission.StatementBinding.agrees, ``Admission.StatementBinding.boundRow,
       ``Admission.StatementBinding.check, ``Admission.StatementBinding.checkExact,
       ``Admission.StatementBinding.namedStatement,
@@ -139,6 +145,7 @@ private structure ClosureCase where
   requestId : Nat
   entries : List EntryInput
   decoder : List ImportInput
+  model : Option (List Nat)
   deriving FromJson
 
 private structure ReadCase where
@@ -204,6 +211,9 @@ private def certificate (suite : Suite) (trial : ClosureCase) :
   let read : ObjectClosure.Decoder := fun kind raw =>
     (answers.find? fun row => decide (row.1.ref.kind = kind) &&
       RecordBinding.same row.1.raw.toList raw.toList).map Prod.snd
+  let read := match trial.model with
+    | none => read
+    | some model => ObjectDecoder.read model read
   let level : ObjectClosure.Level := fun ref =>
     ((entries.find? fun row => decide (row.1.binding.ref = ref)).map Prod.snd).getD 0
   return (read, level, entries.map Prod.fst)
