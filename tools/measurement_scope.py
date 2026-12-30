@@ -38,5 +38,5 @@ def validate(rows):
     linked(rows, ("a5.replay", "f3.mutations", "f3.replay"), digests=("subject",))
     linked(rows, ("m0.cold", "e1.traces"), digests=("packet",))
     linked(rows, ("e1.traces",), counts=("controls",))
-    require(rows["e1.traces"]["controls"] == 2, "missing E1 trace controls")
+    require(rows["e1.traces"]["controls"] == 3, "missing E1 trace controls")
     linked(rows, ("e1.rust",), digests=("program", "input", "expected"), counts=("frames",))
