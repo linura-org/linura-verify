@@ -147,6 +147,8 @@ def doctor(*, replay_only=False):
                  "tools/benchmark.py", "tests/test_benchmark.py",
                  "tools/measurement_scope.py", "tests/test_measurement_scope.py",
                  "tools/d1.py", "tests/test_d1.py", "lean/D1.lean", "lean/D1Replay.lean", "lean/D1Tests.lean",
+                 "lean/OwnedBuffer.lean", "lean/OwnedBufferTests.lean", "tools/owned_buffer.py",
+                 "tests/test_owned_buffer.py", "profiles/ownership/owned.rs", "profiles/ownership/corpus.rs",
                  "lean/FixedBuffer.lean", "lean/FixedBufferTests.lean", "tools/fixed_buffer.py",
                  "tests/test_fixed_buffer.py", "profiles/buffer/fixed.rs", "profiles/buffer/corpus.rs",
                  "lean/SliceBounds.lean", "lean/LengthField.lean", "lean/LengthFieldTests.lean",
