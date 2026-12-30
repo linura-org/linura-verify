@@ -110,6 +110,8 @@ def doctor(*, replay_only=False):
                  "lean/F1Corpus.lean", "lean/F1Tests.lean", "tools/f1.py", "tests/test_f1.py",
                  "lean/F2.lean", "lean/F2Artifact.lean", "lean/F2Tests.lean", "lean/F2Corpus.lean",
                  "tools/f2.py", "tests/test_f2.py",
+                 "lean/ResourceReplay.lean", "lean/D2.lean", "lean/D2Tests.lean", "lean/D2Replay.lean",
+                 "tools/d2.py", "tests/test_d2.py",
                  "tools/a6.py", "tools/a6_checks.py", "tests/test_a6.py", "profiles/a6/lib.rs",
                  "lean/A6.lean", "lean/A6Codec.lean", "lean/A6Replay.lean", "lean/A6Corpus.lean",
                  "lean/ScalarCorpus.lean",

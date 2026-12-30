@@ -237,6 +237,8 @@ The [F1 pass](docs/decisions/0017-checked-lowering.md) carries the complete sour
 
 [Resource replay](docs/decisions/0027-f3-resources.md) counts executed F3 instructions and logical frame allocations. The metered semantics preserves the complete result or first fault on every typed stack. The bound follows linked callees, takes the larger cost of the two arms for each metric and covers every export of the exact target. Relating these counts to a native resource or deadline requires separate platform evidence.
 
+[Peak storage](docs/decisions/0033-peak-storage.md) tracks live operand and frame slots at each F3 instruction boundary. It retains caller frames and pending operands throughout nested calls and releases callee storage on return. The checked table covers every export of the same linked image. These units do not describe native stack bytes.
+
 [Source extraction](docs/decisions/0019-rust-extraction.md) resolves declarations and ordered call sites before constructing the table. Preserve the requested roots and all discovered items in the subject. The compiler theorem begins at the typed table. Changes to extraction or resolution require fresh comparisons with the Rust front end.
 
 For a binary-level safety claim require a checked relation of the form

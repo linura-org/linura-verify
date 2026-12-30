@@ -43,7 +43,8 @@ class Resources(unittest.TestCase):
         target = dict(subject="graph", image={"bytes": 1})
         scope = dict(target, checker="D1", entries=1)
         measurements = {"f3.replay": target, "a5.replay": dict(subject="graph", entries=1),
-                        "d1.controls": dict(checker="D1")}
+                        "d1.controls": dict(checker="D1"), "d2.controls": dict(checker="D2"),
+                        "d2.replay": scope | dict(checker="D2")}
         with self.assertRaises(ValueError):
             benchmark.validate_resources(measurements)
         benchmark.validate_resources(measurements | {"d1.replay": scope})
