@@ -178,6 +178,11 @@ def validate_run(record):
                 "missing differential measurement")
     validate_conformance(observed)
     context = observed["r0.direct_store"]
+    from tools import trust
+    comparison = observed.get("s4.reproduction")
+    require(type(comparison) is dict and trust.identity(comparison.get("report"))
+            and all(comparable(comparison.get(k)) == comparable(context[k]) for k in ("entries", "plan", "packet")),
+            "inconsistent Q01 comparison")
     require("a7.proofs" in observed and "a7.rust" in observed
             and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")

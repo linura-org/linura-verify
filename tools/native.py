@@ -589,6 +589,8 @@ def check_interface(root, env, packet, plans):
             restored = call("replay", "--from-store", str(saved.relative_to(root)))
             repository.require(restored == checked, "stored and direct cold replay differ")
         print("Stored and direct cold replay agree without the producer or original packet.", flush=True)
+        from tools import reproduction_checks
+        reproduction_checks.exercise(checked, restored, original, context)
         from tools import trust_checks
 
         trust_checks.recover(root, call, saved, context)
