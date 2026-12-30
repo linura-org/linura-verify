@@ -2,7 +2,7 @@
 
 from hashlib import sha256
 
-from tools import a1, a4, native, r0, replay, storage
+from tools import a1, a4, graph_checks, graph_replay, native, r0, replay, storage
 from tools.benchmark import phase
 from tools.evidence import canonical, reference
 from tools.repository import require
@@ -47,13 +47,13 @@ def exercise(work, stage, build, isolated, execute, run, parent):
         a1.run_corpus(run, crate, order, expected,
                       ["#![forbid(unsafe_code)]", "use std::io::Write;", 'include!("lib.rs");'], order)
 
-    for module in ("ModelFixtures", "A4"):
+    for module in ("ModelFixtures", "A4", "A4Check"):
         build(module)
     for module in ("A4Corpus", "A4Replay"):
         stage(module)
     inputs = {f"lean/{m}.lean": (work / f"{m}.lean").read_bytes()
-              for m in ("ModelFixtures", "A4", "A4Corpus", "A4Replay")}
-    for key in ("tools/a4.py", "tools/a4_checks.py"):
+              for m in ("ModelFixtures", "A4", "A4Check", "A4Corpus", "A4Replay")}
+    for key in ("tools/a4.py", "tools/a4_checks.py", "tools/graph_replay.py"):
         inputs[key] = (native.ROOT / key).read_bytes()
     checker = replay.identity(dict(inputs, parent=parent.encode("ascii")))
     subject = replay.identity(dict(checker=checker.encode("ascii"), graph=canonical(plan), flags=canonical(flags)))
@@ -81,14 +81,13 @@ def exercise(work, stage, build, isolated, execute, run, parent):
         renamed[index] = [name + "_other", edges]
         a1.replay_packet(work, isolated, "A4Replay.lean", canonical(renamed), "A4 target: kernel rejected proof")
         report = a1.replay_packet(work, isolated, "A4Replay.lean", packet)
-        require(type(report) is dict and set(report) == {"entries", "axioms"}
-                and type(report["entries"]) is int and report["entries"] == len(order)
-                and replay.allowed_axioms(report["axioms"]), "wrong A4 audit")
+        graph_replay.audit(report, len(order))
     for name, data in inputs.items():
         require(storage.read_regular(native.ROOT / name, len(data), "A4 checker") == data, "changed A4 checker")
     staged = {k: storage.read_regular(crate / k, r0.MAX_SOURCE, "A4 source") for k in files}
     require(staged == files == a4.read_crate(folder) and plan == a4.extract(staged, ROOTS)
             and storage.read_regular(path, len(image), "A4 image") == image, "changed A4 inputs")
+    graph_checks.exercise(work, stage, isolated, run, checker)
     return dict(profile=a4.PROFILE, checker=checker, subject=subject, image=reference("artifact", image),
                 report=report, corpus=sha256(actual).hexdigest(), pairs=len(actual), order=order,
                 roots=ROOTS, edges=sum(len(f["calls"]) for f in plan["functions"].values()))

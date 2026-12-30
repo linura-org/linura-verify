@@ -42,6 +42,8 @@ The [meter experiment](docs/decisions/0038-meter-traces.md) executes a reviewed 
 
 The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedicated module directory. Keep the resulting graph private when source names are sensitive. The full build executes only the reviewed A4 fixture. Review the resolver, table decoder, fixed proof constructors, ordered export mapping and staged inputs. The new restricted worker can only write the existing replay outputs.
 
+The [call graph experiment](docs/decisions/0035-call-graph-replay.md) runs rustc only on the reviewed `profiles/relay` files and prescribed edits. Keep the table projection and worker selection under consumer control. The isolated worker has the two existing replay outputs. Never reuse its images or observations as authority for another request.
+
 The [A5 scalar worker](docs/decisions/0020-scalar-signatures.md) uses the existing restricted replay outputs and axiom policy. Review the scalar bounds, signed literal handling, frame construction and signature mapping. Only the reviewed fixture enters the differential Rust harness. Never interpret an extracted signature as proof of safety.
 
 For [A6 guarded returns](docs/decisions/0026-guarded-returns.md), review the source spans, split between guards and fallthrough, expression encoding and earlier callee bindings. The isolated worker checks the exact consumer table under the existing axiom and output restrictions. Only the reviewed A6 fixture enters the Rust harness.

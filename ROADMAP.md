@@ -135,6 +135,8 @@ Run `make check` and inspect the `Q14` lines for expected and observed work. The
 
 The [comparison](ARCHITECTURE.md#reusing-evidence-across-changes) runs fresh Lean processes with the same pinned modules, proof packet and inputs. It compares the full canonical plans, inventories, assumptions, audits, findings, reasons and decisions before retaining one generation in memory. A second traversal checks the local denial. [Graph tests](tests/test_q14.py) cover incomplete graphs, cycles, disagreement and interruption. I1 also measures the paired callbacks separately from the enclosing comparison. The [S3.3 policy](docs/decisions/0010-local-trust.md) governs fresh evaluation separately.
 
+The [Rust call graph experiment](docs/decisions/0035-call-graph-replay.md) applies the Q14 selector to two A4 closures. It compares selective and full checking after private and shared edits, direct import removal, index loss and stale-image repair. Read the `Graph totals` lines for the cost including recovery and the list of regressions.
+
 ### S4 · Release qualification
 
 1. Freeze the exact R0 support matrix and performance budgets. In the [independent release review](docs/qualification.md#1-maturity-and-release-evidence), read the [instantiated theorem](ARCHITECTURE.md#reviewing-the-top-level-theorem) for each function against S0.1. Trace the S1 proofs through S2 correspondence. Use the [Q03, Q04 and Q21 regressions](lean/SourceTests.lean) to challenge weakened guarantees, lost inputs and missing behavior. Publish the language exclusions, remaining trust assumptions and observed failure modes.
