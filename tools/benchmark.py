@@ -176,6 +176,8 @@ def validate_run(record):
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
+    from tools import f5
+    f5.validate(observed)
     validate_conformance(observed)
     context = observed["r0.direct_store"]
     require("a7.proofs" in observed and "a7.rust" in observed
