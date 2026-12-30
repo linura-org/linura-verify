@@ -7,7 +7,21 @@ import sys
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools import a4, a5, evidence  # noqa: E402
+from tools import a4, a5, evidence, r0  # noqa: E402
+
+
+def diagnostic(profile, stage, error):
+    """Report the extractor's first failure without exposing host paths or source text."""
+    report = dict(format="linura-verify.extraction-error/v1", profile=profile, stage=stage)
+    if isinstance(error, r0.SourceError):
+        # A4 attaches the validated crate-relative file to parser and resolver errors.
+        detail = error.reason.removeprefix(f"{error.entry}: ")
+        if detail.startswith("wrong arguments for "):
+            detail = "wrong arguments for direct call"
+        return dict(report, reason=error.kind, file=error.entry, offset=error.offset, detail=detail)
+    if stage == "extract" and isinstance(error, ValueError):
+        return dict(report, reason="INVALID", detail="invalid crate inventory or entry selection")
+    return dict(report, reason="INCONCLUSIVE", detail="could not obtain a stable source inventory")
 
 
 def main(argv):
@@ -16,14 +30,23 @@ def main(argv):
     parser.add_argument("--entry", action="append", required=True, help="qualified function name, repeatable")
     parser.add_argument("--profile", choices=("a4", "a5"), default="a4",
                         help="two-byte graph (default) or typed scalar signatures")
+    parser.add_argument("--diagnostics", choices=("text", "json"), default="text",
+                        help="format of extraction errors on stderr")
     args = parser.parse_args(argv)
+    profile = a5 if args.profile == "a5" else a4
+    stage = "read"
     try:
         folder = args.source.absolute()
         files = a4.read_crate(folder)
-        plan = (a5 if args.profile == "a5" else a4).extract(files, args.entry)
+        stage = "extract"
+        plan = profile.extract(files, args.entry)
+        stage = "recheck"
         if files != a4.read_crate(folder):
             raise ValueError("Rust inputs changed during extraction")
     except (OSError, ValueError, RuntimeError) as exc:
+        if args.diagnostics == "json":
+            sys.stderr.buffer.write(evidence.canonical(diagnostic(profile.PROFILE, stage, exc)))
+            parser.exit(1)
         parser.exit(1, f"Extraction failed: {exc}\n")
     sys.stdout.buffer.write(evidence.canonical(plan))
 
