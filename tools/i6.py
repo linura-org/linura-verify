@@ -155,12 +155,13 @@ pub fn unit()->(){()}"""
 def exercise(compiler, run, out):
     """Check both declarations even when the replacement implementation fails."""
     from examples.history import example
+    from tools import i7
 
     directory = out / "conformance"
     directory.mkdir(mode=0o700)
     with phase("i6.mapping", programs=3, cases=83):
         mapping(run, directory)
-    with i4.consumer(INPUTS, MODULES, compiler) as consumer:
+    with i4.consumer((*INPUTS, *i7.EXTRA), (*MODULES, "I7", "I7Tests"), compiler) as consumer:
         _, work, stage, isolated = consumer
         module = stage("I4Replay")
         with phase("i6.conformance", histories=2, proved=6, refuted=2):
@@ -186,4 +187,5 @@ def exercise(compiler, run, out):
                 i4.audit(queries, a1.replay_packet(work, isolated, module, canonical(queries)))
         with phase("i6.controls", entries=5):
             controls(consumer, root, left)
+        i7.exercise(consumer)
     print("I6 proved six ranges and refuted both repinned increments at 10.", flush=True)

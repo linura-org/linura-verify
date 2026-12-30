@@ -172,6 +172,8 @@ def validate_run(record):
                 "q14.interrupted", "q14.revoked", "q14.false_result", "s4.coverage"}
     required.update(("f4.lower", "f4.controls", "f4.replay"))
     require(required <= observed.keys(), "missing baseline phase")
+    from tools import owned_buffer
+    owned_buffer.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
     validate_parser(observed)
@@ -180,7 +182,11 @@ def validate_run(record):
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
+    from tools import f5
+    f5.validate(observed)
     validate_conformance(observed)
+    from tools import i7
+    i7.validate(observed)
     context = observed["r0.direct_store"]
     from tools import trust
     comparison = observed.get("s4.reproduction")
@@ -190,11 +196,15 @@ def validate_run(record):
     require("a7.proofs" in observed and "a7.rust" in observed
             and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
+    from tools import queue_schedule
+    queue_schedule.validate(observed)
     from tools import fifo_checks
     fifo_checks.validate_measurement(observed)
     for name in ("r0.cold", "r0.stored", "r0.migrate", "r0.evaluate"):
         require(all(observed[name][key] == context[key] for key in ("plan", "packet", "proof_bytes")),
                 "inconsistent R0 measurement")
+    from tools import meter_stream
+    meter_stream.validate(observed)
     from tools.construction_checks import validate_measurement
     validate_measurement(observed)
     from tools import decoder_checks
@@ -212,6 +222,8 @@ def validate_run(record):
     scaling.validate(observed)
     from tools import d3
     d3.validate(observed)
+    from tools import d4
+    d4.validate(observed)
     validate_resources(observed)
     from tools import scalar_pairs
     scalar_pairs.validate(observed)
