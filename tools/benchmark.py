@@ -177,6 +177,8 @@ def validate_run(record):
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
     validate_parser(observed)
+    from tools import sequence_frames
+    sequence_frames.validate(observed)
     from tools import field_sequence
     field_sequence.validate(observed)
     from tools import shared_views
@@ -238,6 +240,8 @@ def validate_run(record):
     from tools import relay_contracts
     relay_contracts.validate(observed)
     h1.validate(observed)
+    from tools import h2
+    h2.validate(observed)
     from tools import measurement_scope
     measurement_scope.validate(observed)
 

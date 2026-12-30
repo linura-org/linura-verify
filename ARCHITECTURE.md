@@ -170,6 +170,8 @@ flowchart TD
 
 [H1](docs/decisions/0032-frozen-goals.md) exercises the retry rule on closed M0 terms. The consumer fixes the model and statements before search and rechecks every candidate from scratch. Only a packet crosses from the restricted producer to replay.
 
+[H2](docs/decisions/0059-loop-repair.md) changes the step of an A7 loop while keeping the caller's inputs, endpoint and update budget fixed. The worker proposes an invariant and a rank. The consumer proves why a hint fails or checks a certificate and the full caller goal. A final producer-free check shares the search deadline.
+
 The retry arrow covers a failed proof attempt under a fixed goal. If the search runs out of time, the goal stays open. A confirmed counterexample ends the search for that implementation. A code change creates a new verification request.
 
 [A7 loop certificates](docs/decisions/0037-terminating-loops.md) use the same principle for invariants. A candidate must cover every initial state, preserve the invariant during updates, establish the exit condition and strictly decrease a natural rank. A timeout or exhausted simulation supplies none of those proofs.
@@ -229,7 +231,7 @@ The [fixed-capacity buffer](docs/decisions/0041-fixed-buffer.md) separates initi
 
 The [binary parser experiment](docs/decisions/0030-length-field.md) addresses L2 indexing, L4 results and L6 work over immutable slices. A view carries an offset and a length with a proof that its end lies inside the supplied slice. Reading a view preserves the corresponding original bytes. Rust allocation identity, borrow lifetimes and drop behavior remain separate obligations.
 
-[Field sequences](docs/decisions/0055-field-sequences.md) reuse those views to parse an entire input and each nested payload. The model proves progress even on empty fields, maps every header to the original bytes and reports the first failing field before examining later siblings. Its work measure counts end checks and single-field trace events.
+[Field sequences](docs/decisions/0055-field-sequences.md) reuse those views to parse an entire input and each nested payload. The model proves progress even on empty fields, maps every header to the original bytes and reports the first failing field before examining later siblings. Its work measure counts end checks and single-field trace events. The [continuation bound](docs/decisions/0081-sequence-frames.md) separately counts saved parent suffixes and restores each slot before a sibling begins.
 
 The [shared view model](docs/decisions/0044-shared-views.md) checks owner identity and lifetime across multiple bounded subviews. A returned loan stays expired through subsequent state changes. The model reserves update and drop for a live owner with no outstanding views. Separate compiler controls exercise the corresponding Rust lifetime restrictions.
 

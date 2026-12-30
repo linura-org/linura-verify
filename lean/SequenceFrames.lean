@@ -120,4 +120,50 @@ theorem exactPeak (depth : Nat) (input : Bytes) (slots : Nat) :
     Bounded slots depth 0 input r.fields r.cursor r.fault ↔ peak depth r.fields ≤ slots :=
   ⟨necessary, sufficient (FieldSequence.total depth input).1⟩
 
+theorem erase (h : Bounded free d base s fs pos fault) : Parsed d base s fs pos fault := by
+  induction h with
+  | empty z => exact .empty z
+  | error n e => exact .error n e
+  | leaf c _ tail => exact .leaf c tail
+  | innerError c _ child => exact .innerError c child
+  | nested c _ _ child tail => exact .nested c child tail
+
+private theorem parent {a b n p : Nat} (split : a + b + 2 = n) (inside : 2*p ≤ a) :
+    2*(p+1) ≤ n := by
+  rw [← split, Nat.mul_succ]
+  exact Nat.add_le_add_right (Nat.le_trans inside (Nat.le_add_right _ _)) _
+
+theorem byteBound (h : Parsed d base s fs pos fault) : 2 * peak d fs ≤ s.size := by
+  induction h with
+  | empty _ | error _ _ => exact Nat.zero_le _
+  | leaf c _ tail => exact Nat.le_trans tail (Nat.le_of_lt (progress c).2.2)
+  | innerError c _ child =>
+    rw [failedPeak]
+    exact parent (progress c).1 child
+  | nested c _ _ child tail =>
+    rw [nestedPeak]
+    have left := parent (progress c).1 child
+    have right := Nat.le_trans tail (Nat.le_of_lt (progress c).2.2)
+    rw [← Nat.mul_max_mul_left]
+    exact Nat.max_le.mpr ⟨left, right⟩
+
+-- This is a budget check on an existing report. It does not impose a
+-- stack limit on the computation of that report.
+def withinBudget (slots depth : Nat) (input : Bytes) : Option Report :=
+  let r := FieldSequence.parse depth input
+  if peak depth r.fields ≤ slots then some r else none
+
+theorem admits (slots depth : Nat) (input : Bytes) :
+    let r := FieldSequence.parse depth input
+    withinBudget slots depth input = some r ↔ Bounded slots depth 0 input r.fields r.cursor r.fault := by
+  have eq := exactPeak depth input slots
+  dsimp only at eq ⊢
+  rw [eq, withinBudget]
+  dsimp only
+  split
+  · rename_i h
+    exact ⟨fun _ => h, fun _ => rfl⟩
+  · rename_i h
+    exact ⟨fun no => (nomatch no), fun p => False.elim (h p)⟩
+
 end SequenceFrames
