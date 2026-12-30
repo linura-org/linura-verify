@@ -190,6 +190,8 @@ def validate_run(record):
     require("a7.proofs" in observed and "a7.rust" in observed
             and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
+    from tools import fifo_checks
+    fifo_checks.validate_measurement(observed)
     for name in ("r0.cold", "r0.stored", "r0.migrate", "r0.evaluate"):
         require(all(observed[name][key] == context[key] for key in ("plan", "packet", "proof_bytes")),
                 "inconsistent R0 measurement")
@@ -197,6 +199,8 @@ def validate_run(record):
     meter_stream.validate(observed)
     from tools.construction_checks import validate_measurement
     validate_measurement(observed)
+    from tools import decoder_checks
+    decoder_checks.validate_measurement(observed)
     require(observed["r0.plan"]["plan"] == context["plan"]
             and observed["m0.cold"]["packet"] == context["packet"]
             and observed["r0.stored"]["manifest_bytes"] == context["manifest_bytes"],
@@ -209,6 +213,8 @@ def validate_run(record):
     from tools import d3
     d3.validate(observed)
     validate_resources(observed)
+    from tools import scalar_pairs
+    scalar_pairs.validate(observed)
     h1.validate(observed)
     from tools import measurement_scope
     measurement_scope.validate(observed)
