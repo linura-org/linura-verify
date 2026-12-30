@@ -92,6 +92,8 @@ def doctor(*, replay_only=False):
                  "tests/test_repository.py", "tests/test_arithmetic.py", "contracts/arithmetic-v1.json",
                  "tests/test_evidence.py", "tools/evidence.py", "tools/source_decision.py", "tests/test_source_decision.py",
                  "contracts/source-cases.json", "contracts/evidence-v1.schema.json",
+                 "tools/meter_stream.py", "lean/MeterStream.lean", "tests/test_meter_stream.py",
+                 "profiles/meter/stream.rs", "profiles/meter/chunks.rs",
                  "tools/meter.py", "tests/test_meter.py", "lean/Meter.lean", "lean/MeterReplay.lean",
                  "profiles/meter/device.rs", "profiles/meter/corpus.rs",
                  "tools/verification.py", "tools/verify.py", "tests/test_interface.py",

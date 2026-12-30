@@ -193,6 +193,8 @@ def validate_run(record):
     for name in ("r0.cold", "r0.stored", "r0.migrate", "r0.evaluate"):
         require(all(observed[name][key] == context[key] for key in ("plan", "packet", "proof_bytes")),
                 "inconsistent R0 measurement")
+    from tools import meter_stream
+    meter_stream.validate(observed)
     from tools.construction_checks import validate_measurement
     validate_measurement(observed)
     require(observed["r0.plan"]["plan"] == context["plan"]
