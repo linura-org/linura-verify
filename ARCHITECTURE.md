@@ -204,7 +204,7 @@ A layer identifies a kind of claim. An unsafe concurrent queue, for instance, ne
 | L7 · Temporal correctness | Prove state transitions, rollback, crash consistency and recovery. | Durable writes, torn records, restarts, duplicate messages, reordering, partitions and clocks. Safety and progress need separate arguments. |
 | L8 · Compiler correctness | Show that each transformation preserves the behavior required by the specification. | Source and intermediate semantics, optimizations, errors and the observations each pass preserves. |
 | L9 · Binary correctness | Connect the verified source to the machine code that will run. | Object files, linker, relocation, loaded image, entry state, instruction set and runtime dependencies. |
-| L10 · Environmental correctness | Establish the conditions under which the system claim holds. | Hardware, OS, drivers, external calls, side effects and observable events. Identify every assumption that remains trusted. |
+| L10 · Environmental correctness | Establish the conditions under which the system claim holds. | Hardware, OS, drivers, external calls, side effects and observable events. Identify every assumption that remains trusted. [G1](docs/decisions/0054-workgroup.md) checks abstract launch and barrier rules on the CPU. Device correspondence remains open. |
 
 ### Layer coverage
 
