@@ -241,6 +241,7 @@ Run these experiments independently using the [existing component proofs](#compo
 | Does integration catch an incompatible component? | A and F reuse the A3 and F1 controls. | Compare local checks alone with the composed theorem on the same incompatible interfaces. Show the exact missing implication. Restore the compatible provider and reproduce the external guarantee. |
 | Does selective replay save work without changing the result? | I pairs [Q14](#selective-replay) with full replay on a real dependency graph. | Change a private fact, change a shared definition and remove an import in separate runs. Require identical decisions and reasons. Compare total cost including invalidation, fallback and repair. Publish regressions. |
 | Did a refinement reduce trust? | J runs its trusted step replacement experiment above. | Compare the before and after [trust inventories](ARCHITECTURE.md#trusted-computing-base) for the same claim. Identify shared dependencies and any new premises that weaken the result. |
+| Can a checker step be replaced safely? | J uses the bounded trust-refinement experiment. | Missing certificates remain inconclusive; changed outputs, scope drift, dependency cycles and new required premises are invalid. Equivalent observations remain diagnostic. |
 
 ### Workloads beyond arithmetic
 

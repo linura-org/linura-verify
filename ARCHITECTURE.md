@@ -128,7 +128,7 @@ The [J2 reference checks](docs/decisions/0011-admission-model.md#j2-reference-bi
 - **Policy.** Prove that each accepted finding binds to the submitted evidence and an eligible checker. A missing premise, a revoked dependency or a conflict precludes acceptance. Prove the specified disposition precedence for mixed failures.
 - **Decoding.** Prove separately that decoding preserves the identities and meaning of valid records and that malformed bytes cannot lead to acceptance.
 
-Run the [existing vectors](contracts/vectors/README.md) and mutations through the model and the implementation. Compare dispositions and reasons, minimize disagreements and keep the failing inputs. Keep the decoder and decision code in the trusted base until a checked refinement connects them to the model. Replaying with a second kernel addresses a different risk. Both kernels can still share a faulty statement generator.
+Run the [existing vectors](contracts/vectors/README.md) and mutations through the model and the implementation. Compare dispositions and reasons, minimize disagreements and keep the failing inputs. Keep the decoder and decision code in the trusted base until a checked refinement connects them to the model. Replaying with a second kernel addresses a different risk. The trusted-step refinement experiment in docs/decisions/0075-trust-refinement.md records changed and shared dependencies, rejects new premises, and requires independently replayed bounded observations before reporting equivalence. Both kernels can still share a faulty statement generator.
 
 ## Specifications and change control
 
