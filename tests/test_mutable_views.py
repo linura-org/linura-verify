@@ -63,7 +63,10 @@ class MutableViewsTests(unittest.TestCase):
         self.assertIsNone(read(dead, token, 0))
 
     def test_invalid_ranges_values_and_identity_fail_closed(self):
-        for start, count in ((-1, 0), (0, -1), (5, 0), (4, 1)):
+        for start, count in ((-1, 0), (0, -1)):
+            with self.subTest(start=start, count=count), self.assertRaises(ValueError):
+                acquire(self.owner, start, count)
+        for start, count in ((5, 0), (4, 1)):
             with self.subTest(start=start, count=count):
                 token, unchanged = acquire(self.owner, start, count)
                 self.assertIsNone(token)
