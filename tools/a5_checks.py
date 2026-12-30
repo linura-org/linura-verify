@@ -79,18 +79,15 @@ def rust_axis(ty, values):
     return "[" + ",".join(f"{v}{ty}" for v in values) + "]"
 
 
-def driver(order, cases, spec_table=SPEC, *, keyed=False):
+def driver(order, cases, spec_table=SPEC, *, observe=None):
     lines = ["#![forbid(unsafe_code)]", "use std::io::Write;", 'include!("lib.rs");',
              "fn main() { let mut out = Vec::new(); std::panic::set_hook(Box::new(|_| {}));"]
     for name, axes in zip(order, cases, strict=True):
         result, args, _ = spec_table[name]
         for i, (ty, axis) in enumerate(zip(args, axes, strict=True)):
             lines.append(f"for x{i} in {rust_axis(ty, axis)} {{")
-        if keyed:
-            lines.append(f'write!(&mut out, "{name} ").unwrap();')
-            for i, ty in enumerate(args):
-                value = f"u8::from(x{i})" if ty == "bool" else f"x{i}"
-                lines.append('write!(&mut out, "{} ", ' + value + ').unwrap();')
+        before, faults = observe(name, args) if observe else ([], [])
+        lines.extend(before)
         call = name + "(" + ",".join(f"x{i}" for i in range(len(args))) + ")"
         if result == "()":
             call = "{ " + call + "; 0 }"
@@ -98,7 +95,7 @@ def driver(order, cases, spec_table=SPEC, *, keyed=False):
             call = f"u8::from({call})"
         lines.extend(["match std::panic::catch_unwind(|| " + call + ") {",
                       'Ok(v) => writeln!(&mut out, "{}", v).unwrap(),',
-                      'Err(_) => writeln!(&mut out, "fault").unwrap(),', "}", "}" * len(args)])
+                      *faults, 'Err(_) => writeln!(&mut out, "fault").unwrap(),', "}", "}" * len(args)])
     return [*lines, "std::io::stdout().write_all(&out).unwrap(); }"]
 
 
@@ -243,5 +240,5 @@ def exercise(work, stage, build, isolated, execute, run, parent):
     from tools import a7
     a7.exercise(work, stage, build, execute, run, checker)
     from tools import scalar_pairs
-    scalar_pairs.exercise(work, stage, execute, run, checker)
+    scalar_pairs.exercise(work, stage, isolated, execute, run, checker)
     return result, dict(lowered, cases=result["cases"], corpus=result["corpus"])
