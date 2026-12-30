@@ -156,7 +156,7 @@ def doctor(*, replay_only=False):
                  "tests/test_image_imports.py",
                  "lean/StatementBinding.lean", "tools/statement_checks.py", "lean/StatementConstruction.lean",
                  "lean/StatementConstructionTests.lean", "tools/construction_checks.py",
-                 "tools/benchmark.py", "tests/test_benchmark.py",
+                 "tools/benchmark.py", "tools/budget.py", "tests/test_benchmark.py",
                  "tools/measurement_scope.py", "tests/test_measurement_scope.py",
                  "tools/d1.py", "tests/test_d1.py", "lean/D1.lean", "lean/D1Replay.lean", "lean/D1Tests.lean",
                  "lean/OwnedBuffer.lean", "lean/OwnedBufferTests.lean", "tools/owned_buffer.py",
