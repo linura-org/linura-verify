@@ -804,6 +804,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
                                        "--frozen", limit=1024 * 1024)), root)
         from tools import meter
         meter.exercise(root, out / "meter", run)
+        from tools import prefix_log
+        prefix_log.exercise(compiler, root, out / "prefix-log")
         run("cargo", "fmt", "--all", "--", "--check")
         run("cargo", "clippy", "--frozen", "--workspace", "--all-targets", "--", "-D", "warnings")
         for profile in ("debug", "release"):

@@ -306,6 +306,8 @@ Independent reproduction uses a clean host, separately obtained inputs and a con
 
 The [research milestone](ROADMAP.md#research-milestone) concerns reproducibility of a stated result, including a negative result. It creates no admission status, deployment permission or prerequisite for unrelated profiles. Production use follows [release qualification](docs/qualification.md#1-maturity-and-release-evidence) for the exact supported configuration.
 
+The [append log model](docs/decisions/0047-prefix-recovery.md) checks recovery under repeated crashes. An ordered durable write precedes each atomic publication. Physical storage and the offline evidence store require their own checks.
+
 ## Runtime assumptions
 
 The [byte meter](docs/decisions/0038-meter-traces.md) demonstrates why delivery assumptions matter. Every complete frame advances the trace once, including a duplicate input. The device theorem requires ordered, serial delivery and an available reply channel.
