@@ -12,6 +12,8 @@ python3 -I -B tools/extract.py profiles/a4 --entry twice --entry backward::pair
 
 Point the command at a directory containing `lib.rs` and only its module sources. Repeat `--entry` for each requested root. Names are relative to the crate root. The command reads data only. It emits one JSON object on success. On failure it exits with a diagnostic and emits no partial graph. A root selects a function for analysis and need not be a public API.
 
+For machine-readable errors, add `--diagnostics json` to the [A4 or A5 extraction command](0024-extraction-diagnostics.md). Source errors include the crate-relative file and byte offset on stderr.
+
 The [extractor](../../tools/a4.py) retains every function, even disconnected ones. The report contains ordered roots, exact file references, declaration and use spans, call sites, dependency order and a typed-table input. Offsets are half-open byte ranges in the original UTF-8 file. Call sites name the callee path and list operand slots. Each function starts with slots 0 and 1. Inner calls execute left to right before the enclosing call. Each non-tail return appends one slot. The table numbers callees in dependency order. For each root, `reachable` lists its own index and every transitive callee index in that order. Use `order` to look up their qualified names. An arithmetic leaf records its parameters, locals and expression tree.
 
 ## Supported grammar

@@ -1,7 +1,8 @@
-"""Cross-check reviewed A5 signatures under the pinned Rust and Lean toolchains."""
+"""Cross-check reviewed scalar profiles under the pinned Rust and Lean toolchains."""
 
 from copy import deepcopy
 from hashlib import sha256
+import json
 from itertools import product
 from math import prod
 
@@ -27,18 +28,18 @@ SPEC = {
 }
 
 
-def signature_check(plan):
-    require(set(plan["order"]) == set(SPEC) and len(plan["order"]) == len(SPEC), "wrong A5 scope")
+def signature_check(plan, spec_table=SPEC):
+    require(set(plan["order"]) == set(spec_table) and len(plan["order"]) == len(spec_table), "wrong scalar scope")
     for name in plan["order"]:
-        result, args, _ = SPEC[name]
+        result, args, _ = spec_table[name]
         require(plan["functions"][name]["signature"] == dict(result=result, parameters=list(args)),
-                "A5 signature changed")
+                "scalar signature changed")
 
 
-def grids(order):
+def grids(order, spec_table=SPEC):
     cases, exhaustive = [], []
     for name in order:
-        _, args, _ = SPEC[name]
+        _, args, _ = spec_table[name]
         domains = [a5.bounds(ty) for ty in args]
         full = prod(hi - lo + 1 for lo, hi in domains) <= 131072
         if full:
@@ -53,11 +54,11 @@ def grids(order):
     return cases, exhaustive
 
 
-def oracle(order, cases):
+def oracle(order, cases, spec_table=SPEC):
     values, counts = bytearray(), {"overflow": 0, "underflow": 0}
     for name, axes in zip(order, cases, strict=True):
-        result, args, spec = SPEC[name]
-        require(len(args) == len(axes) and all(axes), "missing A5 input domain")
+        result, args, spec = spec_table[name]
+        require(len(args) == len(axes) and all(axes), "missing scalar input domain")
         lo, hi = a5.bounds(result)
         for inputs in product(*axes):
             n = spec(*inputs)
@@ -78,11 +79,11 @@ def rust_axis(ty, values):
     return "[" + ",".join(f"{v}{ty}" for v in values) + "]"
 
 
-def driver(order, cases):
+def driver(order, cases, spec_table=SPEC):
     lines = ["#![forbid(unsafe_code)]", "use std::io::Write;", 'include!("lib.rs");',
              "fn main() { let mut out = Vec::new(); std::panic::set_hook(Box::new(|_| {}));"]
     for name, axes in zip(order, cases, strict=True):
-        result, args, _ = SPEC[name]
+        result, args, _ = spec_table[name]
         for i, (ty, axis) in enumerate(zip(args, axes, strict=True)):
             lines.append(f"for x{i} in {rust_axis(ty, axis)} {{")
         call = name + "(" + ",".join(f"x{i}" for i in range(len(args))) + ")"
@@ -140,56 +141,95 @@ def audit(work, isolated, rows, subject):
     return report, lowered
 
 
-def exercise(work, stage, build, isolated, execute, run, parent):
-    folder = native.ROOT / "profiles/a5"
-    crate = work / "a5"
+def fixture(work, run, name, profile, spec_table):
+    folder, crate = native.ROOT / "profiles" / name, work / name
     crate.mkdir()
-    with phase("a5.extract", entries=len(SPEC)):
+    with phase(name + ".extract", entries=len(spec_table)):
         files = a4.read_crate(folder)
-        require(set(files) == {"lib.rs"}, "unreviewed A5 source")
+        require(set(files) == {"lib.rs"}, f"unreviewed {name} source")
         source = crate / "lib.rs"
         source.write_bytes(files["lib.rs"])
-        plan = a5.extract(a4.read_crate(crate), list(SPEC))
-        signature_check(plan)
+        plan = profile.extract(a4.read_crate(crate), list(spec_table))
+        signature_check(plan, spec_table)
         flags = r0.compiler_flags(native.HOST)
         run("rustc", *flags, "lib.rs", "-o", "lib.rmeta", cwd=crate)
-        require((crate / "lib.rmeta").stat().st_size > 0, "missing A5 metadata")
-    for module in f3.MODULES:
-        build(module)
-    for module in ("A5Corpus", "A5Replay", "A5SourceReplay"):
-        stage(module)
-    inputs = {f"lean/{m}.lean": (work / f"{m}.lean").read_bytes()
-              for m in (*f3.MODULES, "A5Corpus", "A5Replay", "A5SourceReplay")}
-    for key in ("tools/a4.py", "tools/a5.py", "tools/a5_checks.py", "tools/f3.py"):
-        inputs[key] = (native.ROOT / key).read_bytes()
-    checker = replay.identity(dict(inputs, parent=parent.encode("ascii")))
-    subject = replay.identity(dict(checker=checker.encode("ascii"), graph=canonical(plan), flags=canonical(flags)))
-    f3.exercise_calls(work, execute)
+        require((crate / "lib.rmeta").stat().st_size > 0, f"missing {name} metadata")
+
+    def confirm():
+        staged = storage.read_regular(source, r0.MAX_SOURCE, f"{name} source")
+        require(files == a4.read_crate(folder) == {"lib.rs": staged}
+                and plan == profile.extract(files, list(spec_table)), f"{name} source changed")
+
+    return plan, flags, confirm
+
+
+def corpus(work, execute, run, name, spec_table, plan, subject):
     order = plan["order"]
     (work / "expected.json").write_bytes(canonical(plan["program"]))
-    cases, full = grids(order)
-    expected, faults = oracle(order, cases)
+    cases, full = grids(order, spec_table)
+    expected, faults = oracle(order, cases, spec_table)
     count = expected.count(b"\n")
-    with phase("a5.corpus", subject=subject, cases=count):
+    with phase(name + ".corpus", subject=subject, cases=count):
         grids_path = work / "grids.json"
         grid_data = canonical(cases)
         grids_path.write_bytes(grid_data)
-        actual = execute("A5Corpus.lean", cwd=work, limit=len(expected))
-        require(actual == expected, "A5 interpreter disagreement")
+        actual = execute(name.upper() + "Corpus.lean", cwd=work, limit=len(expected))
+        require(actual == expected, f"{name} interpreter disagreement")
         rust = expected.replace(b"overflow", b"fault").replace(b"underflow", b"fault")
-        for observed in a1.rust_outputs(run, crate, driver(order, cases), len(rust)):
-            require(observed == rust, "A5 Rust disagreement")
-        require(storage.read_regular(grids_path, len(grid_data), "A5 grid") == grid_data
-                and native.read_packet(work / "expected.json", completed=True) == canonical(plan["program"]), "A5 workload changed")
+        for observed in a1.rust_outputs(run, work / name, driver(order, cases, spec_table), len(rust)):
+            require(observed == rust, f"{name} Rust disagreement")
+        require(storage.read_regular(grids_path, len(grid_data), f"{name} grid") == grid_data
+                and native.read_packet(work / "expected.json", completed=True) == canonical(plan["program"]),
+                f"{name} workload changed")
+    return dict(exhaustive=full, cases=count, faults=faults, corpus=sha256(actual).hexdigest())
+
+
+def exercise(work, stage, build, isolated, execute, run, parent):
+    from tools import a6, a6_checks
+
+    inputs = {}
+
+    def prepare(name, profile, spec_table, modules, scripts, tools):
+        plan, flags, confirm = fixture(work, run, name, profile, spec_table)
+        for module in modules:
+            build(module)
+        for module in scripts:
+            stage(module)
+        for module in (*modules, *scripts):
+            inputs[f"lean/{module}.lean"] = (work / f"{module}.lean").read_bytes()
+        for key in tools:
+            inputs[key] = (native.ROOT / key).read_bytes()
+        checker = replay.identity(dict(inputs, parent=parent.encode("ascii")))
+        subject = replay.identity(dict(checker=checker.encode("ascii"), graph=canonical(plan), flags=canonical(flags)))
+        return plan, confirm, checker, subject
+
+    def finish(confirm):
+        confirm()
+        for key, value in inputs.items():
+            require(storage.read_regular(native.ROOT / key, len(value), "scalar checker") == value,
+                    "changed scalar checker")
+
+    plan, confirm, checker, subject = prepare(
+        "a5", a5, SPEC, (*f3.MODULES, "ScalarCorpus"), ("A5Corpus", "A5Replay", "A5SourceReplay"),
+        ("tools/a4.py", "tools/a5.py", "tools/a5_checks.py", "tools/f3.py"))
+    f3.exercise_calls(work, execute)
+    order = plan["order"]
+    result = corpus(work, execute, run, "a5", SPEC, plan, subject)
     with phase("a5.replay", subject=subject, entries=len(order)):
         report, lowered = audit(work, isolated, plan["program"], subject)
     require(native.read_packet(work / "expected.json", completed=True) == canonical(plan["program"]),
             "changed A5 program after replay")
-    staged = storage.read_regular(source, r0.MAX_SOURCE, "A5 source")
-    require(files == a4.read_crate(folder) == {"lib.rs": staged}
-            and plan == a5.extract(files, list(SPEC)), "A5 source changed")
-    for key, value in inputs.items():
-        require(storage.read_regular(native.ROOT / key, len(value), "A5 checker") == value, "changed A5 checker")
-    result = dict(profile=a5.PROFILE, subject=subject, checker=checker, report=report, exhaustive=full,
-                  cases=count, faults=faults, corpus=sha256(actual).hexdigest())
-    return result, dict(lowered, cases=count, corpus=result["corpus"])
+    result.update(profile=a5.PROFILE, subject=subject, checker=checker, report=report)
+    finish(confirm)
+
+    plan, confirm, checker, subject = prepare(
+        "a6", a6, a6_checks.SPEC, ("A6", "A6Codec"), ("A6Corpus", "A6Replay"), ("tools/a6.py", "tools/a6_checks.py"))
+    guarded = corpus(work, execute, run, "a6", a6_checks.SPEC, plan, subject)
+    guarded.update(profile=a6.PROFILE, subject=subject, checker=checker)
+    with phase("a6.replay", subject=subject, entries=len(plan["order"])):
+        guarded["report"] = a6_checks.audit(work, isolated, plan["program"])
+    require(native.read_packet(work / "expected.json", completed=True) == canonical(plan["program"]),
+            "changed A6 program after replay")
+    finish(confirm)
+    print("A6 guarded returns " + json.dumps(guarded, sort_keys=True), flush=True)
+    return result, dict(lowered, cases=result["cases"], corpus=result["corpus"])
