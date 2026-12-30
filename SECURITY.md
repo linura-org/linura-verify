@@ -40,6 +40,8 @@ Select the [J14 stack decoder](docs/decisions/0056-image-imports.md) only for I5
 
 For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the active policy directory, operator-selected identities and clock separately from stored evidence. Keep the checkout and toolchain stable during evaluation. Only the consumer may activate policy. Never restore trust from a candidate bundle. Loss or rollback of the trusted host requires independent recovery.
 
+Treat [portable envelopes](docs/decisions/0076-portable-bundle-evolution.md) as untrusted metadata. Retain the original bytes and verify the exact migration against an independently replayed bundle. Never interpret annotation data as a checker selection, payload path, trust snapshot or decision. A transport comparison alone cannot establish proof validity.
+
 The [ownership experiment](docs/decisions/0049-owned-buffer.md) runs only the reviewed safe buffer, local driver and deliberate transfer and cleanup faults. Keep the sources under checkout control. Assume normal return and nonpanicking destructors. Drop logs cannot authorize an arbitrary destructor or establish safety on unwind.
 
 The [buffer checks](docs/decisions/0041-fixed-buffer.md) run only the reviewed pair of Rust files and two local fault variants. Keep the fixture directory and build inputs under consumer control. The model, corpus and address observations give no authority to run another implementation or certify unsafe code.
