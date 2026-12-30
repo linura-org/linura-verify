@@ -62,17 +62,19 @@ class MutableViewsTests(unittest.TestCase):
         self.assertIsNone(acquire(dead, 0, 1)[0])
         self.assertIsNone(read(dead, token, 0))
 
-    def test_invalid_ranges_values_and_identity_are_rejected(self):
+    def test_invalid_ranges_values_and_identity_fail_closed(self):
         for start, count in ((-1, 0), (0, -1), (5, 0), (4, 1)):
-            with self.subTest(start=start, count=count), self.assertRaises(ValueError):
-                acquire(self.owner, start, count)
+            with self.subTest(start=start, count=count):
+                token, unchanged = acquire(self.owner, start, count)
+                self.assertIsNone(token)
+                self.assertEqual(unchanged, self.owner)
         with self.assertRaises(ValueError):
             initial(1, [256])
-        with self.assertRaises(ValueError):
-            write(self.owner, None, 0, 1)
+        self.assertIsNone(write(self.owner, None, 0, 1))
 
     def test_subject_identity_changes_on_semantic_state_change(self):
         token, changed = acquire(self.owner, 0, 1)
+        self.assertIsNotNone(token)
         self.assertNotEqual(subject(self.owner), subject(changed))
         self.assertEqual(FORMAT, "linura-verify.mutable-views/v1")
 
