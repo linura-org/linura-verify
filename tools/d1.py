@@ -2,13 +2,10 @@
 
 import json
 
-from tools import a1, f3, native, replay, storage
+from tools import a1, d2, f3, native, replay, storage
 from tools.benchmark import phase
 from tools.evidence import canonical, reference
 from tools.repository import require
-
-PROFILE = "D1/v1"
-MODULE = "D1Replay.lean"
 
 
 def propose(entries):
@@ -49,30 +46,42 @@ def propose(entries):
 def audit(report, bounds):
     require(type(report) is dict and set(report) == {"bounds", "axioms"}
             and canonical(report["bounds"]) == canonical(bounds) and replay.allowed_axioms(report["axioms"]),
-            "wrong D1 inventory")
+            "wrong resource inventory")
 
 
 def exercise(work, stage, build, isolated, rows, lowered, parent):
-    build("D1")
-    build("D1Tests")
-    stage("D1Replay")
-    inputs = {f"lean/{name}": (work / name).read_bytes() for name in ("D1.lean", "D1Tests.lean", MODULE)}
-    inputs["tools/d1.py"] = (native.ROOT / "tools/d1.py").read_bytes()
+    inputs = {}
+    profiles = (("D1", propose, ("work", "frames")), ("D2", d2.propose, ("operands", "live_frames")))
+    for kind, proposal, names in profiles:
+        build(kind)
+        if kind == "D1":
+            build("ResourceReplay")
+        build(kind + "Tests")
+        stage(kind + "Replay")
+        for module in ("ResourceReplay", kind, kind + "Tests", kind + "Replay"):
+            inputs[f"lean/{module}.lean"] = (work / f"{module}.lean").read_bytes()
+        path = f"tools/{kind.lower()}.py"
+        inputs[path] = (native.ROOT / path).read_bytes()
+        check_bounds(work, isolated, rows, lowered, parent, inputs, kind, proposal, names)
+
+
+def check_bounds(work, isolated, rows, lowered, parent, inputs, kind, proposal, names):
+    module = kind + "Replay.lean"
     checker = replay.identity(dict(inputs, parent=parent.encode("ascii")))
     path = work / "scalar.f3"
-    image = storage.read_regular(path, native.MAX_PACKET, "D1 image")
-    require(reference("artifact", image) == lowered["image"], "D1 target changed")
-    require(native.read_packet(work / "expected.json", completed=True) == canonical(rows), "D1 source changed")
+    image = storage.read_regular(path, native.MAX_PACKET, f"{kind} image")
+    require(reference("artifact", image) == lowered["image"], f"{kind} target changed")
+    require(native.read_packet(work / "expected.json", completed=True) == canonical(rows), f"{kind} source changed")
     entries = f3.inspect(image, rows)
-    bounds = propose(entries)
+    bounds = proposal(entries)
     packet = canonical(bounds)
-    require(len(packet) <= native.MAX_PACKET, "oversized D1 bounds")
+    require(len(packet) <= native.MAX_PACKET, f"oversized {kind} bounds")
 
-    def reject(data, error="D1 resources: kernel rejected proof"):
-        a1.replay_packet(work, isolated, MODULE, data, error)
+    def reject(data, error=f"{kind} resources: kernel rejected proof"):
+        a1.replay_packet(work, isolated, module, data, error)
 
-    with phase("d1.controls", checker=checker):
-        reject(packet + b" ", "noncanonical D1 bounds")
+    with phase(kind.lower() + ".controls", checker=checker):
+        reject(packet + b" ", f"noncanonical {kind} bounds")
         reject(canonical(bounds[:-1]))
         for metric in (0, 1):
             # Test the largest charge. An all-zero metric must also match exactly.
@@ -80,21 +89,32 @@ def exercise(work, stage, build, isolated, rows, lowered, parent):
             row = max(altered, key=lambda pair: pair[metric])
             row[metric] = row[metric] - 1 if row[metric] else 1
             reject(canonical(altered))
+        if kind == "D2":
+            cumulative = canonical(propose(entries))
+            if cumulative != packet:
+                reject(cumulative)
         # An image with identical costs still has to implement the same program.
         try:
-            entries[0][0] += "_other"
+            if kind == "D2":
+                d2.substitute(entries)
+            else:
+                entries[0][0] += "_other"
+            require(proposal(entries) == bounds and f3.HEADER + canonical(entries) != image,
+                    "ineffective resource substitution")
             path.write_bytes(f3.HEADER + canonical(entries))
             reject(packet)
         finally:
             path.write_bytes(image)
-    with phase("d1.replay", checker=checker, subject=lowered["subject"], image=lowered["image"], entries=len(rows)):
-        report = a1.replay_packet(work, isolated, MODULE, packet)
+    with phase(kind.lower() + ".replay", checker=checker, subject=lowered["subject"],
+               image=lowered["image"], entries=len(rows)):
+        report = a1.replay_packet(work, isolated, module, packet)
         audit(report, bounds)
-    require(storage.read_regular(path, native.MAX_PACKET, "D1 image") == image
-            and native.read_packet(work / "expected.json", completed=True) == canonical(rows), "changed D1 inputs")
+    require(storage.read_regular(path, native.MAX_PACKET, f"{kind} image") == image
+            and native.read_packet(work / "expected.json", completed=True) == canonical(rows), f"changed {kind} inputs")
     for key, raw in inputs.items():
-        require(storage.read_regular(native.ROOT / key, len(raw), "D1 checker") == raw, "changed D1 checker")
-    result = dict(profile=PROFILE, checker=checker, subject=lowered["subject"], image=lowered["image"],
-                  axioms=report["axioms"], entries=[dict(name=row[0], work=w, frames=f)
-                                                  for row, (w, f) in zip(rows, bounds, strict=True)])
-    print("D1 resources " + json.dumps(result, sort_keys=True), flush=True)
+        require(storage.read_regular(native.ROOT / key, len(raw), f"{kind} checker") == raw, f"changed {kind} checker")
+    records = [dict(name=row[0], **dict(zip(names, pair, strict=True)))
+               for row, pair in zip(rows, bounds, strict=True)]
+    result = dict(profile=kind + "/v1", checker=checker, subject=lowered["subject"], image=lowered["image"],
+                  axioms=report["axioms"], entries=records)
+    print(kind + " resources " + json.dumps(result, sort_keys=True), flush=True)

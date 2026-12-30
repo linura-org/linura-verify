@@ -174,11 +174,15 @@ def validate_run(record):
 
 
 def validate_resources(observed):
-    require({"d1.controls", "d1.replay"} <= observed.keys(), "missing D1 resource checks")
-    expected = dict(checker=observed["d1.controls"]["checker"], entries=observed["a5.replay"]["entries"],
-                    subject=observed["f3.replay"]["subject"], image=observed["f3.replay"]["image"])
-    require(comparable(observed["d1.replay"]) == comparable(expected)
-            and expected["subject"] == observed["a5.replay"]["subject"], "D1 measurement scope changed")
+    for profile in ("d1", "d2"):
+        controls, replay = profile + ".controls", profile + ".replay"
+        require({controls, replay} <= observed.keys(), f"missing {profile.upper()} resource checks")
+        expected = dict(checker=observed[controls]["checker"], entries=observed["a5.replay"]["entries"],
+                        subject=observed["f3.replay"]["subject"], image=observed["f3.replay"]["image"])
+        require(comparable(observed[replay]) == comparable(expected)
+                and expected["subject"] == observed["a5.replay"]["subject"], f"{profile.upper()} measurement scope changed")
+    require(observed["d1.controls"]["checker"] != observed["d2.controls"]["checker"],
+            "shared identity for different resource checkers")
 
 
 def _worker():
