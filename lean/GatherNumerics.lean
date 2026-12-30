@@ -72,4 +72,39 @@ theorem independent {other : List Event} {t : State Byte}
     (a : run k events = .ok s) (b : run k other = .ok t) (i : Nat) :
     post k s i = post k t i := (postExact a i).trans (postExact b i).symm
 
+def fits : Option Reading → Bool
+  | none => false
+  | some r =>
+    match r.checked with
+    | .value _ => true
+    | .doubleOverflow => false
+    | .sumOverflow => false
+
+def allFit (k : Launch Byte) (s : State Byte) :=
+  below k.input.length (fun i => fits (post k s i))
+
+theorem laneFits (ok : run k events = .ok s) (i : Nat) (active : i < k.input.length) :
+    fits (post k s i) = true ↔ total k.input[i] (neighbour k i) < 256 := by
+  rw [postExact ok, dite_eq_left active]
+  generalize k.input[i] = x
+  generalize neighbour k i = y
+  unfold ideal
+  by_cases h : x.val + x.val < 256
+  · rw [ite_eq_left h]
+    by_cases small : total x y < 256
+    · rw [dite_eq_left small]
+      exact ⟨fun _ => small, fun _ => rfl⟩
+    · rw [dite_eq_right small]
+      exact ⟨fun h => False.elim (Bool.noConfusion h), fun p => False.elim (small p)⟩
+  · rw [ite_eq_right h]
+    exact ⟨fun h => False.elim (Bool.noConfusion h),
+      fun p => False.elim (h (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) p))⟩
+
+theorem allFitExact (ok : run k events = .ok s) :
+    allFit k s = true ↔ ∀ (i : Nat) (h : i < k.input.length),
+      total k.input[i] (neighbour k i) < 256 := by
+  rw [allFit, belowExact]
+  exact ⟨fun all i h => (laneFits ok i h).mp (all i h),
+         fun all i h => (laneFits ok i h).mpr (all i h)⟩
+
 end GatherNumerics

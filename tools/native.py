@@ -809,6 +809,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         from tools import shared_views
         shared_views.exercise(compiler, root, out / "borrow", run, env)
         run("rustc", "-vV")
+        from tools import gather_numerics
+        gather_numerics.exercise(compiler, root, out / "gather-numerics", run)
         from tools import workgroup
         workgroup.exercise(compiler, root, out / "grid")
         check_version("cargo", f"cargo {rust} ", env, root)
