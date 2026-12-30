@@ -11,6 +11,7 @@ Run [continuous experimental validation](ARCHITECTURE.md#continuous-experimental
 | Area | Evidence in the repository | Limit and next step |
 | --- | --- | --- |
 | S0 · Records and build | [Two encoders](tests/test_evidence.py) check the v1 vectors. [CI](.github/workflows/ci.yml) provisions tools, then runs the build without network access. | The vectors exercise a fixed vocabulary. The [local migration](docs/decisions/0010-local-trust.md) keeps v1 records intact. Portable bundle evolution remains open. |
+| A, B, D · Fixed-capacity buffer | [Initialized storage](docs/decisions/0041-fixed-buffer.md) preserves prior reads and the full state on rejection, with a bound on push sequences. | The safe Rust fixture has differential tests. Allocation accounting, destruction and an unsafe implementation remain open. |
 | A, D · Binary parser | [Immutable views](docs/decisions/0030-length-field.md) give exact payload and remainder bounds. Lean proves the error order and a seven-step work limit. | The Rust implementation has differential tests. A checked Rust mapping, lifetime semantics and native bounds remain open. |
 | S1 · Model | [Lean proofs](lean/ArithmeticProofs.lean) cover both arithmetic models. [Replay tests](lean/ReplayTests.lean) challenge the expected statements and axioms. | Replay runs without the producer but uses the same Lean kernel. Track J evaluates a second kernel separately from the admission rules. |
 | S1 · Proof workers | [Scripted assembly](docs/decisions/0032-frozen-goals.md) compares bounded attempts against the same three consumer goals and repeats replay after producer removal. | Both paths share the authored lemmas. Human effort and independent discovery remain unmeasured. |
@@ -204,7 +205,7 @@ Start with the parser and develop the buffer against shared bounds and borrowing
 | Workload | Track | First experiment |
 | --- | --- | --- |
 | [Binary parser](docs/decisions/0030-length-field.md) | A, D | For a length-prefixed field, prove termination, safe indexing and overflow-free length checks on every admitted slice. Return the specified payload and exact consumed length or the specified error. Reject truncation and length overflow. Test empty inputs, maximum lengths and trailing data. State the work bound in the model's units. |
-| Fixed-capacity buffer | A, B, D | Start with safe indexing, initialized elements and a capacity invariant. Prove that a failed push leaves the full buffer intact. Reuse the contract for the L3 implementation and measure allocation behavior on failure. |
+| [Fixed-capacity buffer](docs/decisions/0041-fixed-buffer.md) | A, B, D | Start with safe indexing, initialized elements and a capacity invariant. Prove that a failed push leaves the full buffer intact. Reuse the contract for the L3 implementation and measure allocation behavior on failure. |
 | Concurrent queue | C | Reuse the L5 history and duplicate-removal case. Vary the schedule and disclose bounds and fairness separately. |
 | Crash-recoverable log | E | Reuse the L7 log and interrupt recovery a second time. Compare observed prefixes with the model. |
 | Embedded state machine | E1–E4 | Start with reset and repeated-input traces from the [device case study](#embedded-system-case-study). Remove a reset transition and require the trace check to fail. |
