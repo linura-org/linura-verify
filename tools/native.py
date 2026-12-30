@@ -804,9 +804,13 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         length_field.exercise(compiler, root, out / "parser", run)
         from tools import field_sequence
         field_sequence.exercise(compiler, root, out / "sequences", run)
+        from tools import helper_lifetime
+        helper_lifetime.exercise(compiler, root, out / "lifetime", run)
         from tools import shared_views
         shared_views.exercise(compiler, root, out / "borrow", run, env)
         run("rustc", "-vV")
+        from tools import workgroup
+        workgroup.exercise(compiler, root, out / "grid")
         check_version("cargo", f"cargo {rust} ", env, root)
         from tools import f4
         f4.exercise(compiler, root, out / "a1")

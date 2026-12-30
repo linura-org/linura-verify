@@ -168,24 +168,100 @@ theorem reached (laws : Laws c) {es} (got : c.acquire = some a)
   simp only [check, Bool.not_true, Bool.false_eq_true, ↓reduceIte, got, allowed,
     exactRun.mpr steps, atUse laws got steps]
 
-theorem violation (laws : Laws c) {r : Route} (bad : check c p r = .released) :
+theorem resolved (laws : Laws c) {r : Route} (answer : Bool)
+    (reported : check c p r = if answer then .usable else .released) :
     ∃ a b, r.enters = true ∧ c.acquire = some a ∧ Execution c p a r.schedule b ∧
-      c.usable b = false ∧ survives r.schedule = false := by
+      c.usable b = answer ∧ survives r.schedule = answer := by
   cases r with
   | mk enters es =>
     cases enters with
-    | false => cases bad
+    | false => cases answer <;> cases reported
     | true =>
       cases got : c.acquire with
-      | none => simp only [check, got] at bad; cases bad
+      | none => simp only [check, got] at reported; cases answer <;> cases reported
       | some s =>
         cases result : run c p s es with
-        | none => simp only [check, got, result, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at bad; split at bad <;> cases bad
+        | none =>
+          simp only [check, got, result, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at reported
+          split at reported <;> cases answer <;> cases reported
         | some t =>
           have ex := exactRun.mp result
-          rw [reached laws got ex] at bad
-          cases live : survives es with
-          | true => rw [live] at bad; cases bad
-          | false => exact ⟨s, t, rfl, rfl, ex, (atUse laws got ex).trans live, rfl⟩
+          rw [reached laws got ex] at reported
+          have live : survives es = answer := by
+            cases h : survives es <;> rw [h] at reported <;> cases answer <;> first | rfl | cases reported
+          exact ⟨s, t, rfl, rfl, ex, (atUse laws got ex).trans live, live⟩
+
+def ordered (rs : List Route) := !rs.isEmpty && rs.all Route.enters
+
+-- Direct induction avoids extending the axiom allowance for list lemmas.
+private theorem allTrue {α : Type} (f : α → Bool) (xs : List α) :
+    xs.all f = true ↔ ∀ x ∈ xs, f x = true := by
+  induction xs with
+  | nil => exact ⟨fun _ _ h => (by cases h), fun _ => rfl⟩
+  | cons x xs ih =>
+    rw [List.all_cons, Bool.and_eq_true, ih]
+    constructor
+    · intro h y mem
+      cases mem with
+      | head => exact h.1
+      | tail _ rest => exact h.2 _ rest
+    · intro h
+      exact ⟨h x (.head _), fun y mem => h y (.tail _ mem)⟩
+
+private theorem noAcquire (es : List Event) :
+    Point.acquire ∉ es.map Point.effect ++ [.resume] := by
+  induction es with
+  | nil => intro h; cases h with | tail _ h => cases h
+  | cons _ _ ih => intro h; cases h with | tail _ h => exact ih h
+
+theorem onRoute (r : Route) : Point.acquire ∈ r.beforeUse ↔ r.enters = true := by
+  cases r with
+  | mk enters es =>
+    cases enters
+    · constructor
+      · intro mem
+        cases mem with
+        | tail _ h => exact False.elim (noAcquire es h)
+      · intro h; cases h
+    · exact ⟨fun _ => rfl, fun _ => .head _⟩
+
+theorem orderExact (rs : List Route) : ordered rs = true ↔ Dominates rs := by
+  rw [ordered, Bool.and_eq_true, allTrue]
+  constructor
+  · intro h
+    refine ⟨?_, fun r mem => (onRoute r).mpr (h.2 r mem)⟩
+    intro eq
+    subst rs
+    cases h.1
+  · intro h
+    refine ⟨?_, fun r mem => (onRoute r).mp (h.2 r mem)⟩
+    cases rs with
+    | nil => exact False.elim (h.1 rfl)
+    | cons => rfl
+
+/-- A list of alternative schedules must be nonempty and every use must
+    succeed. A denied or impossible schedule cannot contribute a pass. -/
+def allUsable (c : Contract σ) (p : Rely) (rs : List Route) : Bool :=
+  !rs.isEmpty && rs.all fun r => match check c p r with
+    | .usable => true
+    | .released | .bypass | .unavailable | .outsideRely | .impossible => false
+
+theorem allSound (laws : Laws c) {rs} (safe : allUsable c p rs = true) :
+    Dominates rs ∧ ∀ r ∈ rs, ∃ a b, c.acquire = some a ∧ Execution c p a r.schedule b ∧
+      c.usable b = true := by
+  rw [allUsable, Bool.and_eq_true, allTrue] at safe
+  have each (r) (mem : r ∈ rs) := resolved (r := r) (p := p) laws true (by
+    have result := safe.2 r mem
+    cases h : check c p r <;> rw [h] at result <;> first | rfl | cases result)
+  constructor
+  · apply (orderExact rs).mp
+    rw [ordered, Bool.and_eq_true, allTrue]
+    refine ⟨safe.1, ?_⟩
+    intro r mem
+    obtain ⟨_, _, entered, _⟩ := each r mem
+    exact entered
+  · intro r mem
+    obtain ⟨s, t, _, got, steps, usable, _⟩ := each r mem
+    exact ⟨s, t, got, steps, usable⟩
 
 end HelperLifetime

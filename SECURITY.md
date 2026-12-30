@@ -46,6 +46,8 @@ The [sequence parser](docs/decisions/0055-field-sequences.md) confines each nest
 
 The [shared view experiment](docs/decisions/0044-shared-views.md) executes two reviewed Rust units and compiles local lifetime controls. Review the owner identity and non-reuse assumptions separately from the native compiler diagnostics. Loan serials have no authorization role.
 
+The [helper lifetime comparison](docs/decisions/0070-helper-lifetime.md) runs only the reviewed caller and loan implementation with two local controls. Validate schedule completeness and interference assumptions separately. A prior acquisition cannot authorize use after a call. No diagnostic result enforces a lock, credential or reservation.
+
 The [A1 experiment](docs/decisions/0012-entry-inventory.md) runs only in the full build. Review the typed inventory and every Rust file under `profiles/a1` before running it. The generated Rust harness runs as the caller. The Lean proof producer and replay worker retain separate directories and restricted output files. Never supply third-party source or proof modules to this experiment.
 
 The [A2 experiment](docs/decisions/0015-shared-contracts.md) uses the same isolation and axiom policy. Review the caller and provider files in `profiles/a2`, the versioned interface, and the driver’s Rust import binding. Only reviewed files may enter the native harness. The caller proofs depend on this binding and the source interpretation.
@@ -97,6 +99,8 @@ For [I7](docs/decisions/0051-domain-partitions.md) keep the complete partition l
 The [Q01 comparator](docs/decisions/0043-reproduction.md) cannot authenticate host independence. Review collection logs separately and obtain both pins outside the reports.
 
 For [S4 comparisons](docs/decisions/0028-release-coverage.md) retain the reviewed plan pin outside the submitted evidence and protect the checkout and observation files against concurrent edits. Treat all observations as untrusted data. A submitter can copy expected results without running a test. Keep raw records private, independently verify each result and never authorize a release from coverage.
+
+The [G1 workgroup model](docs/decisions/0054-workgroup.md) runs only synthetic launch schedules on the CPU. Keep the memory model, disjoint storage and launch limits explicit. A successful schedule gives no authority to load code, allocate device memory or dispatch a hardware kernel.
 
 ## Build threat model
 

@@ -204,7 +204,7 @@ A layer identifies a kind of claim. An unsafe concurrent queue, for instance, ne
 | L7 · Temporal correctness | Prove state transitions, rollback, crash consistency and recovery. | Durable writes, torn records, restarts, duplicate messages, reordering, partitions and clocks. Safety and progress need separate arguments. |
 | L8 · Compiler correctness | Show that each transformation preserves the behavior required by the specification. | Source and intermediate semantics, optimizations, errors and the observations each pass preserves. |
 | L9 · Binary correctness | Connect the verified source to the machine code that will run. | Object files, linker, relocation, loaded image, entry state, instruction set and runtime dependencies. |
-| L10 · Environmental correctness | Establish the conditions under which the system claim holds. | Hardware, OS, drivers, external calls, side effects and observable events. Identify every assumption that remains trusted. |
+| L10 · Environmental correctness | Establish the conditions under which the system claim holds. | Hardware, OS, drivers, external calls, side effects and observable events. Identify every assumption that remains trusted. [G1](docs/decisions/0054-workgroup.md) checks abstract launch and barrier rules on the CPU. Device correspondence remains open. |
 
 ### Layer coverage
 
@@ -230,6 +230,8 @@ The [binary parser experiment](docs/decisions/0030-length-field.md) addresses L2
 [Field sequences](docs/decisions/0055-field-sequences.md) reuse those views to parse an entire input and each nested payload. The model proves progress even on empty fields, maps every header to the original bytes and reports the first failing field before examining later siblings. Its work measure counts end checks and single-field trace events.
 
 The [shared view model](docs/decisions/0044-shared-views.md) checks owner identity and lifetime across multiple bounded subviews. A returned loan stays expired through subsequent state changes. The model reserves update and drop for a live owner with no outstanding views. Separate compiler controls exercise the corresponding Rust lifetime restrictions.
+
+The [helper lifetime experiment](docs/decisions/0070-helper-lifetime.md) checks the original view or FIFO ticket at use after a call. It distinguishes structural dominance, applicability of the interference assumption and a reachable violation. A helper can release a resource even when outside actors must preserve it.
 
 ### Extending the Rust subset
 

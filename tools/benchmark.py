@@ -179,6 +179,8 @@ def validate_run(record):
     validate_parser(observed)
     from tools import field_sequence
     field_sequence.validate(observed)
+    from tools import helper_lifetime
+    helper_lifetime.validate(observed)
     from tools import shared_views
     shared_views.validate(observed)
     for case in ("baseline", "shared", "private", "unchanged"):
@@ -215,6 +217,8 @@ def validate_run(record):
             and observed["m0.cold"]["packet"] == context["packet"]
             and observed["r0.stored"]["manifest_bytes"] == context["manifest_bytes"],
             "baseline inputs changed")
+    from tools import workgroup
+    workgroup.validate(observed)
     from tools import graph_checks
     graph_checks.validate(observed)
     from tools import prefix_log
