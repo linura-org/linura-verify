@@ -24,6 +24,8 @@ Use `make verify` and `make verify-source` only with [development packets](docs/
 
 The [J12 development comparison](docs/decisions/0031-statement-construction.md) assumes consumer-controlled requests, arithmetic contracts, digest answers and a stable snapshot. Treat simulated findings and reconstructed statement bytes as test data. Keep the public planner and fresh kernel replay in the trust inventory.
 
+The [J13](docs/decisions/0040-object-decoder.md) development profile rejects malformed configurations and mappings even when an unrelated decoder would report no imports. Keep the profile and model under consumer control. Source labels never select filesystem paths. The index covers declared object dependencies only. Continue to verify the source interpretation, findings, other codecs and snapshot integrity separately.
+
 For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the active policy directory, operator-selected identities and clock separately from stored evidence. Keep the checkout and toolchain stable during evaluation. Only the consumer may activate policy. Never restore trust from a candidate bundle. Loss or rollback of the trusted host requires independent recovery.
 
 The [binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.
