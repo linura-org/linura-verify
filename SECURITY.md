@@ -56,6 +56,8 @@ The [A2 experiment](docs/decisions/0015-shared-contracts.md) uses the same isola
 
 The [A3 worker](docs/decisions/0016-component-composition.md) additionally checks a top-level source and two model terms. Review `profiles/a3`, the import mapping and the direction of each compatibility proof. The worker uses the same restricted outputs as A2. A local finding alone cannot authorize a system result. The [integration comparison](docs/decisions/0034-incompatible-components.md) binds both exact images. Check that the candidate violation uses a reachable call before drawing any conclusion about the external guarantee.
 
+The [relay worker](docs/decisions/0058-relay-contracts.md) checks three local proof terms and three complete F2 images. Review the slot ordering, selected provider for each call and all permitted continuation outcomes. Even equivalent providers require distinct bindings. Only the reviewed source units and comparison fixture run as Rust.
+
 The [F1 worker](docs/decisions/0017-checked-lowering.md) uses the same restrictions and axiom policy. Review the target semantics, observation relation and renderer. Only the typed program executes in the model. An F1 report cannot authorize a native binary.
 
 The [meter experiment](docs/decisions/0038-meter-traces.md) and [stream receiver](docs/decisions/0050-meter-stream.md) execute reviewed Rust drivers and reset and pending-tag mutations as the caller. Use only the bundled fixtures. Keep separate byte streams isolated and report any pending tag at finalization. The isolated checker accepts proof terms and checks the named device contract. No test report supplies firmware or hardware authority.
