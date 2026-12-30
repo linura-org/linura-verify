@@ -106,6 +106,8 @@ Reconcile the [layer inventory](#layer-coverage) with the replay graph in both d
 
 Derive these views from the same plan. Count shared obligations once per scope and retain every use. Show the expected inventory, matched items, gaps and justified exclusions separately for each view. Never average them into a score. Apply the [existing decision procedure](docs/admission.md#3-decision-procedure) to the underlying findings. Reports cannot authorize a claim.
 
+The [first coverage reports](docs/decisions/0067-proof-coverage.md) trace R0 projections and the two A2 callers in each provider configuration. Every obligation links back to its uses. Removing the shared import exposes both caller gaps even though both caller names remain present.
+
 ### Checking the admission rules
 
 The [Lean composition theorem](lean/SourceClaims.lean) connects a source mapping and a model proof. The [Python decision procedure](tools/evidence.py) checks how findings cover a request. The [J1 model](docs/decisions/0011-admission-model.md) proves coverage, dependency descent, evidence eligibility and precedence for typed inputs in Lean.
@@ -339,6 +341,8 @@ The [S4 coverage diagnostic](docs/decisions/0028-release-coverage.md) checks eac
 [Controlled queue measurements](docs/decisions/0063-observed-queue.md) bind observed replies to the selected execution order as well as an independently checked FIFO history.
 
 The [I3 reports](docs/decisions/0008-offline-interface.md#reviewing-a-guarantee) show [what the theorem requires](#reviewing-the-top-level-theorem) on the current R0 target. The [I4 comparison](docs/decisions/0022-checked-comparisons.md) checks both directions between explicit contract revisions per target, configuration and entry. Its result concerns the declared requirements. [I5](docs/decisions/0023-historical-implementations.md) checks both consumer-pinned source trees and any structured images against the current reviewed definitions. [I6](docs/decisions/0029-implementation-conformance.md) separately checks each eligible scalar range contract on its normalized implementation and transports the result or counterexample to any bound F3 image. Each root keeps its revision, configuration, target and actual domain. Trace each requirement to its root, discharged interfaces, open edges, exclusions and residual trust. Compare revisions against the same approved requirements. Show added, removed and changed premises with their affected roots and justifications. If the scope, bounds or semantics differ, show the change before comparing results. To establish that a replacement preserves the guarantee, check that the new conclusion implies the old one under the original assumptions across the original domain. Report an unproved comparison as open. Claim a strict improvement only if a witness or proof also rules out equivalence.
+
+[I7](docs/decisions/0051-domain-partitions.md) divides a unary byte contract into adjacent I6 intervals. The kernel checks that each requested input occurs exactly once. It combines local proofs or lifts a checked violation for the same A5 entry and exact F3 image. This offline experiment leaves the historical comparison limits unchanged.
 
 Keep this review separate from performance measurements. Proof bytes, lemma and property counts, solver agreement and test coverage describe workload or diagnostics. None measures the strength of a guarantee or confers release authority.
 

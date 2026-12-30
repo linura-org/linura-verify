@@ -46,6 +46,8 @@ The [A1 experiment](docs/decisions/0012-entry-inventory.md) runs only in the ful
 
 The [A2 experiment](docs/decisions/0015-shared-contracts.md) uses the same isolation and axiom policy. Review the caller and provider files in `profiles/a2`, the versioned interface, and the driver’s Rust import binding. Only reviewed files may enter the native harness. The caller proofs depend on this binding and the source interpretation.
 
+The [proof coverage reports](docs/decisions/0067-proof-coverage.md) depend on trusted local projection rules. Check each observation against its exact role and scope. A matched trust row records the premises of an experimental replay. Never treat it as proof of the host assumptions or a current policy decision.
+
 The [A3 worker](docs/decisions/0016-component-composition.md) additionally checks a top-level source and two model terms. Review `profiles/a3`, the import mapping and the direction of each compatibility proof. The worker uses the same restricted outputs as A2. A local finding alone cannot authorize a system result. The [integration comparison](docs/decisions/0034-incompatible-components.md) binds both exact images. Check that the candidate violation uses a reachable call before drawing any conclusion about the external guarantee.
 
 The [F1 worker](docs/decisions/0017-checked-lowering.md) uses the same restrictions and axiom policy. Review the target semantics, observation relation and renderer. Only the typed program executes in the model. An F1 report cannot authorize a native binary.
@@ -87,6 +89,8 @@ For [D3 guarded returns](docs/decisions/0039-guarded-bounds.md), keep the expect
 For [I5](docs/decisions/0023-historical-implementations.md) retain both expected matrix digests under independent consumer control. Protect the reviewed definition set and the private object directory from concurrent writes. Treat a matching archive as evidence of byte identity under those pins. Publisher identity, freshness, actual execution and contract conformance require separate checks.
 
 [I6](docs/decisions/0029-implementation-conformance.md) checks normalized conformance only under the supported scalar semantics and explicit finite domain. Protect the current rank translation, entry binding and witness decoder alongside the I5 checker. Treat a missing or unproved entry as unresolved. A successful diagnostic exit may include a checked violation. Historical source stays inert, and the separate Rust differential uses reviewed example literals only.
+
+For [I7](docs/decisions/0051-domain-partitions.md) keep the complete partition list, table, entry, result band and image in one consumer goal. Reject holes, duplicate coverage and changed subjects even if the remaining intervals agree. Check each local witness against its own input band before reporting the full-domain finding.
 
 The [Q01 comparator](docs/decisions/0043-reproduction.md) cannot authenticate host independence. Review collection logs separately and obtain both pins outside the reports.
 

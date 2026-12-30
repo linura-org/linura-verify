@@ -184,7 +184,11 @@ def validate_run(record):
                 "missing differential measurement")
     from tools import f5
     f5.validate(observed)
+    from tools import proof_coverage
+    proof_coverage.validate(observed)
     validate_conformance(observed)
+    from tools import i7
+    i7.validate(observed)
     context = observed["r0.direct_store"]
     from tools import trust
     comparison = observed.get("s4.reproduction")
