@@ -173,6 +173,8 @@ def validate_run(record):
     required.update(("f4.lower", "f4.controls", "f4.replay"))
     require(required <= observed.keys(), "missing baseline phase")
     validate_parser(observed)
+    from tools import shared_views
+    shared_views.validate(observed)
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
