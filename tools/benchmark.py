@@ -192,6 +192,8 @@ def validate_run(record):
     require("a7.proofs" in observed and "a7.rust" in observed
             and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
+    from tools import queue_schedule
+    queue_schedule.validate(observed)
     from tools import fifo_checks
     fifo_checks.validate_measurement(observed)
     for name in ("r0.cold", "r0.stored", "r0.migrate", "r0.evaluate"):
@@ -212,6 +214,8 @@ def validate_run(record):
     scaling.validate(observed)
     from tools import d3
     d3.validate(observed)
+    from tools import d4
+    d4.validate(observed)
     validate_resources(observed)
     from tools import scalar_pairs
     scalar_pairs.validate(observed)
