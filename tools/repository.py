@@ -102,6 +102,8 @@ def doctor(*, replay_only=False):
                  "tools/i5.py", "examples/history.py", "tests/test_i5.py",
                  "tools/i4.py", "lean/I4.lean", "lean/I4Replay.lean", "tests/test_i4.py",
                  "profiles/i4/before.json", "profiles/i4/after.json",
+                 "lean/FifoCancellation.lean", "lean/FifoCancellationTests.lean",
+                 "tools/fifo_cancellation.py", "tests/test_fifo_cancellation.py",
                  "profiles/queue/bounded.rs", "profiles/queue/schedule.rs",
                  "tools/queue_schedule.py", "tests/test_queue_schedule.py",
                  "tools/fifo_history.py", "tools/fifo_checks.py", "examples/fifo_history.py",
