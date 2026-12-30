@@ -68,6 +68,8 @@ The same worker checks [F3](docs/decisions/0021-scalar-lowering.md) with its ori
 
 The [measurement checks](docs/decisions/0042-measurement-scope.md) compare local diagnostic fields. Keep the harness trusted and exclude benchmark records from replay inputs.
 
+The [joint budget](docs/decisions/0061-joint-budget.md) can tolerate a measured overrun only on a complete run. Never count an incomplete replay, timeout or missing measurement as an allowed overrun.
+
 [Resource bounds](docs/decisions/0027-f3-resources.md) use the same isolation, output limits and axiom checks. Review the unit charges, behavior on faults and binding of the complete cost table to the source program and F3 image. Keep the candidate calculation and host measurements outside the proof. Never use these abstract counts to relax worker quotas.
 
 For [D2 peak storage](docs/decisions/0033-peak-storage.md), review packed argument transfer, suspended operands and frame lifetimes on success and fault. The consumer fixes the D1 or D2 theorem before reading the table. Preserve separate checker identities and verify the exact linked image even if a substitution has identical resource bounds.

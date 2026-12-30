@@ -295,6 +295,8 @@ Keep this review separate from performance measurements. Proof bytes, lemma and 
 
 The [I1 harness](docs/decisions/0013-replay-measurements.md) records offline attempts against pinned tools and a workload fingerprint. Each sample must [match the input identities](docs/decisions/0042-measurement-scope.md) across the measured passes. It distinguishes full replay, reuse of stored bytes and selective reuse of checked facts. The [I2 workloads](docs/decisions/0014-dependency-scaling.md) use the same dependency selector with synthetic results. Compare the selected facts with the exact set that changed between full evaluations. Keep timing, cache state, host identity and inference cost outside the semantic decision. Measure intake, planning, search, proof checking, source correspondence and publication separately. Report end-to-end cost including failed attempts, setup and cleanup. Record toolchain and cache state with each run.
 
+The [joint replay budget](docs/decisions/0061-joint-budget.md) keeps measurements paired by run so that violations across several phases in one run count once. Missing work invalidates the comparison.
+
 Use the same records for [performance and tool comparisons](ROADMAP.md#performance-and-tool-comparisons) and the [release budgets](docs/qualification.md#4-reliability-and-performance). Benchmark adapters must preserve each tool's actual claim, bounds and trusted dependencies. The [evidence policy](docs/admission.md#2-evidence-policy) determines which findings may enter replay. A benchmark result alone grants no authority.
 
 ### Continuous experimental validation

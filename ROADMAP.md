@@ -217,6 +217,8 @@ Start with the parser and develop the buffer against shared bounds and borrowing
 
 ### Performance and tool comparisons
 
+Use [joint ceilings](docs/decisions/0061-joint-budget.md) to count distinct runs with a latency or CPU miss. Hold each distribution fixed while moving one slow observation to a different run. Require the report to distinguish coincident spikes from separate violations.
+
 Use the [I1 benchmark harness](docs/decisions/0013-replay-measurements.md) for offline replay. Collect [per-attempt measurements](ARCHITECTURE.md#measuring-verification-work) on the current implementation and repeat after changes to the checker or dependency graph. Use the minimum, typical and stressed environments in [qualification](docs/qualification.md#4-reliability-and-performance). Keep [I2](docs/decisions/0014-dependency-scaling.md) as the control for graph size, depth, number of dependents and fraction changed. Repeat these comparisons with real proof graphs and record how they differ from the synthetic workloads. Report median and p95 latency, peak memory, CPU time, proof and stored bytes, replayed work and repair effort. H5 adds inference usage and cost per checked goal.
 
 Start the [comparison experiments](docs/research.md#experiment-record) on the common arithmetic tasks with Verus, Aeneas and Kani. Extend to RefinedRust for the buffer and NVIDIA cuda-oxide for G when the claims overlap. For the device study, compare the interfaces covered by the end-to-end theorem with the [software and hardware case study](docs/research.md#candidate-tools-and-experiments). Record a mismatch in scope when the same theorem cannot be expressed.
