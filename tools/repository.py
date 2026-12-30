@@ -102,6 +102,8 @@ def doctor(*, replay_only=False):
                  "tools/i5.py", "examples/history.py", "tests/test_i5.py",
                  "tools/i4.py", "lean/I4.lean", "lean/I4Replay.lean", "tests/test_i4.py",
                  "profiles/i4/before.json", "profiles/i4/after.json",
+                 "tools/fifo_history.py", "tools/fifo_checks.py", "examples/fifo_history.py",
+                 "lean/FifoHistory.lean", "lean/FifoHistoryTests.lean", "tests/test_fifo_history.py",
                  "tools/trust.py", "tools/trust_checks.py", "tests/test_trust.py",
                  "lean/A4Check.lean", "lean/GraphReplay.lean", "tools/graph_replay.py", "tools/graph_checks.py",
                  "tests/test_graph_replay.py", "profiles/relay/lib.rs", "profiles/relay/common.rs",
