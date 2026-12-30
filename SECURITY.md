@@ -24,6 +24,8 @@ Use `make verify` and `make verify-source` only with [development packets](docs/
 
 For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the active policy directory, operator-selected identities and clock separately from stored evidence. Keep the checkout and toolchain stable during evaluation. Only the consumer may activate policy. Never restore trust from a candidate bundle. Loss or rollback of the trusted host requires independent recovery.
 
+The [binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.
+
 The [A1 experiment](docs/decisions/0012-entry-inventory.md) runs only in the full build. Review the typed inventory and every Rust file under `profiles/a1` before running it. The generated Rust harness runs as the caller. The Lean proof producer and replay worker retain separate directories and restricted output files. Never supply third-party source or proof modules to this experiment.
 
 The [A2 experiment](docs/decisions/0015-shared-contracts.md) uses the same isolation and axiom policy. Review the caller and provider files in `profiles/a2`, the versioned interface, and the driver’s Rust import binding. Only reviewed files may enter the native harness. The caller proofs depend on this binding and the source interpretation.

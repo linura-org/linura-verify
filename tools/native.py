@@ -786,6 +786,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         with phase("s4.coverage"):
             release_checks.exercise(compiler, root, out / "assurance")
         a1.exercise(compiler, root, out, run)
+        from tools import length_field
+        length_field.exercise(compiler, root, out / "parser", run)
         run("rustc", "-vV")
         check_version("cargo", f"cargo {rust} ", env, root)
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
