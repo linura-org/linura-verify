@@ -207,6 +207,8 @@ def validate_run(record):
     from tools import d3
     d3.validate(observed)
     validate_resources(observed)
+    from tools import scalar_pairs
+    scalar_pairs.validate(observed)
     h1.validate(observed)
     from tools import measurement_scope
     measurement_scope.validate(observed)

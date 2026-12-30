@@ -208,6 +208,8 @@ The [A1 experiment](docs/decisions/0012-entry-inventory.md) derives the driver's
 
 Before exposing broader source selection to callers, make the requested scope and inventory revision explicit in the public protocol. Extend the [registry](contracts/claims.json) and [planner](tools/source_decision.py) to bind each exact source unit and configuration to a typed contract, domain, effects, witnesses and correspondence obligations. The consumer resolves declarations and imports, checks the inventory against the requested scope and derives the graph. Reject ambiguous names, missing entries and unclassified reachable behavior. Keep the [exact R0 mapping](docs/decisions/0006-source-correspondence.md) as a regression fixture.
 
+The [paired scalar corpus](docs/decisions/0048-scalar-pairs.md) compares equivalent expressions and early returns with separately specified instruction tables, linked execution and native Rust.
+
 The [A5 scalar profile](docs/decisions/0020-scalar-signatures.md) binds ordered input and result types to the complete extracted program. Its typed interpreter checks both conditional arms and evaluates one. Preserve the distinction between a type-correct operation and a proof that it cannot fault.
 
 [Guarded returns](docs/decisions/0026-guarded-returns.md) give each invocation its own exit. Check every guard and fallthrough path, including any skipped calls. The A6 theorem preserves the selected result or first arithmetic fault through lowering to the typed stack.
