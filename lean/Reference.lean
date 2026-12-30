@@ -234,6 +234,28 @@ theorem encodedWidth (role : String) (r : ContentRef) (ok : allowed role r) :
     (Nat.add_le_add (Nat.add_le_add (Nat.le_refl _) size) (Nat.le_refl _)) kind)
     (Nat.le_refl _)) (Nat.le_refl _)) (Nat.le_refl _)
 
+-- J13 reads a fixed-role reference followed by more object bytes.
+-- Extract a candidate width only. The full J4 decoder must still check it.
+def spanWidth (role : String) (input : List Nat) : Nat :=
+  let start := (ascii "{\"bytes\":").length
+  let digits := ((input.drop start).take 8).takeWhile decimal
+  start + digits.length + kindSeparator.length + (ascii role).length +
+    (ascii "\",\"revision\":1,\"sha256\":\"").length + 64 + (ascii "\"}").length
+
+theorem spanWidthExact (role : String) (r : ContentRef) (rest : List Nat)
+    (fixed : role ≠ "payload") (ok : allowed role r) :
+    spanWidth role (encode r ++ rest) = (encode r).length := by
+  obtain ⟨fits, digits, _⟩ := digitFacts 8 r.bytes (sizeBound role r ok)
+  have size := ok.2.2.2.2.1
+  have kind : r.kind = role := by
+    rcases ok.1 with h | h
+    · exact (fixed h.1).elim
+    · exact h.2
+  simp only [spanWidth, encode, List.length_append, size, kind, List.append_assoc, List.drop_left]
+  simp only [kindSeparator, List.cons_append]
+  rw [scanDigits _ _ _ fits digits]
+  simp only [Nat.add_assoc]
+
 private theorem digestEnd (front digest : List Nat) (len : digest.length = 64) :
     let bytes := front ++ digest ++ ascii "\"}"
     (bytes.drop (bytes.length - 66)).take 64 = digest := by

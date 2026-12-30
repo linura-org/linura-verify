@@ -94,7 +94,7 @@ def variants(name, bindings):
     yield "undeclared", bindings + [other]
 
 
-def probes(checks, trials):
+def probes(checks, trials, configuration=None):
     for i, (name, trial, result) in enumerate(trials):
         if result["identity"] is None and name not in ("digest-request", "revoked", "v1"):
             continue
@@ -106,6 +106,8 @@ def probes(checks, trials):
                   if ref["kind"] not in metadata}
         local = {evidence.canonical(evidence.reference(kind, raw)): raw
                  for kind, raw in fixture_bytes(request, graph)}
+        if name == "indexed" and configuration is not None:
+            local[evidence.canonical(evidence.reference("configuration", configuration))] = configuration
         if name.startswith("projection-"):
             for build in (formula, stale_formula):
                 raw = evidence.canonical(build(request["entry"]))

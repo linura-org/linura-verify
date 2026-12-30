@@ -98,18 +98,19 @@ def variants(direct):
         yield f"extra-{kind}", more, answers(more)
 
 
-def probes(objects, trials, checks, store):
-    def encode(rows, answers):
-        entries = [dict(objectId=store(*obj), deps=list(map(reference_checks.literal, deps)), level=level)
-                   for obj, deps, level in rows]
-        table = [dict(objectId=store(*binding(kind, raw)), deps=list(map(reference_checks.literal, deps)))
-                 for (kind, raw), deps in answers.items()]
-        return dict(entries=entries, decoder=table)
+def encode(rows, answers, store):
+    entries = [dict(objectId=store(*obj), deps=list(map(reference_checks.literal, deps)), level=level)
+               for obj, deps, level in rows]
+    table = [dict(objectId=store(*binding(kind, raw)), deps=list(map(reference_checks.literal, deps)))
+             for (kind, raw), deps in answers.items()]
+    return dict(entries=entries, decoder=table)
 
+
+def probes(objects, trials, checks, store):
     for name, (request_id, direct), expected in objects:
         flat = [(obj, [], 0) for obj in direct]
         answers = {(ref["kind"], raw): [] for ref, raw in direct}
-        yield f"flat-{name}", dict(requestId=request_id, **encode(flat, answers)), expected
+        yield f"flat-{name}", dict(requestId=request_id, **encode(flat, answers, store)), expected
         if name != "roots-63":
             continue
         require(expected is not None, "missing closure control")
@@ -118,4 +119,4 @@ def probes(objects, trials, checks, store):
         records = [evidence.reference(k, bytes(data)) for k, data in dict(packet, request=trial["raw"]).items()]
         for label, rows, table in variants(direct):
             ok = accepts([ref for ref, _ in direct], rows, table, records)
-            yield label, dict(requestId=request_id, **encode(rows, table)), expected if ok else None
+            yield label, dict(requestId=request_id, **encode(rows, table, store)), expected if ok else None

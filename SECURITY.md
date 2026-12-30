@@ -20,11 +20,15 @@ The [prefix recovery model](docs/decisions/0047-prefix-recovery.md) assumes orde
 
 ## Experimental proof packets
 
+The [C1 FIFO diagnostic](docs/decisions/0046-fifo-histories.md) uses complete synthetic histories. Never infer trace integrity, implementation safety or progress from a feasible order. Keep the six-call bound in place before factorial search and treat missing or timed-out comparisons as unfinished.
+
 The [H1 experiment](docs/decisions/0032-frozen-goals.md) accepts only reviewed local adapters. Keep producer declarations in the restricted build directory. Never load a third-party Python worker, use a diagnostic as an admission result or retry outside the restrictions.
 
 Use `make verify` and `make verify-source` only with [development packets](docs/decisions/0005-model-replay.md) from a reviewed checkout. The [restricted worker](docs/decisions/0005-model-replay.md#isolation-and-disagreements) requires Landlock and libseccomp. The rest of the checkout still executes as the caller. Protect the local quarantine from deletion. Keep the checkout, local model definitions, compiler archive digest and axiom policy under consumer control. Do not install producer modules, plugins or scripts in the consumer environment. Source replay runs the Rust front end outside the restricted Lean worker. Use only the two reviewed R0 files. Keep the registry, schema and [additional required results](docs/decisions/0007-source-decisions.md) under consumer control. Source planning and replay logs include identifiers, byte offsets and case values. Never import a logged decision as evidence. The [offline interface](docs/decisions/0008-offline-interface.md) accepts an explicit packet path under the same trust assumptions. Keep saved reports separate from packets. An internally consistent report can be forged. Keep the [local store and attempt markers](docs/decisions/0009-local-evidence.md) under consumer control. A stored replay must pass a fresh check against current inputs. Keep the quarantine and any active job reservations when cleaning build outputs.
 
 The [J12 development comparison](docs/decisions/0031-statement-construction.md) assumes consumer-controlled requests, arithmetic contracts, digest answers and a stable snapshot. Treat simulated findings and reconstructed statement bytes as test data. Keep the public planner and fresh kernel replay in the trust inventory.
+
+The [J13](docs/decisions/0040-object-decoder.md) development profile rejects malformed configurations and mappings even when an unrelated decoder would report no imports. Keep the profile and model under consumer control. Source labels never select filesystem paths. The index covers declared object dependencies only. Continue to verify the source interpretation, findings, other codecs and snapshot integrity separately.
 
 For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the active policy directory, operator-selected identities and clock separately from stored evidence. Keep the checkout and toolchain stable during evaluation. Only the consumer may activate policy. Never restore trust from a candidate bundle. Loss or rollback of the trusted host requires independent recovery.
 
@@ -69,6 +73,8 @@ The [measurement checks](docs/decisions/0042-measurement-scope.md) compare local
 [Resource bounds](docs/decisions/0027-f3-resources.md) use the same isolation, output limits and axiom checks. Review the unit charges, behavior on faults and binding of the complete cost table to the source program and F3 image. Keep the candidate calculation and host measurements outside the proof. Never use these abstract counts to relax worker quotas.
 
 For [D2 peak storage](docs/decisions/0033-peak-storage.md), review packed argument transfer, suspended operands and frame lifetimes on success and fault. The consumer fixes the D1 or D2 theorem before reading the table. Preserve separate checker identities and verify the exact linked image even if a substitution has identical resource bounds.
+
+The [D4 arena checker](docs/decisions/0053-slot-arena.md) fixes the layout and budget independently of the submitted table. Check the original D2 peaks, region boundary and exclusive end even when total bytes agree. A model offset is never permission to access memory.
 
 For [D3 guarded returns](docs/decisions/0039-guarded-bounds.md), keep the expected A6 table and F3 image under consumer control. Review the guard order, first faults and the resources retained during calls. Equivalent renderings can hide a source substitution. Identical costs can hide a changed image.
 
