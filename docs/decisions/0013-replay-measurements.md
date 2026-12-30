@@ -32,6 +32,7 @@ Retain the revision, exit status and all `I1 sample` and `I1 summary` lines. Eac
 | `q14.<change>` | One [differential trial](../../tools/q14.py) from dependency selection through comparison, with graph size and actual kernel calls. Includes interruption, denial and false-result controls. |
 | `q14.<change>.selective`, `q14.<change>.full` | Paired callbacks on successful cases. Each rebuilds the observations. Only the selective path can reuse checked facts. Selection and comparison belong to the enclosing trial. |
 | `i2.<case>`, `i2.<case>.selective`, `i2.<case>.full` | [Dependency scaling](0014-dependency-scaling.md) with synthetic inputs. Invalid graphs have only an enclosing rejection phase. |
+| `d1.controls`, `d1.replay` | [F3 resource checks](0027-f3-resources.md). Time the rejection controls and positive replay separately. The proved bounds describe the linked program, while these phases measure the checker. |
 
 Wall time uses a monotonic clock. CPU time combines the driver with completed children and their waited-for descendants. Both are in nanoseconds. `max_process_rss_kib` reports the largest Linux resident high-water mark among the driver and its waited-for children for that repetition. It cannot measure concurrent aggregate memory or per-phase peaks. The host CPU and page counts do not establish container entitlements. Nested times overlap. Do not add them or subtract unrelated phases to estimate a component cost.
 

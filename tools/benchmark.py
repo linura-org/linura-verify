@@ -169,6 +169,15 @@ def validate_run(record):
             and observed["r0.stored"]["manifest_bytes"] == context["manifest_bytes"],
             "baseline inputs changed")
     scaling.validate(observed)
+    validate_resources(observed)
+
+
+def validate_resources(observed):
+    require({"d1.controls", "d1.replay"} <= observed.keys(), "missing D1 resource checks")
+    expected = dict(checker=observed["d1.controls"]["checker"], entries=observed["a5.replay"]["entries"],
+                    subject=observed["f3.replay"]["subject"], image=observed["f3.replay"]["image"])
+    require(comparable(observed["d1.replay"]) == comparable(expected)
+            and expected["subject"] == observed["a5.replay"]["subject"], "D1 measurement scope changed")
 
 
 def _worker():
