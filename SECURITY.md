@@ -32,6 +32,8 @@ The [F1 worker](docs/decisions/0017-checked-lowering.md) uses the same restricti
 
 [Call lowering](docs/decisions/0018-call-lowering.md) runs within the A3 worker. Review the table indices, call frames, argument order and revision binding. Only reviewed arithmetic and direct-call syntax enters the typed execution model. The worker reads the staged module as data and checks its exact rendering.
 
+The [F4 worker](docs/decisions/0036-register-machine.md) rechecks the original A1 terms, source and F1 rendering before accepting the exact register image. Review the register limit, skipped instructions, flag lifetimes and trap ordering. The separate Python reader is diagnostic. The theorem covers an abstract machine and provides no loaded image guarantee.
+
 The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedicated module directory. Keep the resulting graph private when source names are sensitive. The full build executes only the reviewed A4 fixture. Review the resolver, table decoder, fixed proof constructors, ordered export mapping and staged inputs. The new restricted worker can only write the existing replay outputs.
 
 The [A5 scalar worker](docs/decisions/0020-scalar-signatures.md) uses the existing restricted replay outputs and axiom policy. Review the scalar bounds, signed literal handling, frame construction and signature mapping. Only the reviewed fixture enters the differential Rust harness. Never interpret an extracted signature as proof of safety.
