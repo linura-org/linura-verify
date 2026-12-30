@@ -204,6 +204,8 @@ def validate_run(record):
     scaling.validate(observed)
     from tools import d3
     d3.validate(observed)
+    from tools import d4
+    d4.validate(observed)
     validate_resources(observed)
     h1.validate(observed)
     from tools import measurement_scope
