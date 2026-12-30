@@ -251,6 +251,8 @@ The [F4 pass](docs/decisions/0036-register-machine.md) assigns F1 locals and sta
 
 [Peak storage](docs/decisions/0033-peak-storage.md) tracks live operand and frame slots at each F3 instruction boundary. It retains caller frames and pending operands throughout nested calls and releases callee storage on return. The checked table covers every export of the same linked image. These units do not describe native stack bytes.
 
+The [D4 slot arena](docs/decisions/0053-slot-arena.md) assigns 16-byte slots in disjoint operand and frame regions under a fixed model. It carries D2's live-slot bounds to aligned intervals and checks both the exclusive end and the per-entry byte budget. Native layout and allocation remain separate obligations.
+
 [Guarded resource replay](docs/decisions/0039-guarded-bounds.md) ties the A6 return order, its linked F3 image and all four bounds to the same compilation. Changing an unexecuted path preserves the actual charges and live-storage samples. Replay still checks the exact source and image, even for equal bounds.
 
 [Source extraction](docs/decisions/0019-rust-extraction.md) resolves declarations and ordered call sites before constructing the table. Preserve the requested roots and all discovered items in the subject. The compiler theorem begins at the typed table. Changes to extraction or resolution require fresh comparisons with the Rust front end.
