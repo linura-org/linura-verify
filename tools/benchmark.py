@@ -145,6 +145,19 @@ def summarize(samples):
                         for name, rows in phases.items()})
 
 
+def validate_parser(observed):
+    from tools import length_field, trust
+
+    phases = ("parser.model", "parser.rust", "parser.controls")
+    require(set(phases) <= observed.keys(), "missing field parser measurements")
+    scope = observed[phases[0]]
+    require(type(scope) is dict and set(scope) == {"subject", "corpus", "expected", "cases"}
+            and type(scope["cases"]) is int and scope["cases"] == length_field.CASE_COUNT
+            and all(trust.identity(scope[k]) for k in ("subject", "corpus", "expected"))
+            and all(comparable(observed[name]) == comparable(scope) for name in phases[1:]),
+            "inconsistent field parser measurements")
+
+
 def validate_run(record):
     """The live suite must cover the baseline even if every repetition misses the same step."""
     from tools import scaling
@@ -158,6 +171,7 @@ def validate_run(record):
                 "a4.extract", "a4.replay", "a5.extract", "a5.replay", "a5.corpus", "f3.calls", "f3.mutations", "f3.replay",
                 "q14.interrupted", "q14.revoked", "q14.false_result", "s4.coverage"}
     require(required <= observed.keys(), "missing baseline phase")
+    validate_parser(observed)
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
