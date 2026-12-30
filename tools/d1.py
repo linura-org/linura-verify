@@ -62,7 +62,10 @@ def exercise(work, stage, build, isolated, rows, lowered, parent):
             inputs[f"lean/{module}.lean"] = (work / f"{module}.lean").read_bytes()
         path = f"tools/{kind.lower()}.py"
         inputs[path] = (native.ROOT / path).read_bytes()
-        check_bounds(work, isolated, rows, lowered, parent, inputs, kind, proposal, names)
+        checker, bounds = check_bounds(work, isolated, rows, lowered, parent, inputs, kind, proposal, names)
+        if kind == "D2":
+            from tools import d4
+            d4.exercise(work, stage, build, isolated, rows, lowered, checker, bounds)
 
 
 def check_bounds(work, isolated, rows, lowered, parent, inputs, kind, proposal, names):
@@ -118,3 +121,4 @@ def check_bounds(work, isolated, rows, lowered, parent, inputs, kind, proposal, 
     result = dict(profile=kind + "/v1", checker=checker, subject=lowered["subject"], image=lowered["image"],
                   axioms=report["axioms"], entries=records)
     print(kind + " resources " + json.dumps(result, sort_keys=True), flush=True)
+    return checker, bounds
