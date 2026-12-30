@@ -99,7 +99,7 @@ The [J2 reference checks](docs/decisions/0011-admission-model.md#j2-reference-bi
 
 [J12](docs/decisions/0031-statement-construction.md) reconstructs that selection for arithmetic R0 from a typed request, branch witnesses and cases. It compares the canonical contract with the object in the same snapshot. The [trust comparison](docs/decisions/0031-statement-construction.md#comparing-trust-for-the-same-roots) keeps the projection rules and their relationship to the checked theorem explicit. Public replay still uses the Python planner.
 
-The consumer must still establish that each decoder reports all dependencies and that the objects mean what the checker expects. The [admission contract](docs/admission.md#3-decision-procedure) also covers the decoder, kernel and policy checks that supply those inputs.
+[J13](docs/decisions/0040-object-decoder.md) derives configuration and source-only implementation imports from canonical object bytes in a development profile. The proof connects each use, including repeated uses of a shared file, to J9 and the J10 snapshot. The consumer still has to establish completeness for other decoders and check what the objects mean. The [admission contract](docs/admission.md#3-decision-procedure) also covers the decoder, kernel and policy checks that supply those inputs.
 
 - **Coverage.** Given valid kernel findings, prove that `ACCEPTED` implies a nonempty set of required roots for every requested target. Each root, bridge and transitive premise must have matching evidence under the approved semantics and assumptions. A fact from another subject needs a checked bridge. No import can justify itself.
 - **Policy.** Prove that each accepted finding binds to the submitted evidence and an eligible checker. A missing premise, a revoked dependency or a conflict precludes acceptance. Prove the specified disposition precedence for mixed failures.
@@ -170,7 +170,7 @@ A layer identifies a kind of claim. An unsafe concurrent queue, for instance, ne
 | L2 · Memory safety | Establish that references and memory accesses remain valid throughout execution. | Ownership, moves, borrowing, lifetimes, drop order, initialization, valid values, allocation identity and trusted library contracts. |
 | L3 · Unsafe Rust | Show that every permitted client of a safe API preserves the invariants of its unsafe implementation. | Pointer provenance, aliasing, alignment, layout, deallocation and cleanup on failure. Foreign calls also require ABI, ownership transfer, callback and unwinding rules. |
 | L4 · Functional correctness | Prove the implementation satisfies the contract for every admitted input. | Bit widths, overflow, casts, division, indexing, panics, termination and effects. Floating point needs explicit rounding, exceptional value and target rules. |
-| L5 · Concurrency | Prove race freedom, synchronization, atomicity and the requested progress guarantees. | Memory ordering, interference, cancellation, linearization points, fairness and scheduling. A race-free program can still deadlock. |
+| L5 · Concurrency | Prove race freedom, synchronization, atomicity and the requested progress guarantees. | Memory ordering, interference, cancellation, linearization points, fairness and scheduling. A race-free program can still deadlock. [C1](docs/decisions/0046-fifo-histories.md) checks complete FIFO histories under sequential consistency and leaves progress open. |
 | L6 · Resource correctness | Bound memory use, stack depth, allocations, work and execution time where supported. | Cost units, allocator, contention, preemption and platform assumptions. A latency percentile cannot establish a worst-case deadline. |
 | L7 · Temporal correctness | Prove state transitions, rollback, crash consistency and recovery. | Durable writes, torn records, restarts, duplicate messages, reordering, partitions and clocks. Safety and progress need separate arguments. |
 | L8 · Compiler correctness | Show that each transformation preserves the behavior required by the specification. | Source and intermediate semantics, optimizations, errors and the observations each pass preserves. |
@@ -192,7 +192,11 @@ No producer may mark an obligation inapplicable. A theorem may depend on approve
 
 For the first source profile, L1 supplies byte semantics and the source mapping. L4 supplies the saturation and subtraction contracts. The grammar excludes references, unsafe code, concurrency and persistent effects. The checker must establish those exclusions for this input. The result assumes adequate execution resources and makes no L6 bound or L8–L10 execution claim. Adding a foreign call puts the function outside this profile even if sample outputs stay the same.
 
+The [fixed-capacity buffer](docs/decisions/0041-fixed-buffer.md) separates initialized backing storage from the prefix visible to readers. A successful push publishes one new slot. Failure preserves the entire buffer, including the previous values and length. The model proves per-operation and sequence work bounds. The safe Rust fixture tests the same contract without extending the public source grammar.
+
 The [binary parser experiment](docs/decisions/0030-length-field.md) addresses L2 indexing, L4 results and L6 work over immutable slices. A view carries an offset and a length with a proof that its end lies inside the supplied slice. Reading a view preserves the corresponding original bytes. Rust allocation identity, borrow lifetimes and drop behavior remain separate obligations.
+
+The [shared view model](docs/decisions/0044-shared-views.md) checks owner identity and lifetime across multiple bounded subviews. A returned loan stays expired through subsequent state changes. The model reserves update and drop for a live owner with no outstanding views. Separate compiler controls exercise the corresponding Rust lifetime restrictions.
 
 ### Extending the Rust subset
 
@@ -203,6 +207,8 @@ Use a typed representation for claims and interfaces. Preserve backend-specific 
 The [A1 experiment](docs/decisions/0012-entry-inventory.md) derives the driver's entries and the replay checker's goals from one versioned, consumer-approved inventory. It checks closed functions under the existing grammar. [A2](docs/decisions/0015-shared-contracts.md) composes one direct call with a closed provider under a versioned contract and rechecks both callers on replacement. The public R0 profile retains its two fixed entries.
 
 Before exposing broader source selection to callers, make the requested scope and inventory revision explicit in the public protocol. Extend the [registry](contracts/claims.json) and [planner](tools/source_decision.py) to bind each exact source unit and configuration to a typed contract, domain, effects, witnesses and correspondence obligations. The consumer resolves declarations and imports, checks the inventory against the requested scope and derives the graph. Reject ambiguous names, missing entries and unclassified reachable behavior. Keep the [exact R0 mapping](docs/decisions/0006-source-correspondence.md) as a regression fixture.
+
+The [paired scalar corpus](docs/decisions/0048-scalar-pairs.md) compares equivalent expressions and early returns with separately specified instruction tables, linked execution and native Rust.
 
 The [A5 scalar profile](docs/decisions/0020-scalar-signatures.md) binds ordered input and result types to the complete extracted program. Its typed interpreter checks both conditional arms and evaluates one. Preserve the distinction between a type-correct operation and a proof that it cannot fault.
 
@@ -247,6 +253,8 @@ The [F5 codec](docs/decisions/0045-binary-images.md) packs the register program 
 
 [Peak storage](docs/decisions/0033-peak-storage.md) tracks live operand and frame slots at each F3 instruction boundary. It retains caller frames and pending operands throughout nested calls and releases callee storage on return. The checked table covers every export of the same linked image. These units do not describe native stack bytes.
 
+[Guarded resource replay](docs/decisions/0039-guarded-bounds.md) ties the A6 return order, its linked F3 image and all four bounds to the same compilation. Changing an unexecuted path preserves the actual charges and live-storage samples. Replay still checks the exact source and image, even for equal bounds.
+
 [Source extraction](docs/decisions/0019-rust-extraction.md) resolves declarations and ordered call sites before constructing the table. Preserve the requested roots and all discovered items in the subject. The compiler theorem begins at the typed table. Changes to extraction or resolution require fresh comparisons with the Rust front end.
 
 For a binary-level safety claim require a checked relation of the form
@@ -277,6 +285,8 @@ The [experimental CLI and library](docs/decisions/0008-offline-interface.md) sha
 
 CI and library calls consume the same machine-readable results. Never parse a progress message as a decision. The default installation keeps sources local. Optional remote workers receive only authorized input slices and have no access to release credentials. Device profiles must preserve CPU-only replay for existing proofs.
 
+The [Q01 comparison](docs/decisions/0043-reproduction.md) binds both R0 reports to the reviewed plan and proof packet. Independent host preparation remains a separate review.
+
 The [S4 coverage diagnostic](docs/decisions/0028-release-coverage.md) checks each observation against a consumer-selected scope and a complete set of case and gate requirements. Its Lean model proves that every scope needs its own matching row. Origin, freshness, actual execution and independent release review remain separate requirements.
 
 ### Measuring verification work
@@ -285,7 +295,7 @@ The [I3 reports](docs/decisions/0008-offline-interface.md#reviewing-a-guarantee)
 
 Keep this review separate from performance measurements. Proof bytes, lemma and property counts, solver agreement and test coverage describe workload or diagnostics. None measures the strength of a guarantee or confers release authority.
 
-The [I1 harness](docs/decisions/0013-replay-measurements.md) records offline attempts against pinned tools and a workload fingerprint. It distinguishes full replay, reuse of stored bytes and selective reuse of checked facts. The [I2 workloads](docs/decisions/0014-dependency-scaling.md) use the same dependency selector with synthetic results. Compare the selected facts with the exact set that changed between full evaluations. Keep timing, cache state, host identity and inference cost outside the semantic decision. Measure intake, planning, search, proof checking, source correspondence and publication separately. Report end-to-end cost including failed attempts, setup and cleanup. Record toolchain and cache state with each run.
+The [I1 harness](docs/decisions/0013-replay-measurements.md) records offline attempts against pinned tools and a workload fingerprint. Each sample must [match the input identities](docs/decisions/0042-measurement-scope.md) across the measured passes. It distinguishes full replay, reuse of stored bytes and selective reuse of checked facts. The [I2 workloads](docs/decisions/0014-dependency-scaling.md) use the same dependency selector with synthetic results. Compare the selected facts with the exact set that changed between full evaluations. Keep timing, cache state, host identity and inference cost outside the semantic decision. Measure intake, planning, search, proof checking, source correspondence and publication separately. Report end-to-end cost including failed attempts, setup and cleanup. Record toolchain and cache state with each run.
 
 Use the same records for [performance and tool comparisons](ROADMAP.md#performance-and-tool-comparisons) and the [release budgets](docs/qualification.md#4-reliability-and-performance). Benchmark adapters must preserve each tool's actual claim, bounds and trusted dependencies. The [evidence policy](docs/admission.md#2-evidence-policy) determines which findings may enter replay. A benchmark result alone grants no authority.
 
@@ -301,6 +311,8 @@ Use the [experiment record](docs/research.md#experiment-record) to connect a des
 Independent reproduction uses a clean host, separately obtained inputs and a consumer-selected checker. After provisioning, replay exported proofs offline with producers and optional services absent. Treat an unavailable replay path as a gap and record any separate attempt to regenerate proofs. Compare statements, assumptions, outcomes and reasons exactly for the same scope. Evaluate performance against declared tolerances separately. Record disagreements and shared dependencies, including use of the same kernel on both hosts.
 
 The [research milestone](ROADMAP.md#research-milestone) concerns reproducibility of a stated result, including a negative result. It creates no admission status, deployment permission or prerequisite for unrelated profiles. Production use follows [release qualification](docs/qualification.md#1-maturity-and-release-evidence) for the exact supported configuration.
+
+The [append log model](docs/decisions/0047-prefix-recovery.md) checks recovery under repeated crashes. An ordered durable write precedes each atomic publication. Physical storage and the offline evidence store require their own checks.
 
 ## Runtime assumptions
 

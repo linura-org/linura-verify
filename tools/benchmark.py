@@ -172,7 +172,11 @@ def validate_run(record):
                 "q14.interrupted", "q14.revoked", "q14.false_result", "s4.coverage"}
     required.update(("f4.lower", "f4.controls", "f4.replay"))
     require(required <= observed.keys(), "missing baseline phase")
+    from tools import fixed_buffer
+    fixed_buffer.validate(observed)
     validate_parser(observed)
+    from tools import shared_views
+    shared_views.validate(observed)
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
@@ -180,23 +184,40 @@ def validate_run(record):
     f5.validate(observed)
     validate_conformance(observed)
     context = observed["r0.direct_store"]
+    from tools import trust
+    comparison = observed.get("s4.reproduction")
+    require(type(comparison) is dict and trust.identity(comparison.get("report"))
+            and all(comparable(comparison.get(k)) == comparable(context[k]) for k in ("entries", "plan", "packet")),
+            "inconsistent Q01 comparison")
     require("a7.proofs" in observed and "a7.rust" in observed
             and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
+    from tools import fifo_checks
+    fifo_checks.validate_measurement(observed)
     for name in ("r0.cold", "r0.stored", "r0.migrate", "r0.evaluate"):
         require(all(observed[name][key] == context[key] for key in ("plan", "packet", "proof_bytes")),
                 "inconsistent R0 measurement")
     from tools.construction_checks import validate_measurement
     validate_measurement(observed)
+    from tools import decoder_checks
+    decoder_checks.validate_measurement(observed)
     require(observed["r0.plan"]["plan"] == context["plan"]
             and observed["m0.cold"]["packet"] == context["packet"]
             and observed["r0.stored"]["manifest_bytes"] == context["manifest_bytes"],
             "baseline inputs changed")
     from tools import graph_checks
     graph_checks.validate(observed)
+    from tools import prefix_log
+    prefix_log.validate(observed)
     scaling.validate(observed)
+    from tools import d3
+    d3.validate(observed)
     validate_resources(observed)
+    from tools import scalar_pairs
+    scalar_pairs.validate(observed)
     h1.validate(observed)
+    from tools import measurement_scope
+    measurement_scope.validate(observed)
 
 
 def validate_resources(observed):

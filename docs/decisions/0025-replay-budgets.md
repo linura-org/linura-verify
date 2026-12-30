@@ -2,6 +2,8 @@
 
 Use [the budget command](../../tools/budget.py) for the [performance comparison](../../ROADMAP.md#performance-and-tool-comparisons) on one reviewed checkout and host. It runs the native [I1 series](0013-replay-measurements.md) directly. Reading a saved summary would lose worker exit status, individual peaks and evidence that each repetition covered the baseline.
 
+The [scope checks](0042-measurement-scope.md) must pass before any measured cost is compared with its ceiling.
+
 ## Freeze the comparison
 
 Run `make design` separately. Provision the [pinned tools](../../CONTRIBUTING.md#local-checks) on Linux and record a prototype run with `make benchmark`. Copy the complete `environment` object from its summary into a local JSON file outside the checkout. Choose the repetitions, phases, units and integer ceilings before the measured run. This example shows the shape only. Replace the empty environment and illustrative numbers with your reviewed inputs.
