@@ -128,7 +128,9 @@ The [J2 reference checks](docs/decisions/0011-admission-model.md#j2-reference-bi
 - **Policy.** Prove that each accepted finding binds to the submitted evidence and an eligible checker. A missing premise, a revoked dependency or a conflict precludes acceptance. Prove the specified disposition precedence for mixed failures.
 - **Decoding.** Prove separately that decoding preserves the identities and meaning of valid records and that malformed bytes cannot lead to acceptance.
 
-Run the [existing vectors](contracts/vectors/README.md) and mutations through the model and the implementation. Compare dispositions and reasons, minimize disagreements and keep the failing inputs. Keep the decoder and decision code in the trusted base until a checked refinement connects them to the model. Replaying with a second kernel addresses a different risk. The trusted-step refinement experiment in docs/decisions/0075-trust-refinement.md records changed and shared dependencies, rejects new premises, and requires independently replayed bounded observations before reporting equivalence. Both kernels can still share a faulty statement generator.
+Run the [existing vectors](contracts/vectors/README.md) and mutations through the model and the implementation. Compare dispositions and reasons, minimize disagreements and keep the failing inputs. Keep the decoder and decision code in the trusted base until a checked refinement connects them to the model. Replaying with a second kernel addresses a different risk. Both kernels can still share a faulty statement generator.
+
+[J15](docs/decisions/0075-trust-refinement.md) checks a replacement for one disposition step. The kernel checks the exact table against J1 priority. A separate bounded comparison exercises Python on the same inputs. A second client still trusts the original Python step, and public admission remains unchanged.
 
 ## Specifications and change control
 
@@ -277,6 +279,8 @@ For a system claim, derive a theorem about the requested external behavior in a 
 3. Discharge internal premises with the connected proofs. Keep discharged contracts in the audit trail and remove them from the assumptions of the external theorem. Expose every remaining approved premise and every missing link. Apply the existing disposition rules to the requested scope and preserve separately established local results.
 
 The [A3 source example](docs/decisions/0016-component-composition.md) proves that two complementary differences meet the input bound for exact addition. It checks that a saturating provider suffices on those calls and derives the absolute difference for every external byte pair. The [incompatible import experiment](docs/decisions/0034-incompatible-components.md) keeps the local proofs valid, reroutes the final call to clamped subtraction and establishes the external failure on a reachable input. Restoring the original image recovers the full guarantee.
+
+[Relay contracts](docs/decisions/0058-relay-contracts.md) generalize the wiring proof to arbitrary ordered F2 tables. Each successful call extends the frame and must justify its continuation. Each fault must satisfy the current postcondition without continuing. A six-entry example proves the external goal through two interchangeable providers and traces a changed middle import to a wrong result.
 
 For example, a provider proved correct for wrapping addition can return 0 for `(254, 2)`. A caller proved correct assuming saturation expects 255. Both local proofs can pass. Their identical byte signatures cannot justify substitution. A proof restricted to sums below 256 would still leave the full byte contract open.
 

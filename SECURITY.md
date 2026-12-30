@@ -38,6 +38,8 @@ The [J13](docs/decisions/0040-object-decoder.md) development profile rejects mal
 
 Select the [J14 stack decoder](docs/decisions/0056-image-imports.md) only for I5 image mappings. A decoded artifact reference cannot authorize execution or supply a public v1 role. Verify the image against its subject independently.
 
+The [J15 experiment](docs/decisions/0075-trust-refinement.md) treats the proposed table and proof as untrusted. Keep the worker, J1 rule, case ordering and expected scope under consumer control. The worker can write only the two replay outputs. A matching finite comparison grants no permission to change public admission or its trust policy.
+
 For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the active policy directory, operator-selected identities and clock separately from stored evidence. Keep the checkout and toolchain stable during evaluation. Only the consumer may activate policy. Never restore trust from a candidate bundle. Loss or rollback of the trusted host requires independent recovery.
 
 The [ownership experiment](docs/decisions/0049-owned-buffer.md) runs only the reviewed safe buffer, local driver and deliberate transfer and cleanup faults. Keep the sources under checkout control. Assume normal return and nonpanicking destructors. Drop logs cannot authorize an arbitrary destructor or establish safety on unwind.
@@ -55,6 +57,8 @@ The [A1 experiment](docs/decisions/0012-entry-inventory.md) runs only in the ful
 The [A2 experiment](docs/decisions/0015-shared-contracts.md) uses the same isolation and axiom policy. Review the caller and provider files in `profiles/a2`, the versioned interface, and the driver’s Rust import binding. Only reviewed files may enter the native harness. The caller proofs depend on this binding and the source interpretation.
 
 The [A3 worker](docs/decisions/0016-component-composition.md) additionally checks a top-level source and two model terms. Review `profiles/a3`, the import mapping and the direction of each compatibility proof. The worker uses the same restricted outputs as A2. A local finding alone cannot authorize a system result. The [integration comparison](docs/decisions/0034-incompatible-components.md) binds both exact images. Check that the candidate violation uses a reachable call before drawing any conclusion about the external guarantee.
+
+The [relay worker](docs/decisions/0058-relay-contracts.md) checks three local proof terms and three complete F2 images. Review the slot ordering, selected provider for each call and all permitted continuation outcomes. Even equivalent providers require distinct bindings. Only the reviewed source units and comparison fixture run as Rust.
 
 The [F1 worker](docs/decisions/0017-checked-lowering.md) uses the same restrictions and axiom policy. Review the target semantics, observation relation and renderer. Only the typed program executes in the model. An F1 report cannot authorize a native binary.
 
