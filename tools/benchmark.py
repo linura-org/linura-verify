@@ -193,6 +193,8 @@ def validate_run(record):
     from tools import graph_checks
     graph_checks.validate(observed)
     scaling.validate(observed)
+    from tools import d3
+    d3.validate(observed)
     validate_resources(observed)
     h1.validate(observed)
 

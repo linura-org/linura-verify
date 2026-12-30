@@ -58,6 +58,8 @@ The same worker checks [F3](docs/decisions/0021-scalar-lowering.md) with its ori
 
 For [D2 peak storage](docs/decisions/0033-peak-storage.md), review packed argument transfer, suspended operands and frame lifetimes on success and fault. The consumer fixes the D1 or D2 theorem before reading the table. Preserve separate checker identities and verify the exact linked image even if a substitution has identical resource bounds.
 
+For [D3 guarded returns](docs/decisions/0039-guarded-bounds.md), keep the expected A6 table and F3 image under consumer control. Review the guard order, first faults and the resources retained during calls. Equivalent renderings can hide a source substitution. Identical costs can hide a changed image.
+
 [I4 comparisons](docs/decisions/0022-checked-comparisons.md) require consumer-selected contract matrices. Review the declared scope, rank conversion, named definitions, goal construction and target bindings. The restricted worker checks implication or its negation independently per direction. Treat matrix metadata and reports as diagnostic. Never use a comparison to authenticate historical definitions or authorize a deployment.
 
 For [I5](docs/decisions/0023-historical-implementations.md) retain both expected matrix digests under independent consumer control. Protect the reviewed definition set and the private object directory from concurrent writes. Treat a matching archive as evidence of byte identity under those pins. Publisher identity, freshness, actual execution and contract conformance require separate checks.
