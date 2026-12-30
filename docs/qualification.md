@@ -14,6 +14,8 @@ The [roadmap](../ROADMAP.md#first-release) assigns the checks below to release s
 | Qualified | Enforce decisions within one published support matrix. | All applicable gates below passed, independent review recorded, operating limits and recovery procedure tested. |
 | Suspended or retired | Historical inspection and migration only. | Requalification for a new revision before admitting new releases. |
 
+[The offline `qualify` command](decisions/0008-offline-interface.md) and `make docs` check the same case and gate tables. Keep each table in one block with the reviewed names in order and every field filled in. If the inventory is incomplete or ambiguous, the command withholds the report. A complete inventory still leaves all gates pending.
+
 A proposed release record identifies the exact commit and built components, tool pins, platform, claim set, assumptions, reviewed exceptions outside the claim, tested configurations, evidence references, limitations and approver. The reviewer must be independent of the author of the change under review. Never grant a waiver that relabels an unproved mandatory claim as proved.
 
 ## 2. Adversarial qualification matrix

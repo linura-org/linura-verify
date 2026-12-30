@@ -396,7 +396,18 @@ class InterfaceTests(SourceFixture, unittest.TestCase):
         self.assertEqual(report["reason"], "NO_QUALIFIED_MATRIX")
         self.assertEqual(sum(map(len, report["pending_cases"].values())), 21)
         self.assertEqual(len(report["pending_gates"]), 7)
+        self.assertEqual(report["pending_gates"], list(api.repository.RELEASE_GATES))
         self.assertNotIn("ACCEPTED", verify.human(report))
+
+    def test_qualify_withholds_report_if_a_gate_is_substituted(self):
+        native.copy_inputs(self.root, ("ARCHITECTURE.md", "ROADMAP.md", "docs/qualification.md"))
+        path = self.root / "docs/qualification.md"
+        text = path.read_text(encoding="utf-8").replace("| Recovery |", "| Coverage |")
+        path.write_text(text, encoding="utf-8")
+        with patch.object(native, "ROOT", self.root), patch.object(api, "replay", return_value=self.checked):
+            report, code = verify.execute("qualify", packet=self.packet)
+        self.assertEqual(code, 2)
+        self.assertEqual(report, dict(format=api.FORMAT, operation="error", reason="INVALID_INPUT_OR_EVIDENCE"))
 
     @unittest.skipUnless(os.name == "posix", "pipe check requires POSIX")
     def test_broken_output_cannot_pass(self):
