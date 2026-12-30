@@ -16,6 +16,8 @@ The [roadmap](../ROADMAP.md#first-release) assigns the checks below to release s
 
 [The offline `qualify` command](decisions/0008-offline-interface.md) and `make docs` check the same case and gate tables. Keep each table in one block with the reviewed names in order and every field filled in. If the inventory is incomplete or ambiguous, the command withholds the report. A complete inventory still leaves all gates pending.
 
+Use the [coverage comparison](decisions/0028-release-coverage.md) to identify missing or conflicting observations before review. Verify the actual results and evidence independently, even if the comparison finds no gaps.
+
 A proposed release record identifies the exact commit and built components, tool pins, platform, claim set, assumptions, reviewed exceptions outside the claim, tested configurations, evidence references, limitations and approver. The reviewer must be independent of the author of the change under review. Never grant a waiver that relabels an unproved mandatory claim as proved.
 
 ## 2. Adversarial qualification matrix

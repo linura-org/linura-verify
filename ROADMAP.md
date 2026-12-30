@@ -38,7 +38,7 @@ The project is in design review. The [repository checks](CONTRIBUTING.md#local-c
 | I3 · Guarantee comparisons | [Offline reports](docs/decisions/0008-offline-interface.md#reviewing-a-guarantee) trace each R0 entry to its source guarantee and separate plan and trust changes from evidence changes. | R0 snapshots remain single-target diagnostics. I4 checks explicit contract revisions. |
 | I4 · Checked comparisons | [Directional proofs](docs/decisions/0022-checked-comparisons.md) compare named byte contracts and scalar ranges independently for each target and configuration. | I5 authenticates implementation bytes. Arbitrary predicates and changes to trusted premises remain open. |
 | I5 · Historical identity | [Pinned revision matrices](docs/decisions/0023-historical-implementations.md) bind complete A5 sources and F3 images to the reviewed interpretation. | Implementation conformance to each declared contract, publisher provenance and native binaries remain open. |
-| S4 · Release | [Qualification reporting](tools/verification.py) returns `INCONCLUSIVE` after replay and lists the outstanding gates. | Independent host recovery, measured budgets and independent qualification of a release artifact remain open. |
+| S4 · Release | [Qualification reporting](tools/verification.py) returns `INCONCLUSIVE` after replay and lists the outstanding gates. [Coverage comparisons](docs/decisions/0028-release-coverage.md) check observations against each scope’s complete inventory. | Independent host recovery, observed result validation, measured budgets and independent qualification of a release artifact remain open. |
 
 ## First release
 
