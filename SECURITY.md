@@ -16,7 +16,11 @@ Maintainers should isolate the affected input, suspend reliance on the affected 
 
 Repository scripts and editor tasks execute code from the checkout. Review them before running work from an unfamiliar source. Pull request checks use disposable hosted runners with read-only repository permissions. Do not supply release credentials, private evidence, privileged runners or production access to these jobs.
 
+The [prefix recovery model](docs/decisions/0047-prefix-recovery.md) assumes ordered record writes and an atomic commit marker. Do not rely on it to restore trusted state or establish disk durability.
+
 ## Experimental proof packets
+
+The [C1 FIFO diagnostic](docs/decisions/0046-fifo-histories.md) uses complete synthetic histories. Never infer trace integrity, implementation safety or progress from a feasible order. Keep the six-call bound in place before factorial search and treat missing or timed-out comparisons as unfinished.
 
 The [H1 experiment](docs/decisions/0032-frozen-goals.md) accepts only reviewed local adapters. Keep producer declarations in the restricted build directory. Never load a third-party Python worker, use a diagnostic as an admission result or retry outside the restrictions.
 
@@ -24,11 +28,15 @@ Use `make verify` and `make verify-source` only with [development packets](docs/
 
 The [J12 development comparison](docs/decisions/0031-statement-construction.md) assumes consumer-controlled requests, arithmetic contracts, digest answers and a stable snapshot. Treat simulated findings and reconstructed statement bytes as test data. Keep the public planner and fresh kernel replay in the trust inventory.
 
+The [J13](docs/decisions/0040-object-decoder.md) development profile rejects malformed configurations and mappings even when an unrelated decoder would report no imports. Keep the profile and model under consumer control. Source labels never select filesystem paths. The index covers declared object dependencies only. Continue to verify the source interpretation, findings, other codecs and snapshot integrity separately.
+
 For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the active policy directory, operator-selected identities and clock separately from stored evidence. Keep the checkout and toolchain stable during evaluation. Only the consumer may activate policy. Never restore trust from a candidate bundle. Loss or rollback of the trusted host requires independent recovery.
 
 The [buffer checks](docs/decisions/0041-fixed-buffer.md) run only the reviewed pair of Rust files and two local fault variants. Keep the fixture directory and build inputs under consumer control. The model, corpus and address observations give no authority to run another implementation or certify unsafe code.
 
 The [binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.
+
+The [shared view experiment](docs/decisions/0044-shared-views.md) executes two reviewed Rust units and compiles local lifetime controls. Review the owner identity and non-reuse assumptions separately from the native compiler diagnostics. Loan serials have no authorization role.
 
 The [A1 experiment](docs/decisions/0012-entry-inventory.md) runs only in the full build. Review the typed inventory and every Rust file under `profiles/a1` before running it. The generated Rust harness runs as the caller. The Lean proof producer and replay worker retain separate directories and restricted output files. Never supply third-party source or proof modules to this experiment.
 
@@ -48,6 +56,8 @@ The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedic
 
 The [call graph experiment](docs/decisions/0035-call-graph-replay.md) runs rustc only on the reviewed `profiles/relay` files and prescribed edits. Keep the table projection and worker selection under consumer control. The isolated worker has the two existing replay outputs. Never reuse its images or observations as authority for another request.
 
+The [paired scalar check](docs/decisions/0048-scalar-pairs.md) compiles only fixed templates from the reviewed checkout. Do not feed generated drivers unreviewed sources.
+
 The [A5 scalar worker](docs/decisions/0020-scalar-signatures.md) uses the existing restricted replay outputs and axiom policy. Review the scalar bounds, signed literal handling, frame construction and signature mapping. Only the reviewed fixture enters the differential Rust harness. Never interpret an extracted signature as proof of safety.
 
 For [A6 guarded returns](docs/decisions/0026-guarded-returns.md), review the source spans, split between guards and fallthrough, expression encoding and earlier callee bindings. The isolated worker checks the exact consumer table under the existing axiom and output restrictions. Only the reviewed A6 fixture enters the Rust harness.
@@ -61,6 +71,8 @@ The [measurement checks](docs/decisions/0042-measurement-scope.md) compare local
 [Resource bounds](docs/decisions/0027-f3-resources.md) use the same isolation, output limits and axiom checks. Review the unit charges, behavior on faults and binding of the complete cost table to the source program and F3 image. Keep the candidate calculation and host measurements outside the proof. Never use these abstract counts to relax worker quotas.
 
 For [D2 peak storage](docs/decisions/0033-peak-storage.md), review packed argument transfer, suspended operands and frame lifetimes on success and fault. The consumer fixes the D1 or D2 theorem before reading the table. Preserve separate checker identities and verify the exact linked image even if a substitution has identical resource bounds.
+
+For [D3 guarded returns](docs/decisions/0039-guarded-bounds.md), keep the expected A6 table and F3 image under consumer control. Review the guard order, first faults and the resources retained during calls. Equivalent renderings can hide a source substitution. Identical costs can hide a changed image.
 
 [I4 comparisons](docs/decisions/0022-checked-comparisons.md) require consumer-selected contract matrices. Review the declared scope, rank conversion, named definitions, goal construction and target bindings. The restricted worker checks implication or its negation independently per direction. Treat matrix metadata and reports as diagnostic. Never use a comparison to authenticate historical definitions or authorize a deployment.
 

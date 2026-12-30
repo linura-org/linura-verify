@@ -14,17 +14,20 @@ def reference(item):
 
 def variants(name, ids, objects, store):
     yield name, ids
-    if name != "diamond":
+    if name not in ("diamond", "decoded-complete"):
         return
     for i, index in enumerate(ids):
         item = objects[index]
         raw = bytes(item["raw"])
         ref = reference(item)
+        if name == "decoded-complete" and ref["kind"] not in ("configuration", "mapping", "source"):
+            continue
         for label, data in (("missing", None), ("short", raw[:-1]), ("long", raw + b"\0"),
                             ("changed", raw[:-1] + bytes([raw[-1] ^ 1]))):
             # The read result varies independently of the plan and decoder.
             source = None if data is None else store(ref, data)
-            yield f"{label}-{i}", ids[:i] + [source] + ids[i + 1:]
+            prefix = "" if name == "diamond" else "decoded-"
+            yield f"{prefix}{label}-{i}", ids[:i] + [source] + ids[i + 1:]
 
 
 def probes(suite, closures, store, work):
