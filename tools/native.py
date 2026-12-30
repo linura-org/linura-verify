@@ -473,6 +473,8 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
         policy = model_policy(ROOT, work)
         replay.audit(work, packet, policy, ROOT / "target/quarantine", tests=tests)
         if tests:
+            from tools import meter
+            meter.prove(stage, build, checked, work, packet)
             build("ReplayTests")
         if bridges is not None:
             for name in ENTRIES:
@@ -794,6 +796,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         check_version("cargo", f"cargo {rust} ", env, root)
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
                                        "--frozen", limit=1024 * 1024)), root)
+        from tools import meter
+        meter.exercise(root, out / "meter", run)
         run("cargo", "fmt", "--all", "--", "--check")
         run("cargo", "clippy", "--frozen", "--workspace", "--all-targets", "--", "-D", "warnings")
         for profile in ("debug", "release"):
