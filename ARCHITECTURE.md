@@ -85,6 +85,27 @@ The initial model profile trusts the reviewed domain and model, a pinned Lean ke
 
 Keep search outside the checker and replay declarations in a clean environment. To retire a trust assumption, trace every affected root to the proof or independent check that replaces it. Include the replacement's own dependencies. A checked translation may remove the translator from the trusted base while retaining a decoder and kernel. A shared front end remains a common assumption even when two checkers agree. Keep the original dependency visible wherever a path still relies on it.
 
+### Auditing trust across revisions
+
+For each requested root, derive the transitive axioms from replay and join them with the consumer's inventory of translations, checkers and environmental premises. A kernel dependency list alone cannot reveal a trusted parser or a shared test oracle. Keep the path from each use to its discharge, explicit trust decision or unresolved premise. Report missing inventory separately from an empty one.
+
+Use `explain` to show these paths, including dependencies shared by supposedly independent checks. In `diff`, compare premise definitions, scopes and validity under both trust snapshots, even when identifiers match. Trace additions, stronger requirements, revocations and replacements through [both dependency graphs](#reusing-evidence-across-changes). A discharge on one path leaves any other use visible. Recheck affected roots under current policy before reuse.
+
+### Auditing proof coverage
+
+Reconcile the [layer inventory](#layer-coverage) with the replay graph in both directions. From each required behavior, find its exact proposition and evidence. From each claimed proof, identify which requirement it discharges and where its guarantee ends. Mentioning a function in a hypothesis proves nothing about its result.
+
+| View | Compare for each entry and configuration |
+| --- | --- |
+| Implementation | Discovered bodies, operations and exit paths against their interpretation or checked exclusion. |
+| Specification | Reviewed requirements against formal clauses and mandatory domains. |
+| Behavior | Required outcomes, effects and progress against the conclusions that constrain them. |
+| Proof | Required roots and premises against independently replayed evidence. |
+| Correspondence | Each representation change against the checked relation for the requested observation. |
+| Trust | Each remaining premise against its [authorization and validity](#auditing-trust-across-revisions). |
+
+Derive these views from the same plan. Count shared obligations once per scope and retain every use. Show the expected inventory, matched items, gaps and justified exclusions separately for each view. Never average them into a score. Apply the [existing decision procedure](docs/admission.md#3-decision-procedure) to the underlying findings. Reports cannot authorize a claim.
+
 ### Checking the admission rules
 
 The [Lean composition theorem](lean/SourceClaims.lean) connects a source mapping and a model proof. The [Python decision procedure](tools/evidence.py) checks how findings cover a request. The [J1 model](docs/decisions/0011-admission-model.md) proves coverage, dependency descent, evidence eligibility and precedence for typed inputs in Lean.
@@ -116,6 +137,14 @@ Give each shared interface one authoritative definition per revision in the cons
 Before proof search, check satisfiability where decidable, require witnesses for mandatory cases, and test a deliberately wrong implementation. A witness establishes nonemptiness only. Review missing behaviors separately. For example, a contract constraining only successful responses can admit a service that always returns an error.
 
 Treat contract edits separately from proof repairs. Flag narrowed preconditions, enlarged allowed outcomes, added axioms, erased obligations, smaller bounds, new trusted dependencies and changed build coverage. Require explicit review of these changes. Where feasible prove that prior client assumptions still suffice and that new guarantees imply the old ones. Otherwise issue a new contract revision and invalidate affected decisions. The reviewer must approve any change to the target separately from the proof.
+
+### Testing specification adequacy
+
+Derive positive and negative cases from the reviewed requirement wherever possible. For progress properties, specify the required reasoning about complete executions. Where feasible, check that the assumptions admit the example, the clause can apply and the contract excludes the forbidden observation. Include errors, effects and progress when required. An unreachable antecedent can hide a missing guarantee even on a nonempty domain.
+
+Run two experiments separately. Hold the contract fixed and vary the implementation. Then hold the examples fixed and weaken one clause at a time. For example, remove the parser's obligation to succeed on a well-formed field. An implementation that always returns an error may now satisfy every remaining bound. Record the distinguishing input and the missing obligation.
+
+Classify each change as detected, equivalent under a checked argument, surviving the checks, or unresolved with a reason. Keep unsupported cases and budget exhaustion visible. Review survivors against the original requirement before promotion. A surviving change alone neither refutes a theorem nor establishes equivalence.
 
 ## AI-assisted development
 
@@ -216,6 +245,12 @@ The [A5 scalar profile](docs/decisions/0020-scalar-signatures.md) binds ordered 
 
 A new function in an existing language fragment should need only a reviewed entry, contract and proofs. A new construct requires separate semantic rules and a preservation argument. Keep original bytes and source spans even if a later profile permits alternate spellings. Require a checked mapping before sharing evidence across such spellings.
 
+### Checking control flow across a crate
+
+For a fixed build, extend the extracted call graph with basic blocks and their possible successors. Check entry points, branch targets, loop back edges, calls and continuations against the admitted semantics. Retain disconnected bodies in the inventory. Distinguish the closure of selected entries from a claim covering every body. For indirect and cross-crate calls, cover every possible target or justify a conservative interface contract. Check that every possible callee satisfies any such contract. Report unresolved calls under the profile’s existing admission rules.
+
+Check that every permitted transition appears in the graph before using dominance to justify an ordering requirement. Acquisition before use is insufficient if an intervening call can release the resource. Track ownership through transfers, normal returns, panic and cleanup, with distinct rules for unwinding and abort. Check each permitted exit against the obligations still held there. Use loop invariants and checked recursive contracts for cyclic control flow. Keep functional results, termination and interference between threads as separate claims.
+
 ### Reusing evidence across changes
 
 The [local store](docs/decisions/0009-local-evidence.md#invalidation) shares proof bytes. Each statement binds the complete request, so either R0 file can invalidate both graphs. Public replay always checks both roots. The [Q14 experiment](ROADMAP.md#selective-replay) separates the identity of a checked fact from its use in a request inside one consumer process. It cannot publish a decision or import a stored result. Persistent reuse requires a versioned profile with a checked connection to the new request.
@@ -268,6 +303,12 @@ Define the projection, initial states, observable events and treatment of undefi
 
 For an end-to-end claim cover the application, dependencies, runtime, compilation, linking, loaded image, execution platform and external contracts. Separate proof of a device model from evidence that deployed hardware conforms to it. Any residual assumption remains in the final statement. An open link restricts what can be claimed.
 
+### Connecting native instructions to a loaded image
+
+For each supported instruction set and calling convention, relate the last proved representation to target execution. Specify register and memory state, registers the callee may overwrite, alignment, traps and observable effects. Cover optimizations with a pass proof or validate the resulting artifact directly. Decoding bytes back to instructions checks encoding. Preserving behavior also requires a semantic argument.
+
+Bind compiler output and handwritten assembly to the actual object bytes, symbols and relocation records. Check how symbol resolution, linker transformations and loader fixups produce the mapped instructions and data at the permitted addresses. Account for entry state, startup code, dynamic imports and runtime calls. Record the last checked boundary whenever a link remains open. An abstract machine image alone gives no native execution guarantee.
+
 ## Interfaces and extensions
 
 A backend advertises a versioned manifest of language features, theorem shapes, evidence kinds, dependencies, limits and required checker. An adapter emits a subject map, candidate evidence and diagnostics. Only a separately qualified checker may extend replay. Profile changes requiring a new checker receive the same review as changes to the trusted base.
@@ -315,6 +356,12 @@ Independent reproduction uses a clean host, separately obtained inputs and a con
 The [research milestone](ROADMAP.md#research-milestone) concerns reproducibility of a stated result, including a negative result. It creates no admission status, deployment permission or prerequisite for unrelated profiles. Production use follows [release qualification](docs/qualification.md#1-maturity-and-release-evidence) for the exact supported configuration.
 
 The [append log model](docs/decisions/0047-prefix-recovery.md) checks recovery under repeated crashes. An ordered durable write precedes each atomic publication. Physical storage and the offline evidence store require their own checks.
+
+### Comparing executions across targets
+
+Extend the [paired scalar experiment](docs/decisions/0048-scalar-pairs.md) through the applicable representations, from the reference model and extracted program to intermediate code, instruction simulation and physical execution. Freeze the input corpus and observation relation first. For example, the scalar harness observes a panic for both overflow and underflow. Compare the fault direction only where both representations distinguish it. For nondeterministic behavior, check membership in the allowed observations for the recorded conditions.
+
+Use the existing [experiment record](docs/research.md#experiment-record) for each target. Pin the image, tool versions, optimization flags, processor features, execution environment and harness. Separate simulated and physical runs. Record missing runs, shared dependencies and the first comparable divergence. Preserve and minimize the failing case, then reproduce it independently. Withhold qualification for the affected configuration while a disagreement is unexplained. A finite match supplies diagnostics only. Collect device observations outside offline replay.
 
 ## Runtime assumptions
 
