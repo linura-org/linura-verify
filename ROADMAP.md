@@ -305,7 +305,7 @@ The first release covers [language semantics and functional correctness](ARCHITE
 
 The proposed case study takes the byte meter from the first release onto a single embedded target. Its specification must describe the events visible at the device boundary, including resets, errors and repeated inputs.
 
-The [E1 experiment](docs/decisions/0038-meter-traces.md) checks the complete reply trace for every finite sequence of two-byte frames. A reset omission has a two-frame counterexample. Physical delivery and platform guarantees remain open.
+The [E1 experiment](docs/decisions/0038-meter-traces.md) checks the complete reply trace for every finite sequence of two-byte frames. A reset omission has a two-frame counterexample. [Stream framing](docs/decisions/0050-meter-stream.md) preserves these replies across all chunk boundaries and reports incomplete final frames. Physical delivery and platform guarantees remain open.
 
 - **E1** · Specify a complete device behavior, including invalid inputs, initialization, repeated events and progress. Map every requirement to a statement and every external dependency to an assumption.
 - **E2** · Connect qualified components, state transitions and target compilation through the final image. Check loader, entry state, memory map, runtime calls, interrupt model and I/O mapping. Add only the expansion tracks actually exercised.
