@@ -192,6 +192,8 @@ def validate_run(record):
             "baseline inputs changed")
     from tools import graph_checks
     graph_checks.validate(observed)
+    from tools import prefix_log
+    prefix_log.validate(observed)
     scaling.validate(observed)
     validate_resources(observed)
     h1.validate(observed)

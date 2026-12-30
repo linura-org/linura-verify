@@ -206,7 +206,7 @@ Start with the parser and develop the buffer against shared bounds and borrowing
 | [Binary parser](docs/decisions/0030-length-field.md) | A, D | For a length-prefixed field, prove termination, safe indexing and overflow-free length checks on every admitted slice. Return the specified payload and exact consumed length or the specified error. Reject truncation and length overflow. Test empty inputs, maximum lengths and trailing data. State the work bound in the model's units. |
 | Fixed-capacity buffer | A, B, D | Start with safe indexing, initialized elements and a capacity invariant. Prove that a failed push leaves the full buffer intact. Reuse the contract for the L3 implementation and measure allocation behavior on failure. |
 | Concurrent queue | C | Reuse the L5 history and duplicate-removal case. Vary the schedule and disclose bounds and fairness separately. |
-| Crash-recoverable log | E | Reuse the L7 log and interrupt recovery a second time. Compare observed prefixes with the model. |
+| [Crash-recoverable log](docs/decisions/0047-prefix-recovery.md) | E | Check the L7 committed prefix after any finite number of interrupted recoveries. Compare durable and visible data after interrupted rollback. Physical durability remains open. |
 | Embedded state machine | E1–E4 | Start with reset and repeated-input traces from the [device case study](#embedded-system-case-study). Remove a reset transition and require the trace check to fail. |
 | Third-party Rust crate | A, I | Pin a redistributable upstream revision, features, dependencies and target. Check the selected public API from a clean checkout. Report any rewrite as a separate subject. Substitute a faulty dependency and reject the stale proof. Publish excluded and unresolved paths. |
 
