@@ -102,6 +102,8 @@ For [S4 comparisons](docs/decisions/0028-release-coverage.md) retain the reviewe
 
 The [G1 workgroup model](docs/decisions/0054-workgroup.md) runs only synthetic launch schedules on the CPU. Keep the memory model, disjoint storage and launch limits explicit. A successful schedule gives no authority to load code, allocate device memory or dispatch a hardware kernel.
 
+The [G1 use guard](docs/decisions/0073-platform-premise-withdrawal.md) assumes consumer-owned observations and time. Only the supplied simulation is modeled. The separate offline worker writes one answer file. Its observations and benchmark results have no release authority.
+
 ## Build threat model
 
 The [S0.3 build](docs/engineering.md#offline-build) executes repository code. Its inputs are the reviewed checkout, pinned compilers, host tools and public fixtures. Protect the developer account, CI credentials, source bytes and build results. Run unreviewed changes only on disposable hosts without secrets. Do not pass user-supplied Rust or Lean programs to this build.

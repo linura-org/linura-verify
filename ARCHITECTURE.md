@@ -381,6 +381,8 @@ The [byte meter](docs/decisions/0038-meter-traces.md) demonstrates why delivery 
 
 Classify each environmental assumption as statically discharged, observable with a stated freshness bound, or explicitly trusted and unobservable. Record who enforces it, when and with what response. Where a condition can change between check and use, require an atomic guard, a stable lease or a proof covering the entire interval. A point-in-time observation cannot establish future behavior.
 
+The [G1 premise check](docs/decisions/0073-platform-premise-withdrawal.md) requires current scratch availability at simulation time. A withdrawn slot can invalidate a new simulation without changing historical replay. The model assumes an atomic observation and use transition.
+
 A missing monitor, stale observation or environment mismatch suspends deployment eligibility according to local policy. It leaves historical theorems scoped to their original assumptions. Runtime checks can enforce a precondition on each call. They cannot silently fill a missing universal proof.
 
 See [qualification](docs/qualification.md) for the operating and release controls and [research choices](docs/research.md) for the scope of each candidate tool.

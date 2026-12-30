@@ -664,6 +664,10 @@ def cold_replay(data):
         with phase("m0.cold", packet=sha256(data).hexdigest(), proof_bytes=len(data)):
             run_tool([*cli, "verify"], env=env, cwd=root, timeout=600)
         copy_inputs(root, SOURCE_INPUTS)
+        absent = ("tools/benchmark.py", "tools/workgroup.py", "tools/platform_checks.py",
+                  "lean/Workgroup.lean", "lean/LaunchUse.lean", "lean/LaunchReplay.lean")
+        repository.require(all(not (root / name).exists() for name in absent),
+                           "cold source replay depends on G1 or measurement tools")
         env.update({key: os.environ[key] for key in ("PATH", "RUSTUP_HOME") if key in os.environ})
         # Planning needs neither a packet nor the proof producer. Compare the
         # two public paths as a regression only. Console output is never proof.
@@ -809,6 +813,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         run("rustc", "-vV")
         from tools import workgroup
         workgroup.exercise(compiler, root, out / "grid")
+        from tools import platform_checks
+        platform_checks.exercise(compiler, root, out)
         check_version("cargo", f"cargo {rust} ", env, root)
         from tools import f4
         f4.exercise(compiler, root, out / "a1")

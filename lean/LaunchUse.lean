@@ -38,7 +38,7 @@ variable [DecidableEq α]
 
 def Stable (approved request : Request α) (checked current : Snapshot) : Prop :=
   approved = request ∧ checked.epoch = current.epoch ∧ checked.now ≤ current.now ∧
-  Live approved checked ∧ Live request current
+  checked.issued ≤ current.issued ∧ Live approved checked ∧ Live request current
 
 instance (a r : Request α) (b c : Snapshot) : Decidable (Stable a r b c) := by
   unfold Stable
@@ -62,9 +62,15 @@ theorem exactUse :
   · rename_i h
     simp [h]
 
+-- Every exposed state was already justified at check time.
+theorem checkedFirst (success : simulate a r b c = some t) : simulate a a b b = some t := by
+  obtain ⟨⟨same, _, _, _, live, _⟩, ran⟩ := exactUse.mp success
+  rw [← same] at ran
+  exact exactUse.mpr ⟨⟨rfl, rfl, Nat.le_refl _, Nat.le_refl _, live, live⟩, ran⟩
+
 omit [DecidableEq α] in
 theorem currentSlots (stable : Stable a r b c) : r.launch.slots ≤ c.available.getD 0 := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, granted⟩ := stable
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, granted⟩ := stable
   exact granted
 
 theorem withdrawal (lost : c.available.getD 0 < r.launch.slots) :
