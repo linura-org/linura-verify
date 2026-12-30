@@ -169,6 +169,8 @@ def doctor(*, replay_only=False):
                  "profiles/parser/sequence.rs", "profiles/parser/repeated.rs", "tests/test_field_sequence.py",
                  "lean/SharedViews.lean", "lean/SharedViewsTests.lean", "tools/shared_views.py",
                  "tests/test_shared_views.py", "profiles/borrow/views.rs", "profiles/borrow/corpus.rs",
+                 "tools/buffer_allocation.py", "tests/test_buffer_allocation.py",
+                 "profiles/allocation/meter.rs", "profiles/allocation/trial.rs",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
                  "rust-toolchain.toml", "lean-toolchain", "tools/lean-linux.sha256",
                  "tools/workgroup.py", "lean/Workgroup.lean", "lean/WorkgroupTests.lean",
