@@ -201,6 +201,8 @@ def validate_run(record):
     graph_checks.validate(observed)
     from tools import prefix_log
     prefix_log.validate(observed)
+    from tools import log_retry
+    log_retry.validate(observed)
     scaling.validate(observed)
     from tools import d3
     d3.validate(observed)
