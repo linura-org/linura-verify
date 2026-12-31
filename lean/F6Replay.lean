@@ -1,4 +1,4 @@
-import F6Bridge
+import F6Use
 import ProofReplay
 
 namespace F6
@@ -34,6 +34,12 @@ run_cmd do
     let used ← match ← ProofReplay.checkOne (Name.str `Replay (name ++ "F6")) goal proof with
       | .ok axs => pure axs
       | .error reason => throwError "F6 chain {name}: {reason}"
+    let used ← if changed then pure used else do
+      let useGoal := mkApp2 (mkConst ``Use.Guarantee) (toExpr source) (toExpr image)
+      let useProof := mkApp4 (mkConst ``Use.guarded) (mkConst symbol) (toExpr source) (toExpr image) proof
+      match ← ProofReplay.checkOne (Name.str `Replay (name ++ "Use")) useGoal useProof with
+      | .ok axs => pure (used ++ axs).toList.eraseDups.toArray
+      | .error reason => throwError "F6 use {name}: {reason}"
     let some result := execute image (sample 6 2) | throwError "missing F6 sample"
     findings := findings.push (Json.mkObj [("entry", toJson name),
       ("finding", toJson (if changed then "refuted" else "preserved")),
