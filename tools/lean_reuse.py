@@ -7,12 +7,13 @@ proof, test driver or cached verdict feeds the build.
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
+import stat
 from tempfile import TemporaryDirectory
 
-from tools import incremental_build, native, replay, storage
+from tools import artifact_equivalence, incremental_build, native, replay, storage
 from tools.repository import require
 
 # Pin complete source bytes, including imports and elaborator commands. A
@@ -29,17 +30,15 @@ _BUFFER = ("SliceBounds", "LengthField", "FixedBuffer")
 _PREFIXES = {
     "buffer": _BUFFER, "ownership": _BUFFER, "parser": _BUFFER[:2],
     "sequences": _BUFFER[:2], "borrow": _BUFFER[:1],
+    "cleanup": _BUFFER, "buffer-abi": _BUFFER, "sequence-frames": _BUFFER[:2],
+    "lifetime": _BUFFER[:1], "mutable-views": _BUFFER[:1], "subloans": _BUFFER[:1],
+    "queue-publication": ("FifoHistory",),
     "fifo-history": ("FifoHistory",), "fifo-progress": ("FifoHistory",),
     "observed-queue": ("FifoHistory",), "fifo-cancellation": ("FifoHistory",),
 }
 _FLAGS = ("-DwarningAsError=true",)
 _LIMIT = 8 * 1024 * 1024
 _active = ContextVar("diagnostic_lean_objects", default=None)
-
-
-def _environment(work):
-    return {"PATH": "/usr/bin:/bin", "LEAN_PATH": str(work), "TMPDIR": str(work),
-            "HOME": str(work), "LANG": "C.UTF-8"}
 
 
 def _read(path):
@@ -49,7 +48,8 @@ def _read(path):
 
 
 def _tool(compiler):
-    return native.HOST, native.lean_pin(), compiler, sha256(_read(compiler)).digest(), _FLAGS
+    return (native.HOST, native.lean_pin(), compiler, sha256(_read(compiler)).digest(),
+            _FLAGS, incremental_build.context(_FLAGS))
 
 
 @dataclass(frozen=True)
@@ -74,8 +74,12 @@ def prepare(compiler, root, out):
     objects = incremental_build.load(compiler, sources, _FLAGS)
     if objects is not None:
         require(_tool(compiler) == tool, "changed Lean compiler")
+        snapshot = _Snapshot(out, source, tool, tuple(objects.items()), replay.identity(objects), "restored")
+        with TemporaryDirectory(dir=out) as folder:
+            _compare(compiler, replace(snapshot, out=Path(folder)), warm=True)
+        require(_tool(compiler) == tool, "changed Lean compiler or build context")
         print("Restored four pinned diagnostic modules", flush=True)
-        return _Snapshot(out, source, tool, tuple(objects.items()), replay.identity(objects), "restored")
+        return snapshot
 
     objects = {}
     with TemporaryDirectory(dir=out) as folder:
@@ -85,7 +89,7 @@ def prepare(compiler, root, out):
             src, obj = f"{name}.lean", f"{name}.olean"
             expected[src] = data
             (work / src).write_bytes(data)
-            native.run_tool([compiler, *_FLAGS, "-o", obj, src], cwd=work, env=_environment(work))
+            native.run_tool([compiler, *_FLAGS, "-o", obj, src], cwd=work, env=incremental_build.environment(work))
             require({p.name for p in work.iterdir()} == set(expected) | {obj},
                     "unexpected Lean compilation outputs")
             binary = _read(work / obj)
@@ -95,8 +99,15 @@ def prepare(compiler, root, out):
             require(all(_read(work / path) == content for path, content in expected.items()),
                     "changed Lean compilation prefix")
             objects[name] = binary
+        require(_tool(compiler) == tool, "changed Lean compiler")
+        restored = incremental_build.roundtrip(compiler, sources, _FLAGS, objects, work)
+        if restored is not None:
+            snapshot = _Snapshot(work, source, tool, tuple(restored.items()), replay.identity(restored), "restored")
+            _compare(compiler, snapshot)
+        else:
+            print("No reviewed bundle for this diagnostic build profile", flush=True)
     require(_tool(compiler) == tool, "changed Lean compiler")
-    if incremental_build.save(compiler, sources, _FLAGS, objects):
+    if restored is not None and incremental_build.save(compiler, sources, _FLAGS, objects):
         print("Staged four freshly verified diagnostic modules", flush=True)
     require(_tool(compiler) == tool, "changed Lean compiler")
     return _Snapshot(out, source, tool, tuple(objects.items()), replay.identity(objects))
@@ -122,7 +133,7 @@ def restore(compiler, source, work, flags, module, *, env):
         return False
     require(work.parent == snapshot.out and work.resolve() == work and source == snapshot.source,
             "wrong Lean diagnostic workspace")
-    require(tuple(flags) == (compiler, *_FLAGS) and env == _environment(work)
+    require(tuple(flags) == (compiler, *_FLAGS) and env == incremental_build.environment(work)
             and _tool(compiler) == snapshot.tool, "changed Lean diagnostic context")
 
     chain = prefix[:prefix.index(module) + 1]
@@ -146,3 +157,49 @@ def restore(compiler, source, work, flags, module, *, env):
                 stream.write(binary)
         require(_read(output) == binary, "changed Lean diagnostic output")
     return True
+
+
+def _compare(compiler, snapshot, *, warm=False):
+    """Inspect actual restore outputs against fresh files or independent object pins."""
+    compiled = snapshot.out / "compiled"
+    restored = snapshot.out / "restored"
+    if warm:
+        # The bundle carries no filesystem modes. Derive the expected mode
+        # of a regular new file under this process's umask outside the cache.
+        probe = snapshot.out / "mode"
+        probe.touch(exist_ok=False)
+    else:
+        compiled.mkdir(mode=0o700)
+    restored.mkdir(mode=0o700)
+    flags = (compiler, *_FLAGS)
+    with activate(snapshot):
+        for job in ("buffer", "fifo-history"):
+            work = snapshot.out / job
+            work.mkdir(mode=0o700)
+            stage = native.lean_tools(compiler, snapshot.source, work)[0]
+            for name in _PREFIXES[job]:
+                stage(name)
+                require(restore(compiler, snapshot.source, work, flags, name, env=incremental_build.environment(work)),
+                        "diagnostic restore unexpectedly declined")
+            expected = {name + suffix for name in _PREFIXES[job] for suffix in (".lean", ".olean")}
+            require({p.name for p in work.iterdir()} == expected, "unexpected diagnostic restore outputs")
+            for name in _PREFIXES[job]:
+                filename = f"{name}.olean"
+                fresh, copy = snapshot.out / filename, work / filename
+                before, after = (probe if warm else fresh).lstat(), copy.lstat()
+                require(stat.S_ISREG(before.st_mode) and before.st_mode == after.st_mode
+                        and before.st_nlink == after.st_nlink == 1, "different diagnostic object modes or links")
+                # The bundle carries bytes only. Normalize the comparison views
+                # inside the private scratch directory after comparing actual modes.
+                copy.rename(restored / filename).chmod(0o644)
+                if not warm:
+                    fresh.rename(compiled / filename).chmod(0o644)
+    if warm:
+        incremental_build.check_materialized(artifact_equivalence.inventory(restored))
+        print("Checked warm materialization against reviewed object pins", flush=True)
+        return
+    result = artifact_equivalence.compare(compiled, restored)
+    require(result["equivalent"] and result["file_count"] == len(_SOURCES)
+            and result["total_bytes"] == sum(len(data) for _, data in snapshot.objects),
+            "incomplete diagnostic artifact comparison")
+    print(f"Checked diagnostic restore against clean compilation {result['inventory_sha256']}", flush=True)

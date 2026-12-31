@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 from hashlib import sha256
+import os
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -56,17 +57,108 @@ class DiagnosticCompilation(unittest.TestCase):
 
     def restore(self, work, name="SliceBounds", *, flags=None, env=None):
         return reuse.restore(self.compiler, self.source, work, flags or self.flags, name,
-                             env=env or reuse._environment(work))
+                             env=env or reuse.incremental_build.environment(work))
+
+    def configure_bundle(self):
+        compiler = self.out / "toolchain/bin/lean"
+        compiler.parent.mkdir(parents=True)
+        self.compiler.rename(compiler)
+        self.compiler = compiler
+        self.flags[0] = compiler
+        sources = {name: (self.source / f"{name}.lean").read_bytes() for name in reuse._SOURCES}
+        objects = {name: f"olean:{name}.lean".encode() for name in sources}
+        cache = reuse.incremental_build
+        self.runner = self.out / "runner"
+        self.runner.mkdir(mode=0o700)
+        for context in (
+            patch.dict(os.environ, RUNNER_TEMP=str(self.out), LINURA_VERIFY_OBJECTS=str(self.runner)),
+            patch.object(cache.platform, "machine", return_value="x86_64"),
+            patch.object(native, "lean_pin", return_value=cache._ARCHIVE),
+            patch.multiple(cache, _SOURCES=reuse.replay.identity(sources),
+                           _OBJECTS={k: (len(v), sha256(v).hexdigest()) for k, v in objects.items()},
+                           _COMPILER=sha256(compiler.read_bytes()).hexdigest()),
+        ):
+            context.start()
+            self.addCleanup(context.stop)
+
+    def test_cold_and_restored_build_use_the_same_verified_objects(self):
+        self.configure_bundle()
+        compare = reuse.artifact_equivalence.compare
+        with patch.object(reuse.artifact_equivalence, "compare", wraps=compare) as audit:
+            fresh = self.prepare()
+            audit.assert_called_once()
+            self.assertFalse(any(path.exists() for path in audit.call_args.args))
+            inventory = reuse.artifact_equivalence.inventory
+            with patch.object(native, "run_tool") as run, \
+                    patch.object(reuse.artifact_equivalence, "inventory", wraps=inventory) as pinned:
+                restored = reuse.prepare(self.compiler, self.root, self.out)
+                run.assert_not_called()
+                pinned.assert_called_once()
+                self.assertFalse(pinned.call_args.args[0].exists())
+            audit.assert_called_once()
+        self.assertEqual((fresh.origin, restored.origin), ("compiled", "restored"))
+        self.assertEqual(fresh.objects, restored.objects)
+        self.assertEqual(fresh.digest, restored.digest)
+        self.assertIsNone(reuse._active.get())
+
+    def test_warm_inventory_uses_reviewed_pins_independent_of_loaded_snapshot(self):
+        self.configure_bundle()
+        altered = dict(self.prepare().objects)
+        altered["FifoHistory"] = b"!" + altered["FifoHistory"][1:]
+        with patch.object(reuse.incremental_build, "load", return_value=altered), \
+                patch.object(native, "run_tool") as run, self.assertRaisesRegex(ValueError, "reviewed object pins"):
+            reuse.prepare(self.compiler, self.root, self.out)
+        run.assert_not_called()
+        self.assertFalse(any(self.out.rglob("*.olean")))
+        self.assertIsNone(reuse._active.get())
+
+    def test_comparison_failure_stops_publication_and_releases_scratch(self):
+        self.configure_bundle()
+        restore = reuse.restore
+
+        def faulty(*args, **kwargs):
+            result = restore(*args, **kwargs)
+            if args[4] == "FifoHistory":
+                path = args[2] / "FifoHistory.olean"
+                if fault == "extra":
+                    (args[2] / "Other.olean").write_bytes(b"stale")
+                elif fault == "mode":
+                    path.chmod(0o755)
+                else:
+                    path.write_bytes(b"!" + path.read_bytes()[1:])
+            return result
+
+        cache_file = self.runner / reuse.incremental_build._FILE
+        for warm in (False, True):
+            if warm:
+                self.prepare()
+                original = cache_file.read_bytes()
+            for fault, reason in (("bytes", "artifacts differ"), ("mode", "different diagnostic"),
+                                  ("extra", "unexpected diagnostic")):
+                with self.subTest(warm=warm, fault=fault), patch.object(reuse, "restore", side_effect=faulty), \
+                        self.assertRaisesRegex(ValueError, reason):
+                    if warm:
+                        with patch.object(native, "run_tool", side_effect=AssertionError):
+                            reuse.prepare(self.compiler, self.root, self.out)
+                    else:
+                        self.prepare()
+                if warm:
+                    self.assertEqual(cache_file.read_bytes(), original)
+                else:
+                    self.assertEqual(list(self.runner.iterdir()), [])
+                self.assertFalse(any(self.out.rglob("*.olean")))
+                self.assertIsNone(reuse._active.get())
 
     def test_workload_includes_sources_driver_and_pins_outside_replay(self):
         with patch.object(benchmark, "identity", wraps=benchmark.identity) as identity:
             benchmark.workload(ROOT)
         workload = identity.call_args.args[0]
-        self.assertTrue({"tools/lean_reuse.py", "tools/native.py", "lean-toolchain",
+        self.assertTrue({"tools/lean_reuse.py", "tools/artifact_equivalence.py", "tools/native.py", "lean-toolchain",
                          "tools/lean-linux.sha256"} <= workload.keys())
         modules = {f"lean/{name}.lean" for name in reuse._SOURCES}
         self.assertTrue(modules <= workload.keys())
-        self.assertTrue((modules | {"tools/lean_reuse.py"}).isdisjoint(native.CONSUMER_INPUTS))
+        drivers = {"tools/lean_reuse.py", "tools/artifact_equivalence.py"}
+        self.assertTrue((modules | drivers).isdisjoint(native.CONSUMER_INPUTS))
 
     def test_failed_build_has_no_partial_snapshot_or_persistent_objects(self):
         def fail_second(args, *, cwd, env):
@@ -113,7 +205,10 @@ class DiagnosticCompilation(unittest.TestCase):
                                      f"olean:{name}.lean".encode())
                     count += 1
                 self.assertFalse(self.restore(work, prefix[-1] + "Tests"))
-            self.assertEqual(count, 15)
+            self.assertEqual(count, 27)
+            self.assertEqual(len(reuse._PREFIXES), 16)
+            self.assertFalse(self.restore(self.out / "lifetime", "FifoHistory"))
+            self.assertFalse(self.restore(self.out / "cleanup", "OwnedBuffer"))
             (self.out / "parser/SliceBounds.olean").write_bytes(b"changed by one job")
             self.assertEqual((self.out / "sequences/SliceBounds.olean").read_bytes(), b"olean:SliceBounds.lean")
             self.assertFalse(self.restore(self.out / "buffer", "FifoHistory"))
@@ -147,13 +242,15 @@ class DiagnosticCompilation(unittest.TestCase):
         work = self.out / "parser"
         self.stage(work, "SliceBounds")
         with reuse.activate(self.prepare()):
-            env = reuse._environment(work)
+            env = reuse.incremental_build.environment(work)
             for key, value in (("LEAN_PATH", "."), ("TMPDIR", "/tmp"), ("LEAN_SRC_PATH", "/tmp")):
                 with self.subTest(key=key), self.assertRaises(ValueError):
                     self.restore(work, env=env | {key: value})
             with self.assertRaises(ValueError):
                 self.restore(work, flags=[*self.flags, "-DwarningAsError=false"])
             with patch.object(native, "lean_pin", return_value=("4", "0"*64, "other")), self.assertRaises(ValueError):
+                self.restore(work)
+            with patch.object(native, "source_checker", return_value="0" * 64), self.assertRaises(ValueError):
                 self.restore(work)
             self.compiler.write_bytes(b"changed compiler")
             with self.assertRaises(ValueError):

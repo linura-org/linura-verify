@@ -63,16 +63,51 @@ end-to-end PR throughput or establishes a release budget.
 The [dependency builder](../tools/lean_reuse.py) compiles four exact reviewed
 Lean modules at most once after archive and version verification. It checks full
 source bytes, import prefixes, flags, compiler identity, workspace and object
-digests. Nine diagnostic workspaces receive independent copies for fifteen
-dependency requests. A changed source disables the optimization. Drift during
+digests. Sixteen diagnostic workspaces receive independent copies for 27
+dependency requests. The helper lifetime profile only shares SliceBounds.
+Its later FifoHistory compilation follows a separate unpinned import and
+must still run. Producer and replay workspaces always have fresh builds. A changed source disables the optimization. Drift during
 use or suspicious files abort the run. The optional
 [cache validator](../tools/incremental_build.py) accepts one fixed binary
-bundle. It verifies the architecture, archive, compiler executable, flags,
-exact set of input sources and individual object lengths and digests before
-any import. Review all pins as a unit. The reference objects were compiled
+bundle, `diagnostic-v2.bin`. Its first 32 bytes are a SHA-256 digest of the
+build context. The validator derives that context independently from the host
+target, reviewed archive and compiler pins, flags, normalized private compiler
+environment, source and ordered object pins, M0 policy, source checker and
+cache drivers. Both CI lookup keys hash the corresponding checkout inputs.
+The digest only detects drift. Before any import the validator also checks
+the actual compiler, complete diagnostic source closure and all four object
+lengths and hashes against the reviewed pins. Review all pins as a unit. The reference objects were compiled
 three times with the pinned Linux x86-64 toolchain in independent runs. A
 compiler or source update requires reproducing the object pins before
 enabling reuse for its new identity.
+
+Every fresh build of that reviewed profile must exercise a private bundle
+round trip, including when no runner cache is configured. Before staging
+anything for the runner, save the four compiler outputs to a new scratch
+directory and load them through the production validator. Check equality of
+the complete bytes. Require misses for a changed dependency, different flags
+and a one-bit change to the scratch bundle. Use the already verified copy
+to restore both the buffer and FIFO dependency prefixes into new diagnostic
+workspaces. Check their exact inventories and original object modes. Then
+[compare the four materialized objects](compiled-restored-equivalence.md)
+against the clean compiler outputs and print the inventory digest. The bundle
+carries bytes only. Set both disposable comparison trees' files to mode
+`0644` after the mode check so the digest is independent of the host umask.
+
+A discrepancy fails the build before workers start. Discard these workspaces
+and supply only the fresh compiler outputs to the clean jobs. The round trip
+runs inside the existing suite timing and adds no compiler call. A changed
+source still takes the individual build path. An unsupported bundle profile
+cannot supply or publish cache bytes.
+
+On a hit, materialize both import prefixes again in fresh private workspaces
+before starting any worker. Check exact file sets, links and modes against
+the process's new-file mode. Normalize the comparison copies as above and
+read them back through the same inventory scanner. Compare all four paths,
+lengths and hashes against the reviewed pins independently of the loaded
+snapshot. A discrepancy here stops the build. This checks warm restoration
+without another compilation. These same-host checks establish neither
+independent reproduction nor release qualification.
 
 Only the PR head restores candidate bytes. A missing, unsupported or corrupt
 bundle takes the fresh path. CI restores only the file in a dedicated private

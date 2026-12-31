@@ -177,6 +177,7 @@ def doctor(*, replay_only=False):
                  "lean/StatementBinding.lean", "tools/statement_checks.py", "lean/StatementConstruction.lean",
                  "lean/StatementConstructionTests.lean", "tools/construction_checks.py",
                  "tools/incremental_build.py", "tests/test_incremental_build.py",
+                 "tools/artifact_equivalence.py", "tests/test_artifact_equivalence.py",
                  "tools/predict_build.py", "tests/test_predict_build.py",
                  "tools/forecast_build.py", "tests/test_forecast_build.py", "docs/offline-schedule.md",
                  "tools/forecast_queue.py", "tests/test_forecast_queue.py", ".github/workflows/forecast.yml",
