@@ -162,7 +162,7 @@ def pull_status(row, branches):
         if run["revision"] != row["head"]:
             return "stale", run
         links = run["pulls"]
-        if links != [] and links != [dict(number=row["pr"], head=row["head"], base=row["base"])]:
+        if links and (links[0]["number"] != row["pr"] or links[0]["head"] != row["head"]):
             return "unlinked", run
     return outcome, run
 
@@ -186,9 +186,11 @@ def window(end, landings, pushes, branches):
         overtaken = (following is not None and following <= end and push is not None
                      and (not push["outcome"] or push["updated"] > following))
         tied = following is not None and following <= end and push is not None and push["updated"] == following
-        base_matches = row["base"] == row["parent"]
+        linked_base = pr_run["pulls"][0]["base"] if pr_run and pr_run["pulls"] else None
+        base_matches = row["base"] == row["parent"] and linked_base in (None, row["parent"])
+        after_parent = pr_run is not None and pr_run["created"] > previous["merged"]
         confirmed = head == main == "success"
-        guarded = confirmed and base_matches and before == "success" and not overtaken and not tied
+        guarded = confirmed and after_parent and base_matches and before == "success" and not overtaken and not tied
         elapsed["open_to_merge"].append(merged - row["opened"])
         if previous["merged"] > start:
             elapsed["merge_interval"].append(merged - previous["merged"])
@@ -200,13 +202,15 @@ def window(end, landings, pushes, branches):
             elapsed["open_to_main"].append(push["updated"] - row["opened"])
         rows.append(dict(number=row["pr"], opened_at=utc(row["opened"]), merged_at=utc(merged),
                          head=row["head"], landed=sha, preceding_run=prior and prior["id"],
-                         parent=row["parent"], reported_base=row["base"], base_matches=base_matches,
+                         parent=row["parent"], reported_base=row["base"], run_base=linked_base, base_matches=base_matches,
                          pr_run=pr_run and pr_run["id"], push_run=push and push["id"], pr=head, main=main,
+                         pr_created_at=pr_run and utc(pr_run["created"]), after_parent=after_parent,
                          pr_updated_at=pr_run and utc(pr_run["updated"]), main_updated_at=push and utc(push["updated"]),
                          preceding_main=before, overtaken=overtaken, tied=tied, run_confirmed=confirmed, guarded=guarded))
     return dict(start_exclusive=utc(start), end_inclusive=utc(end), landings=len(rows),
                 run_confirmed=sum(r["run_confirmed"] for r in rows), guarded=sum(r["guarded"] for r in rows),
                 reported_base_mismatches=sum(not r["base_matches"] for r in rows),
+                overtaken_pushes=sum(r["overtaken"] for r in rows),
                 overtaken_successes=sum(r["overtaken"] and r["main"] == "success" for r in rows),
                 outcomes={key: dict(Counter(r[key] for r in rows)) for key in ("pr", "main", "preceding_main")},
                 seconds={key: distribution(elapsed[key]) for key in

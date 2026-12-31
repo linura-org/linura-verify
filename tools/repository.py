@@ -174,6 +174,7 @@ def doctor(*, replay_only=False):
                  "tools/trust_refinement.py", "tests/test_trust_refinement.py",
                  "lean/StatementBinding.lean", "tools/statement_checks.py", "lean/StatementConstruction.lean",
                  "lean/StatementConstructionTests.lean", "tools/construction_checks.py",
+                 "tools/throughput.py", "tests/test_throughput.py",
                  "tools/benchmark.py", "tools/budget.py", "tests/test_benchmark.py",
                  "tools/h5.py", "tools/h5_calibration.py", "tests/test_h5.py",
                  "tools/measurement_scope.py", "tests/test_measurement_scope.py",
