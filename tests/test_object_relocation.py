@@ -11,12 +11,14 @@ from tools import object_relocation  # noqa: E402
 
 
 RELATION = sha256(b"F6 relation").hexdigest()
+LEAF_ROOT = sha256(b"\0" * 16).hexdigest()
+CALLEE_ROOT = sha256(b"ret").hexdigest()
 
 
 def sample():
     return object_relocation.object_manifest(
         "leaf", b"\0" * 16, RELATION, exports=("entry",),
-        relocations=({"offset": 0, "symbol": "entry", "width": 8},),
+        relocations=({"offset": 0, "symbol": "entry", "width": 8, "target_root": LEAF_ROOT},),
         startup=("crt0",),
     )
 
@@ -32,7 +34,7 @@ class RelocationTests(unittest.TestCase):
     def test_relocation_can_resolve_a_later_reviewed_object(self):
         caller = object_relocation.object_manifest(
             "caller", b"\0" * 8, RELATION, exports=("caller",),
-            relocations=({"offset": 0, "symbol": "callee", "width": 8},),
+            relocations=({"offset": 0, "symbol": "callee", "width": 8, "target_root": CALLEE_ROOT},),
         )
         callee = object_relocation.object_manifest("callee", b"ret", RELATION, exports=("callee",))
         linked = object_relocation.link((caller, callee), entry="caller", load_base=0x2000)
@@ -43,6 +45,17 @@ class RelocationTests(unittest.TestCase):
         changed = dict(obj, relocations=(dict(obj["relocations"][0], symbol="other"),))
         with self.assertRaisesRegex(ValueError, "relocation"):
             object_relocation.link((changed,), entry="entry", startup=("crt0",))
+
+    def test_changed_target_bytes_are_rejected(self):
+        caller = object_relocation.object_manifest(
+            "caller", b"\0" * 8, RELATION, exports=("caller",),
+            relocations=({"offset": 0, "symbol": "callee", "width": 8,
+                          "target_root": CALLEE_ROOT},),
+        )
+        changed = object_relocation.object_manifest("callee", b"bad", RELATION,
+                                                    exports=("callee",))
+        with self.assertRaisesRegex(ValueError, "target root"):
+            object_relocation.link((caller, changed), entry="caller", load_base=0x2000)
 
     def test_startup_drift_and_object_root_drift_are_rejected(self):
         obj = sample()

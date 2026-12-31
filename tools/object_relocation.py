@@ -67,11 +67,13 @@ def object_manifest(name: str, data: bytes, relation: str, exports=(), relocatio
         if type(raw) is not dict:
             _fail("invalid relocation")
         offset, symbol = raw.get("offset"), raw.get("symbol")
+        target_root = raw.get("target_root")
         width = raw.get("width", 8)
         if type(offset) is not int or offset < 0 or type(width) is not int or width not in (4, 8):
             _fail("invalid relocation range")
         if offset + width > len(data) or type(symbol) is not str or not symbol:
             _fail("invalid relocation target")
+        target_root = _hex_digest(target_root, "relocation target root")
         if symbol in seen:
             _fail("duplicate relocation")
         seen.add(symbol)
@@ -79,7 +81,8 @@ def object_manifest(name: str, data: bytes, relation: str, exports=(), relocatio
             "offset": offset,
             "symbol": symbol,
             "width": width,
-            "target_digest": _relocation_digest(symbol, relation),
+            "target_root": target_root,
+            "target_digest": _relocation_digest(symbol, relation, target_root),
             "addend": raw.get("addend", 0),
         })
     if any(type(row["addend"]) is not int for row in normalized):
@@ -129,6 +132,7 @@ def link(objects, *, entry: str, startup=(), load_base: int = LOAD_ALIGNMENT):
     if tuple(sorted(declared_startup)) != tuple(sorted(startup)):
         _fail("startup dependency set changed")
     symbols = {}
+    symbol_roots = {}
     image = bytearray()
     roots = []
     starts = []
@@ -141,6 +145,7 @@ def link(objects, *, entry: str, startup=(), load_base: int = LOAD_ALIGNMENT):
             if symbol in symbols:
                 _fail("duplicate exported symbol")
             symbols[symbol] = start
+            symbol_roots[symbol] = obj["object_sha256"]
         image.extend(obj["bytes"])
         roots.append(obj["object_sha256"])
     if len(image) > MAX_IMAGE_BYTES:
@@ -149,7 +154,12 @@ def link(objects, *, entry: str, startup=(), load_base: int = LOAD_ALIGNMENT):
         for relocation in obj["relocations"]:
             if relocation["symbol"] not in symbols:
                 _fail("relocation target is unresolved")
-            value = symbols[relocation["symbol"]] + relocation["addend"]
+            target = relocation["symbol"]
+            if relocation["target_root"] != symbol_roots[target]:
+                _fail("relocation target root changed")
+            if relocation["target_digest"] != _relocation_digest(target, obj["relation"], relocation["target_root"]):
+                _fail("relocation target digest is stale")
+            value = symbols[target] + relocation["addend"]
             limit = 1 << (8 * relocation["width"])
             if not 0 <= value < limit:
                 _fail("relocation value overflows its field")
