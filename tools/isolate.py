@@ -45,6 +45,7 @@ OUTPUTS = {
     "H2Export.lean": ("proofs.json",),
     "H2Replay.lean": ("checked.json", "inventory.json"),
     "M0Tests.lean": (),
+    "TrustRangeReplay.lean": ("checked.json", "inventory.json"),
     "CheckPacket.lean": ("checked.json", "inventory.json"),
     "MeterReplay.lean": ("checked.json", "inventory.json"),
     "MeterMonitorReplay.lean": ("checked.json", "inventory.json"),

@@ -100,6 +100,8 @@ def doctor(*, replay_only=False):
                  "tools/meter_monitor.py", "lean/MeterMonitor.lean", "lean/MeterMonitorReplay.lean",
                  "profiles/meter/monitor.rs", "profiles/meter/attempts.rs", "tests/test_meter_monitor.py",
                  "tools/verification.py", "tools/verify.py", "tests/test_interface.py",
+                 "tools/trust_paths.py", "tools/trust_path_checks.py", "lean/TrustRangeReplay.lean",
+                 "tests/test_trust_paths.py",
                  "tools/reproduction.py", "tools/reproduction_checks.py", "tests/test_reproduction.py",
                  "tools/release_coverage.py", "tools/release_checks.py", "examples/release_coverage.py",
                  "tests/test_release_coverage.py", "lean/ReleaseCoverage.lean", "lean/ReleaseCoverageTests.lean",

@@ -91,6 +91,8 @@ For each requested root, derive the transitive axioms from replay and join them 
 
 Use `explain` to show these paths, including dependencies shared by supposedly independent checks. In `diff`, compare premise definitions, scopes and validity under both trust snapshots, even when identifiers match. Trace additions, stronger requirements, revocations and replacements through [both dependency graphs](#reusing-evidence-across-changes). A discharge on one path leaves any other use visible. Recheck affected roots under current policy before reuse.
 
+The [R0 trust inspection](docs/decisions/0068-trust-paths.md) follows every recorded projection use and reports transitive axioms at the joint root. Optional policy snapshots expose revocation and validity changes without issuing a new decision. In a separate Q14 trial one arithmetic client derives its bound from a checked functional proof while the other still trusts that bound.
+
 ### Auditing proof coverage
 
 Reconcile the [layer inventory](#layer-coverage) with the replay graph in both directions. From each required behavior, find its exact proposition and evidence. From each claimed proof, identify which requirement it discharges and where its guarantee ends. Mentioning a function in a hypothesis proves nothing about its result.
