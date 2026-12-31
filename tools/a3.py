@@ -175,6 +175,8 @@ def exercise(work, stage, build, isolated, execute, run, parent, calls, provider
     require(set(audits) == {f"{name}/{revision}" for _, name, revision in changes}, "missing A3 audit")
     require(set(audits) == set(targets), "incomplete F2 audits")
     require(set(comparisons) == set(audits), "incomplete integration comparisons")
+    from tools import proof_coverage
+    proof_coverage.exercise_callers(checker, calls, providers, audits)
     return (dict(root="Replay.distance", checker=checker, observations=traces, audits=audits, integration=comparisons),
             dict(profile="F2/v1", checker=checker, corpus=sha256(corpus).hexdigest(),
                  pairs=len(corpus), audits=targets))

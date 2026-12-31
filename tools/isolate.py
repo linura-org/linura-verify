@@ -27,6 +27,7 @@ OUTPUTS = {
     "A4Replay.lean": ("checked.json", "inventory.json"),
     "A5SourceReplay.lean": ("checked.json", "inventory.json"),
     "A5Replay.lean": ("checked.json", "inventory.json"),
+    "DispositionReplay.lean": ("checked.json", "inventory.json"),
     "D3Replay.lean": ("checked.json", "inventory.json"),
     "D4Replay.lean": ("checked.json", "inventory.json"),
     "D2Replay.lean": ("checked.json", "inventory.json"),
@@ -40,11 +41,17 @@ OUTPUTS = {
     "F1Replay.lean": ("checked.json", "inventory.json"),
     "F4Replay.lean": ("checked.json", "inventory.json"),
     "F5Replay.lean": ("checked.json", "inventory.json"),
+    "F6Replay.lean": ("checked.json", "inventory.json"),
     "ProofExport.lean": ("proofs.json",),
     "H1Export.lean": ("proofs.json",),
+    "H2Export.lean": ("proofs.json",),
+    "H2Replay.lean": ("checked.json", "inventory.json"),
     "M0Tests.lean": (),
+    "TrustRangeReplay.lean": ("checked.json", "inventory.json"),
     "CheckPacket.lean": ("checked.json", "inventory.json"),
+    "LaunchReplay.lean": ("answers.json",),
     "MeterReplay.lean": ("checked.json", "inventory.json"),
+    "MeterMonitorReplay.lean": ("checked.json", "inventory.json"),
     "SourceReplay.lean": ("checked.json", "inventory.json"),
 }
 
@@ -163,8 +170,12 @@ def main():
         raise RuntimeError("proof isolation probe unexpectedly succeeded")
     if not module:
         protected = "proofs.json" if "checked.json" in OUTPUTS[entry] else "ArithmeticProofs.olean"
+        if entry == "LaunchReplay.lean":
+            protected = "requests.json"
         if entry == "A2Export.lean":
             protected = "A2Proofs.olean"
+        if entry == "H2Export.lean":
+            protected = "hint.json"
         try:
             os.open(protected, os.O_WRONLY)
         except PermissionError:
