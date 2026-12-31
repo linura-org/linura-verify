@@ -76,26 +76,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Forecast the open queue from trusted main without running PR code
+        id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$EXPECTED"
-          snapshot() {
-            gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --paginate \
-              --jq '.[] | [.number, .head.repo.full_name, .head.ref, .head.sha, .base.ref]' |
-              jq -sc 'sort_by(.[0])'
-            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$EXPECTED"
-          }
-          snapshot > "$RUNNER_TEMP/before"
-          env -i PATH=/usr/bin:/bin python3 -I -B tools/forecast_queue.py \
-            "$EXPECTED" "$GITHUB_REPOSITORY" < "$RUNNER_TEMP/before" > "$RUNNER_TEMP/report"
-          snapshot > "$RUNNER_TEMP/after"
-          cmp "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
-          cat "$RUNNER_TEMP/report"
+        run: bash tools/forecast_snapshot.sh prepare
       - name: Provision and test the trusted main forecast
-        if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push'
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && steps.prepare.outputs.pin != ''
         env:
           BUBBLEWRAP_PROVISION: *bubblewrap_provision
           EXPECTED: ${{ github.event.workflow_run.head_sha }}
@@ -107,19 +94,13 @@ jobs:
           fi
           python3 -I -B tools/forecast_build.py "$EXPECTED" "$GITHUB_REPOSITORY" \
             < "$RUNNER_TEMP/before" > "$RUNNER_TEMP/build"
-      - name: Discard stale build forecasts
+      - name: Publish both forecasts only for an unchanged queue
+        if: steps.prepare.outputs.pin != ''
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --paginate \
-            --jq '.[] | [.number, .head.repo.full_name, .head.ref, .head.sha, .base.ref]' |
-            jq -sc 'sort_by(.[0])' > "$RUNNER_TEMP/final"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$EXPECTED"
-          cmp "$RUNNER_TEMP/before" "$RUNNER_TEMP/final"
-          cat "$RUNNER_TEMP/build"
-
+          PIN: ${{ steps.prepare.outputs.pin }}
+        run: bash tools/forecast_snapshot.sh publish
 
   pr-probe:
     if: github.event_name == 'pull_request'

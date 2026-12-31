@@ -92,9 +92,31 @@ The predictor receives no token. A fork, alternate base or unavailable ref
 blocks prediction for the affected prefix. The wrapper compares the live queue and main before and
 after prediction. Any later change invalidates the report as well.
 
-The report records either an empty queue, a prediction or a blocked forecast.
-A warning identifies predicted conflicts. Workflow completion only records
-report generation. No workflow consumes this report as evidence. Reserve the
+The [publication decision](decisions/0099-forecast-freshness.md) separates
+confirmed queue drift from workflow failures. The [capture script](../tools/forecast_snapshot.sh) holds the queue report,
+including any conflict warning, until the build result is also available.
+The [capture validator](../tools/forecast_freshness.py) checks every page
+and compares the complete ordered list of PR numbers, source repositories,
+branches, exact commits and target branches. Every observation checks the
+expected main commit. A digest of the initial canonical list detects local
+input changes independently of live queue movement.
+
+| Outcome | Workflow behavior |
+| --- | --- |
+| The snapshot still matches | Publish the queue and build reports together. They may describe an empty queue, a blocked prediction or a completed prediction. |
+| A valid observation shows another main or queue | Emit a discard notice and withhold both reports. If detected before the build, skip provisioning and the build. |
+| A read, prediction process, integrity check, provisioning step or build fails | Fail the workflow. A later queue change cannot turn that failure into a discard. |
+
+A draft opening midway through a combined build, even beyond the first
+pair, invalidates the whole observation. Continue preparing drafts and use
+the next main forecast for fresh diagnostics. The workflow samples the API
+at boundaries. It cannot observe a change reversed between reads, or hold
+a lock on the remote refs. The [workflow tests](../tests/test_forecast_freshness.py)
+exercise the shell with local API responses, including valid-looking
+responses from a failed process.
+
+Successful workflow completion can mean a discard. No workflow consumes
+a report or notice as evidence. Reserve the
 oldest PR, resolve any conflicts, verify current head and merge commits, and
 obtain independent final review. Recheck the actual squash parent and tree
 and wait for passing main CI before merging another PR.

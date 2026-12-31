@@ -340,6 +340,8 @@ class Scheduling(unittest.TestCase):
                 ("lean/HelperLifetime.lean", "tools/helper_lifetime.py", "semantic_dependency"),
                 ("tools/new_profile.py", "tests/test_new_profile.py", "semantic_dependency"),
                 ("tools/predict_build.py", ".github/workflows/forecast.yml", "semantic_dependency"),
+                ("tools/forecast_freshness.py", "tools/forecast_build.py", "semantic_dependency"),
+                ("tools/forecast_snapshot.sh", "tools/forecast_queue.py", "semantic_dependency"),
                 ("contracts/claims.json", "docs/badges/stage.svg", "generated_output"),
                 ("docs/qualification.md", "STATUS.md", "generated_output"),
                 ("crates/arithmetic-fixtures/Cargo.toml", "Cargo.lock", "generated_output"),
