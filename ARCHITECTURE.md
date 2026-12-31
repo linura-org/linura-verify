@@ -344,6 +344,8 @@ For each supported instruction set and calling convention, relate the last prove
 
 Bind compiler output and handwritten assembly to the actual object bytes, symbols and relocation records. Check how symbol resolution, linker transformations and loader fixups produce the mapped instructions and data at the permitted addresses. Account for entry state, startup code, dynamic imports and runtime calls. Record the last checked boundary whenever a link remains open. An abstract machine image alone gives no native execution guarantee.
 
+[Relocated F6 calls](docs/decisions/0095-relocated-leaf-use.md) keep a pointer vector separate from the checked fragment. The consumer reloads the exact inert bytes under independent pins and rechecks the available window before modeling a new use. The Lean guard assumes a correctly extracted leaf at the designated address.
+
 ## Interfaces and extensions
 
 A backend advertises a versioned manifest of language features, theorem shapes, evidence kinds, dependencies, limits and required checker. An adapter emits a subject map, candidate evidence and diagnostics. Only a separately qualified checker may extend replay. Profile changes requiring a new checker receive the same review as changes to the trusted base.

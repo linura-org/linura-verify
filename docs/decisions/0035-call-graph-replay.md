@@ -39,6 +39,8 @@ Run `make check` with the [pinned tools](../../CONTRIBUTING.md#local-checks). Ea
 
 Run `python3 -I -B -m unittest discover -s tests -p test_graph_replay.py` for the [adapter, disagreement and measurement controls](../../tests/test_graph_replay.py). These tests use a substitute worker. The full native check runs the real kernel.
 
+[Topology-matched I2 controls](0096-paired-graph.md) run after the A4 scenarios within the enclosing graph phase. The seven-step totals above continue to exclude these controls.
+
 ## Limits
 
 The theorem starts at the decoded A4 table. It establishes image binding and preservation under F2 semantics. The Rust front end, resolution, slicing and reindexing, renderer, host, kernel and comparison code remain common dependencies. Neither agreement nor the test workload proves general source equivalence, production latency or release qualification. No stored results enter this experiment. Public replay continues to check the full request.

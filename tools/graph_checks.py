@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools import a4, graph_replay, native, r0, replay
+from tools import a4, graph_replay, native, paired_graph, r0, replay
 from tools.benchmark import phase
 from tools.evidence import canonical
 from tools.incremental import Trial
@@ -65,6 +65,8 @@ def scenarios(original, context, run, preflight):
             preflight(detached)
             require(step("detached", detached) == after, "removed dependency still in image")
 
+    paired_graph.exercise(original, ROOTS, context, edit, WORK)
+
     # Count the edits and recovery steps once. Common seed and Rust preparation
     # are included separately in the enclosing benchmark.
     require(costs.keys() == WORK.keys(), "missing graph experiment")
@@ -75,6 +77,11 @@ def scenarios(original, context, run, preflight):
     print("Graph totals " + json.dumps(dict(wall_ns=totals, regressions=regressions), sort_keys=True), flush=True)
 
 
+def scope(checker):
+    require(type(checker) is str and re.fullmatch("[0-9a-f]{64}", checker), "invalid graph checker")
+    return canonical(dict(checker=checker, flags=r0.compiler_flags(native.HOST)))
+
+
 def exercise(work, stage, isolated, run, checker):
     """Use only the repository workload for the Rust build and restricted kernel."""
     folder = native.ROOT / "profiles/relay"
@@ -82,12 +89,13 @@ def exercise(work, stage, isolated, run, checker):
     require(set(original) == {"lib.rs", "refund.rs", *(edit[0] for edit in EDITS.values())}, "unexpected graph files")
     entry = stage("GraphReplay")
     inputs = {path: (native.ROOT / path).read_bytes() for path in
-              ("lean/GraphReplay.lean", "tools/incremental.py", "tools/graph_checks.py")}
+              ("lean/GraphReplay.lean", "tools/incremental.py", "tools/graph_checks.py",
+               "tools/paired_graph.py", "tools/scaling.py")}
     require((work / entry).read_bytes() == inputs["lean/GraphReplay.lean"], "graph checker changed")
     flags = r0.compiler_flags(native.HOST)
     version = run("rustc", "-vV", limit=4096)
-    context = canonical(dict(checker=replay.identity(dict(inputs, parent=checker.encode("ascii"), rust=version)),
-                             flags=flags))
+    driver = replay.identity(dict(inputs, parent=checker.encode("ascii"), rust=version))
+    context = scope(driver)
 
     def preflight(files):
         with TemporaryDirectory(dir=work) as directory:
@@ -99,7 +107,7 @@ def exercise(work, stage, isolated, run, checker):
             require(output.is_file() and output.stat().st_size and
                     all((crate / name).read_bytes() == raw for name, raw in files.items()), "bad graph build")
 
-    with phase("graph", context=graph_replay.digest(context)):
+    with phase("graph", context=graph_replay.digest(context), checker=driver):
         scenarios(original, context, graph_replay.worker(work, isolated), preflight)
     require(original == a4.read_crate(folder) and all((native.ROOT / k).read_bytes() == v for k, v in inputs.items()),
             "graph replay inputs changed")
@@ -155,3 +163,4 @@ def validate(observed):
         require(len(set(identities.values())) == 6 and len({identities["seed_" + k] for k in EDITS}) == 1
                 and identities["private"] == identities["fallback"] and identities["remove"] == identities["repair"],
                 "unexpected graph history")
+    paired_graph.validate(observed, ROOTS, edit, scope(get("").get("checker")))

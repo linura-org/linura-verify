@@ -28,3 +28,5 @@ The enclosing phase records fact and edge counts, longest path in edges, maximum
 The callbacks measure hashing and reconstruction. They never check a proof or issue a decision. Fewer selected nodes need not make a run faster. Keep real Q14 results separate, compare like workloads and leave [release budgets](../qualification.md#4-reliability-and-performance) to controlled measurements.
 
 For a paired kernel measurement on a real Rust crate, see the [A4 call graph experiment](0035-call-graph-replay.md). It reports the cost of invalidation, full fallback and repair separately from the I2 hash workloads.
+
+[Matched controls](0096-paired-graph.md) repeat the I2 callbacks on the same fact names and ordered edges as the A4 crate. Compare affected fact rows with checked exports for each source edit.

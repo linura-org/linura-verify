@@ -103,6 +103,8 @@ The [F5 worker](docs/decisions/0045-binary-images.md) checks a literal binary im
 
 The [F6 experiment](docs/decisions/0071-native-leaves.md) treats bounded x86-64 fragments as inert bytes. Review the instruction semantics, call preconditions, protected registers and exact F5 and target bindings. The isolated checker can only write the two existing replay outputs. A result under the modeled convention grants no permission to load or execute a fragment.
 
+The [relocated F6 call](docs/decisions/0095-relocated-leaf-use.md) trusts the consumer’s checkout, operand and scope binding, clock, active epoch and contiguous-window observations for an atomic simulation. Keep those inputs independent of candidate links. Never use a diagnostic or earlier observation as permission to map or execute bytes.
+
 The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedicated module directory. Keep the resulting graph and [editor diagnostics](docs/decisions/0083-editor-diagnostics.md) private when module names or document digests are sensitive. Route a diagnostic only to a document already in the selected workspace. Check the revision before display and never open a path from the message. The full build executes only the reviewed A4 fixture. Review the resolver, table decoder, fixed proof constructors, ordered export mapping and staged inputs. The new restricted worker can only write the existing replay outputs.
 
 The [control-flow comparison](docs/decisions/0066-control-flow.md) trusts the Rust extractor and the shared graph renderer. Its typed path theorem alone cannot establish source correspondence or safe ownership.
