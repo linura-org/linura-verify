@@ -22,6 +22,19 @@ def sample(duration=1):
                 max_process_rss_kib=1024)
 
 
+class CalibrationOutput(unittest.TestCase):
+    def test_only_live_runs_print_but_all_records_require_calibration(self):
+        record = sample()
+        for live in (False, True):
+            out = StringIO()
+            with patch("tools.h5_calibration.report", return_value={"count": 1}) as validate, redirect_stdout(out):
+                bench.validate_calibration(record, live=live)
+            validate.assert_called_once_with(record)
+            self.assertEqual(out.getvalue(), 'H5 calibration {"count": 1}\n' if live else "")
+            with patch("tools.h5_calibration.report", side_effect=ValueError("drift")), self.assertRaises(ValueError):
+                bench.validate_calibration(record, live=live)
+
+
 class Distributions(unittest.TestCase):
     def test_nearest_rank_and_sparse_tail(self):
         for n in (1, 2, 19):
@@ -67,8 +80,11 @@ class Distributions(unittest.TestCase):
         process = subprocess.CompletedProcess([], 0, stdout=json.dumps(sample()).encode())
         out = StringIO()
         with patch.object(bench, "_worker", return_value=(process, process.stdout)) as run, redirect_stdout(out):
-            with patch.object(bench, "validate_run"):
+            with patch.object(bench, "validate_run") as validate:
                 bench.series(2)
+        self.assertEqual(validate.call_count, 2)
+        validate.assert_called_with(sample())
+        self.assertIs(bench.validate_run.__kwdefaults__["live"], True)
         self.assertEqual(run.call_count, 2)
         self.assertEqual([line.split()[1] for line in out.getvalue().splitlines()], ["sample", "sample", "summary"])
         self.assertEqual(json.loads(out.getvalue().splitlines()[-1][11:])["runs"], 2)
@@ -98,7 +114,7 @@ class Distributions(unittest.TestCase):
                       "lean/AdmissionTests.lean", "tools/benchmark.py", "tools/scaling.py",
                       "tools/incremental.py", "contracts/vectors/v1/request.json",
                       "crates/example/src/main.rs", "examples/check_design.py", "profiles/a1/threshold.rs",
-                      "profiles/a2/available.rs", "profiles/a3/distance.rs")
+                      "profiles/a2/available.rs", "profiles/a3/distance.rs", "profiles/buffer_abi/caller.c")
             for name in inputs:
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_bytes(b"input")
