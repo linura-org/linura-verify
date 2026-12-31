@@ -58,6 +58,31 @@ class RelocationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "relocation"):
             object_relocation.link((changed,), entry="entry", startup=("crt0",))
 
+    def test_distinct_patch_sites_can_reference_the_same_symbol(self):
+        first = {"offset": 0, "symbol": "entry", "width": 8, "target_root": LEAF_ROOT}
+        second = dict(first, offset=8, addend=3)
+        obj = object_relocation.object_manifest(
+            "leaf", b"\0" * 16, RELATION, exports=("entry",), relocations=(first, second))
+        pins = independent_pins(obj, entry="entry", startup=(), load_base=0x2000)
+        linked = object_relocation.link((obj,), entry="entry", load_base=0x2000)
+        image = (0x2000).to_bytes(8, "little") + (0x2003).to_bytes(8, "little")
+        self.assertEqual(linked["image"], image)
+        self.assertEqual(object_relocation.load(linked, **pins)["image_sha256"], sha256(image).hexdigest())
+
+        reordered = dict(obj, relocations=obj["relocations"][::-1])
+        candidate = object_relocation.link((reordered,), entry="entry", load_base=0x2000)
+        self.assertEqual(candidate["image"], image)
+        with self.assertRaisesRegex(ValueError, "manifest commitment changed"):
+            object_relocation.load(candidate, **pins)
+
+    def test_repeated_symbol_does_not_allow_duplicate_or_overlapping_sites(self):
+        first = {"offset": 0, "symbol": "entry", "width": 8, "target_root": LEAF_ROOT}
+        for offset in (0, 1, 7):
+            with self.subTest(offset=offset), self.assertRaisesRegex(ValueError, "overlapping relocation fields"):
+                object_relocation.object_manifest(
+                    "leaf", b"\0" * 16, RELATION, exports=("entry",),
+                    relocations=(first, dict(first, offset=offset)))
+
     def test_partial_overlap_cannot_overwrite_a_relocation(self):
         with self.assertRaisesRegex(ValueError, "overlapping relocation fields"):
             object_relocation.object_manifest(

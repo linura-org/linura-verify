@@ -89,7 +89,7 @@ def object_manifest(name: str, data: bytes, relation: str, exports=(), relocatio
     if type(relocations) is not tuple:
         _fail("invalid relocations")
     normalized = []
-    seen = set()
+    # Several disjoint fields in this object may reference the same symbol.
     occupied = bytearray(len(data) if relocations else 0)
     for raw in relocations:
         if type(raw) is not dict:
@@ -102,9 +102,6 @@ def object_manifest(name: str, data: bytes, relation: str, exports=(), relocatio
         if offset + width > len(data) or type(symbol) is not str or not symbol:
             _fail("invalid relocation target")
         target_root = _hex_digest(target_root, "relocation target root")
-        if symbol in seen:
-            _fail("duplicate relocation")
-        seen.add(symbol)
         if any(occupied[offset:offset + width]):
             _fail("overlapping relocation fields")
         occupied[offset:offset + width] = b"\x01" * width

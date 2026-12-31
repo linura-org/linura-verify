@@ -11,10 +11,11 @@ Carry the existing F6 inert-byte relation through a deterministic object
 manifest, relocation pass and load check. Each object is bound to its exact
 bytes, relation digest, exported symbols, relocation target digests and
 startup-dependency digest. Linking uses a fixed object order, 16-byte section
-alignment and a consumer-selected page-aligned address. Only declared symbols
-may be relocated. Overlapping fields and field overflow are rejected.
-Loading rebuilds the link
-from the retained manifests and compares every image byte and root.
+alignment and a consumer-selected page-aligned address. Multiple fields can
+reference the same exported symbol. Each field has its own offset, width and
+addend. Duplicate or overlapping byte ranges within an object and field
+overflow are rejected. Loading rebuilds the link from the retained manifests
+and compares every image byte and root.
 
 Before linking, the consumer retains the ordered object roots and relation
 roots **and** computes `manifest_root` from its own reviewed inputs. All three
