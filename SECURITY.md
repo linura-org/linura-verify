@@ -54,6 +54,8 @@ The [scoped reborrow model](docs/decisions/0082-span-reborrow.md) assumes a sing
 
 The [shared view experiment](docs/decisions/0044-shared-views.md) executes two reviewed Rust units and compiles local lifetime controls. Review the owner identity and non-reuse assumptions separately from the native compiler diagnostics. Loan serials have no authorization role.
 
+The [allocation harness](docs/decisions/0060-buffer-allocation.md) uses an unsafe Rust allocator wrapper only in its diagnostic process. Review delegation to the system allocator, the caller unwind and the safe control edits before running it. Keep third-party code out of the process. A zero count cannot establish safety, allocation freedom on other builds or admission.
+
 The [A1 experiment](docs/decisions/0012-entry-inventory.md) runs only in the full build. Review the typed inventory and every Rust file under `profiles/a1` before running it. The generated Rust harness runs as the caller. The Lean proof producer and replay worker retain separate directories and restricted output files. Never supply third-party source or proof modules to this experiment.
 
 The [A2 experiment](docs/decisions/0015-shared-contracts.md) uses the same isolation and axiom policy. Review the caller and provider files in `profiles/a2`, the versioned interface, and the driver’s Rust import binding. Only reviewed files may enter the native harness. The caller proofs depend on this binding and the source interpretation.

@@ -810,6 +810,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         shared_views.exercise(compiler, root, out / "borrow", run, env)
         from tools import span_reborrow
         span_reborrow.exercise(compiler, root, out / "subloans", run, env)
+        from tools import buffer_allocation
+        buffer_allocation.exercise(out / "allocation", run)
         run("rustc", "-vV")
         from tools import workgroup
         workgroup.exercise(compiler, root, out / "grid")
