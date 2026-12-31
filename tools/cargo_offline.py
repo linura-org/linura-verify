@@ -1,35 +1,42 @@
-"""Validate the bounded, offline Cargo phase inventory used by native checks."""
+"""Bound the seven Cargo operations in the offline native suite."""
 
-from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 
+from tools import storage
+from tools.benchmark import phase
 from tools.repository import require
 
-PHASES = (
-    "metadata",
-    "fmt",
-    "clippy",
-    "test.debug",
-    "build.debug",
-    "test.release",
-    "build.release",
-)
+COMMANDS = {
+    "metadata": ("cargo", "metadata", "--format-version", "1", "--frozen"),
+    "fmt": ("cargo", "fmt", "--all", "--", "--check"),
+    "clippy": ("cargo", "clippy", "--frozen", "--workspace", "--all-targets", "--", "-D", "warnings"),
+    "test.debug": ("cargo", "test", "--workspace", "--frozen"),
+    "build.debug": ("cargo", "build", "--workspace", "--frozen"),
+    "test.release": ("cargo", "test", "--workspace", "--frozen", "--release"),
+    "build.release": ("cargo", "build", "--workspace", "--frozen", "--release"),
+}
+PHASES = tuple(COMMANDS)
 MAX_FINGERPRINT_INPUTS = 256
+MAX_INPUT_BYTES = 1024 * 1024
 
 
 def input_fingerprint(root):
-    """Bind Cargo to the manifest, lockfile, toolchain and crate sources."""
-    root = Path(root).resolve()
+    """Hash the staged workspace manifests, configuration and source bytes."""
+    root = Path(root).absolute()
     paths = [root / name for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml")]
-    paths += sorted((root / "crates").rglob("*.rs"))
-    require(len(paths) <= MAX_FINGERPRINT_INPUTS, "too many Cargo fingerprint inputs")
+    crates = root / "crates"
+    require(crates.is_dir() and crates.resolve() == crates, "invalid Cargo source tree")
+    for path in crates.rglob("*"):
+        require(not path.is_symlink(), "redirected Cargo input")
+        if path.suffix in (".rs", ".toml"):
+            paths.append(path)
+            require(len(paths) <= MAX_FINGERPRINT_INPUTS, "too many Cargo fingerprint inputs")
     digest = sha256()
-    for path in paths:
-        require(path.resolve().is_relative_to(root) and path.is_file() and not path.is_symlink(),
-                "invalid Cargo fingerprint input")
+    for path in sorted(paths):
         relative = path.relative_to(root).as_posix().encode("utf-8")
-        data = path.read_bytes()
+        data = storage.read_regular(path, MAX_INPUT_BYTES, "Cargo fingerprint input")
+        require(len(data) <= MAX_INPUT_BYTES, "oversized Cargo fingerprint input")
         digest.update(len(relative).to_bytes(4, "big"))
         digest.update(relative)
         digest.update(len(data).to_bytes(8, "big"))
@@ -37,41 +44,56 @@ def input_fingerprint(root):
     return digest.hexdigest()
 
 
-def validate_environment(environment):
+def validate_environment(environment, out):
     require(type(environment) is dict and environment.get("CARGO_NET_OFFLINE") == "true",
             "Cargo network access is not disabled")
-    for name in ("CARGO_HOME", "CARGO_TARGET_DIR"):
-        value = environment.get(name)
-        require(type(value) is str and Path(value).is_absolute(), f"missing absolute {name}")
-    require(environment["CARGO_HOME"] != environment["CARGO_TARGET_DIR"],
-            "Cargo cache and target directories must be distinct")
+    for name, folder in (("CARGO_HOME", "cargo"), ("CARGO_TARGET_DIR", "target")):
+        path = out / folder
+        require(environment.get(name) == str(path) and path.resolve() == path,
+                f"expected isolated {name}")
 
 
 def validate_records(records, fingerprint):
-    """Reject missing, repeated, failed or differently-scoped Cargo phases."""
+    """Check actual I1 measurements, including the first and only repetition."""
     require(type(fingerprint) is str and len(fingerprint) == 64
             and all(c in "0123456789abcdef" for c in fingerprint), "invalid Cargo fingerprint")
     require(type(records) is list and len(records) == len(PHASES), "incomplete Cargo phase inventory")
-    seen = set()
-    for row in records:
-        require(type(row) is dict and row.get("phase") in PHASES, "unknown Cargo phase")
-        name = row["phase"]
-        require(name not in seen and row.get("outcome") == "completed", "incomplete Cargo phase")
-        require(row.get("offline") is True and row.get("fingerprint") == fingerprint,
+    for name, row in zip(PHASES, records):
+        require(type(row) is dict and row.get("phase") == "cargo." + name
+                and row.get("outcome") == "completed", "incomplete or reordered Cargo phase")
+        details = row.get("details")
+        require(type(details) is dict and details.get("offline") is True
+                and details == dict(command=list(COMMANDS[name]), offline=True, fingerprint=fingerprint),
                 "Cargo phase scope changed")
-        command = row.get("command")
-        require(type(command) is list and command and all(type(item) is str for item in command),
-                "missing Cargo command")
-        seen.add(name)
-    require(tuple(row["phase"] for row in records) == PHASES, "Cargo phases out of order")
 
 
-@contextmanager
-def phase(name, measure, *, command, fingerprint, environment):
-    """Annotate one Cargo command without changing its exception or result."""
-    validate_environment(environment)
-    require(name in PHASES and type(command) is list and all(type(item) is str for item in command),
-            "invalid Cargo phase command")
-    with measure("cargo." + name, cargo_phase=name, command=command, offline=True,
-                 fingerprint=fingerprint):
-        yield
+class Inventory:
+    """One native run, with the original bounded subprocess runner and I1 clock."""
+
+    def __init__(self, checkout, root, env, run):
+        self.root, self.env, self.run = root, env, run
+        self.fingerprint = input_fingerprint(checkout)
+        self.records = []
+
+    def check_scope(self):
+        validate_environment(self.env, self.root.parent)
+        require(input_fingerprint(self.root) == self.fingerprint, "Cargo inputs changed")
+
+    def execute(self, name):
+        index = len(self.records)
+        require(index < len(PHASES) and name == PHASES[index]
+                and (not index or self.records[-1]["outcome"] == "completed"), "unexpected Cargo phase")
+        command = COMMANDS[name]
+        label = "cargo." + name
+        with phase(label, command=list(command), offline=True, fingerprint=self.fingerprint) as details:
+            record = dict(phase=label, outcome="failed", details=details)
+            self.records.append(record)
+            self.check_scope()
+            result = self.run(*command, limit=1024 * 1024 if name == "metadata" else None)
+            self.check_scope()
+        record["outcome"] = "completed"
+        return result
+
+    def complete(self):
+        self.check_scope()
+        validate_records(self.records, self.fingerprint)
