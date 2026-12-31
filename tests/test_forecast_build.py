@@ -56,5 +56,8 @@ class Build(unittest.TestCase):
         self.assertIn("--unshare-net", args)
         self.assertIn("--disable-userns", args)
         self.assertIn("--clearenv", args)
+        cc = args.index("/etc/alternatives/cc")
+        self.assertEqual(args[cc-2:cc], ["--symlink", "/usr/bin/gcc"])
+        self.assertNotIn("/etc", args)
         self.assertEqual(args[args.index("/work") - 2], "--ro-bind")
         self.assertEqual(args[-2:], ["/usr/bin/make", "check"])

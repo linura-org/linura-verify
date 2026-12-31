@@ -28,6 +28,9 @@ def sandbox(source, temp):
         "--die-with-parent", "--new-session", "--clearenv", "--cap-drop", "ALL",
         "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
         "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+        # On Ubuntu /usr/bin/cc resolves through /etc/alternatives. Supply
+        # only this link in the private root, keeping the host's /etc hidden.
+        "--symlink", "/usr/bin/gcc", "/etc/alternatives/cc",
         "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache", "--proc", "/proc", "--dev", "/dev",
         "--ro-bind", source, "/work", "--bind", temp, "/tmp", "--chdir", "/work",
         "--ro-bind", rustup, "/tools/rustup",
