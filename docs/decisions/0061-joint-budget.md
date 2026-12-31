@@ -28,3 +28,5 @@ Run `python3 -I -B tools/budget.py "$HOME/replay-budget.json"`. At least one met
 3. Independently enforce every requested median, p95 and peak RSS limit. The union cannot excuse a violation of any of these limits. Preserve the existing exit codes and file digest. In both versions compare the sum of the two middle observations against twice the median limit. With an odd number of observations the middle value counts twice. The exact integer `twice_observed` governs even when the displayed half-unit median rounds.
 
 The [tests](../../tests/test_benchmark.py) move spikes across runs, cross the 53-bit float precision boundary, exercise missing work and check invalid policies before launching workers. The [driver](../../tools/budget.py) consumes the samples directly from the validated series. No saved summary supplies measurements. The ceiling is a diagnostic on a finite sample. It cannot impose runtime quotas, establish a worst-case bound or pass a release gate.
+
+Use a [v3 budget](0087-phase-detail-budgets.md) when every run must match independently selected phase details, including the first run.

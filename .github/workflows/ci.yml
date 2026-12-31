@@ -33,11 +33,50 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           make bootstrap
+      - name: Create a private directory for diagnostic objects
+        run: mkdir -m 700 -- "$RUNNER_TEMP/linura-verify-objects"
+      - name: Restore candidate bytes for head only
+        if: matrix.source == 'head'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/linura-verify-objects/diagnostic-v2.bin
+          key: >-
+            lean-diagnostic-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(
+            'lean-toolchain', 'tools/lean-linux.sha256', 'tools/incremental_build.py',
+            'tools/lean_reuse.py', 'tools/artifact_equivalence.py', 'tools/native.py',
+            'tools/repository.py', 'tools/isolate.py', 'tools/replay.py', 'tools/storage.py',
+            'tools/trust_paths.py', 'tools/incremental.py', 'tools/trust.py', 'tools/verify.py',
+            'tools/verification.py', 'tools/source_decision.py', 'tools/evidence.py', 'tools/r0.py',
+            'contracts/evidence-v1.schema.json', 'rust-toolchain.toml', 'lean/SliceBounds.lean',
+            'lean/LengthField.lean', 'lean/FixedBuffer.lean', 'lean/FifoHistory.lean', 'lean/M0.lean',
+            'lean/M0Claims.lean', 'lean/Arithmetic.lean', 'lean/ArithmeticModels.lean',
+            'lean/ProofData.lean', 'lean/ProofReplay.lean', 'lean/CheckPacket.lean',
+            'lean/ModelFixtures.lean', 'lean/R0.lean', 'lean/SourceUnits.lean',
+            'lean/SourceClaims.lean', 'lean/SourceBridge.lean', 'lean/SourceReplay.lean') }}
       - name: Run the full check without network access as the runner
         run: |
           sudo /usr/bin/unshare --net -- /usr/bin/setpriv \
             --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
             /usr/bin/env -i HOME="$HOME" PATH="$(dirname "$(command -v rustup)"):/usr/bin:/bin" \
+            RUNNER_TEMP="$RUNNER_TEMP" LINURA_VERIFY_OBJECTS="$RUNNER_TEMP/linura-verify-objects" \
             RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" /usr/bin/make check
           git diff --exit-code
           test -z "$(git status --porcelain)"
+      - name: Publish freshly compiled diagnostic bytes only after main passes
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.source == 'revision' && github.event.repository.private == false
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/linura-verify-objects/diagnostic-v2.bin
+          key: >-
+            lean-diagnostic-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(
+            'lean-toolchain', 'tools/lean-linux.sha256', 'tools/incremental_build.py',
+            'tools/lean_reuse.py', 'tools/artifact_equivalence.py', 'tools/native.py',
+            'tools/repository.py', 'tools/isolate.py', 'tools/replay.py', 'tools/storage.py',
+            'tools/trust_paths.py', 'tools/incremental.py', 'tools/trust.py', 'tools/verify.py',
+            'tools/verification.py', 'tools/source_decision.py', 'tools/evidence.py', 'tools/r0.py',
+            'contracts/evidence-v1.schema.json', 'rust-toolchain.toml', 'lean/SliceBounds.lean',
+            'lean/LengthField.lean', 'lean/FixedBuffer.lean', 'lean/FifoHistory.lean', 'lean/M0.lean',
+            'lean/M0Claims.lean', 'lean/Arithmetic.lean', 'lean/ArithmeticModels.lean',
+            'lean/ProofData.lean', 'lean/ProofReplay.lean', 'lean/CheckPacket.lean',
+            'lean/ModelFixtures.lean', 'lean/R0.lean', 'lean/SourceUnits.lean',
+            'lean/SourceClaims.lean', 'lean/SourceBridge.lean', 'lean/SourceReplay.lean') }}
