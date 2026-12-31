@@ -237,6 +237,8 @@ The [binary parser experiment](docs/decisions/0030-length-field.md) addresses L2
 
 The [shared view model](docs/decisions/0044-shared-views.md) checks owner identity and lifetime across multiple bounded subviews. A returned loan stays expired through subsequent state changes. The model reserves update and drop for a live owner with no outstanding views. Separate compiler controls exercise the corresponding Rust lifetime restrictions.
 
+The [allocation experiment](docs/decisions/0060-buffer-allocation.md) observes the fixed byte buffer in a separate Rust executable. It measures global allocator requests and releases around each operation, including cleanup during a caller unwind. Deliberate temporary allocations test visibility even when the array address, prefix and return values stay unchanged. These observations leave general L3 safety and L6 memory bounds open.
+
 ### Extending the Rust subset
 
 The [first profile](docs/first-profile.md) covers a small arithmetic language. Each new feature needs a syntax and behavior definition, a mapping from actual inputs, proof rules, negative examples, source locations for diagnostics, independent replay and performance measurements.
