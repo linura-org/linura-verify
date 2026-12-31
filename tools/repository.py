@@ -164,6 +164,7 @@ def doctor(*, replay_only=False):
                  "lean/A7.lean", "lean/A7Cases.lean", "lean/A7Corpus.lean", "tools/a7.py",
                  "profiles/a7/lib.rs", "profiles/a7/corpus.rs", "tests/test_a7.py",
                  "tools/f3.py", "tests/test_f3.py", "lean/A5Scalar.lean", "lean/F3.lean", "lean/F3Artifact.lean",
+                 "tools/trace_repeat.py", "tests/test_trace_repeat.py",
                  "tools/execution_traces.py", "profiles/trace/reproduce.rs", "tests/test_execution_traces.py",
                  "tools/scalar_pairs.py", "lean/ScalarPairs.lean", "tests/test_scalar_pairs.py",
                  "lean/A5Check.lean", "lean/A5SourceReplay.lean",

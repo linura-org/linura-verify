@@ -117,6 +117,8 @@ The [paired scalar check](docs/decisions/0048-scalar-pairs.md) compiles only fix
 
 The [trace experiment](docs/decisions/0072-comparable-execution-traces.md) records digests of the reviewed host executables. They identify the files during the run and say nothing about later loading or other hosts. Treat a caught panic as an undifferentiated fault. Keep observations diagnostic even after a full match. Q09 must reject the substituted trace without publishing evidence.
 
+For [offline trace repeats](docs/decisions/0097-scalar-repeat.md) compile and execute only the reviewed templates in a disposable environment. Keep capture pins and site classifications separate from the files. A digest or site label cannot authenticate a host. Never treat a matched stream as a proof or copy unsanitized capture data into public logs.
+
 The [A5 scalar worker](docs/decisions/0020-scalar-signatures.md) uses the existing restricted replay outputs and axiom policy. Review the scalar bounds, signed literal handling, frame construction and signature mapping. Only the reviewed fixture enters the differential Rust harness. Never interpret an extracted signature as proof of safety.
 
 For [A6 guarded returns](docs/decisions/0026-guarded-returns.md), review the source spans, split between guards and fallthrough, expression encoding and earlier callee bindings. The isolated worker checks the exact consumer table under the existing axiom and output restrictions. Only the reviewed A6 fixture enters the Rust harness.
