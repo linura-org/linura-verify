@@ -12,6 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import forecast_queue, native, predict_build, predict_integration  # noqa: E402
 from tools.repository import require  # noqa: E402
 
+# Covers the entire offline check, including design before the native sample.
+CHECK_TIMEOUT_SECONDS = 25 * 60
+
 
 def sandbox(source, temp):
     _, _, archive = native.lean_pin()
@@ -62,7 +65,8 @@ def run(base, repository, rows):
         require(before["tree"] == prefix["steps"][-1]["tree"], "prediction drift")
         # No candidate output is interpreted or forwarded as Actions commands.
         subprocess.run(sandbox(source, temp), env={}, cwd="/", stdin=subprocess.DEVNULL,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900, check=True)
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=CHECK_TIMEOUT_SECONDS, check=True)
         after = predict_build.snapshot(*args, verify=before["prediction"])
         require(after["tree"] == before["tree"] and after["status"] == "unchanged", "changed snapshot")
         return dict(status="build_completed", advisory_only=True, tree=after["tree"],

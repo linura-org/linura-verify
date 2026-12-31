@@ -30,7 +30,8 @@ DRIVER_INPUTS = ("tools/native.py", "tools/repository.py", "tools/isolate.py", "
 CONSUMER = (*MODEL_MODULES, "ProofReplay", "CheckPacket")
 SOURCE_MODULES = ("ModelFixtures", "R0", "SourceUnits", "SourceClaims", "SourceBridge", "SourceReplay")
 ENTRIES = ("credit", "remaining")
-SOURCE_CHECKER = ("tools/trust.py", "tools/verify.py", "tools/verification.py", "tools/source_decision.py",
+SOURCE_CHECKER = ("tools/trust_paths.py", "tools/incremental.py",
+                  "tools/trust.py", "tools/verify.py", "tools/verification.py", "tools/source_decision.py",
                   "tools/evidence.py", "tools/r0.py", "contracts/evidence-v1.schema.json", "rust-toolchain.toml")
 SOURCE_CONTRACTS = ("arithmetic-v1.json", "source-cases.json")
 SOURCE_INPUTS = (*SOURCE_CHECKER, "contracts/claims.json", *(f"contracts/{name}" for name in SOURCE_CONTRACTS),
@@ -199,7 +200,7 @@ def stage_sources(out):
             if config.exists() or config.is_symlink():
                 raise ValueError(f"Unreviewed Cargo configuration: {config}")
     fixture = Path("contracts/arithmetic-v1.json")
-    paths = [Path("Cargo.toml"), Path("Cargo.lock"), fixture]
+    paths = [Path("Cargo.toml"), Path("Cargo.lock"), Path("rust-toolchain.toml"), fixture]
     for folder in ("crates", "lean"):
         paths.extend(path.relative_to(ROOT) for path in (ROOT / folder).rglob("*")
                      if path.suffix in {".rs", ".toml", ".lean"})
@@ -300,6 +301,14 @@ def check_corpus(name, data):
         if value != expected:
             raise ValueError(f"{name} {oracle.__name__}({a}, {b}) returned {value}, expected {expected}")
     print(f"{name} matched 65536 pairs per function. SHA-256 {sha256(data).hexdigest()}", flush=True)
+
+
+def cargo_workspace(root, env, run):
+    from tools import cargo_offline
+
+    cargo = cargo_offline.Inventory(ROOT, root, env, run)
+    check_workspace(json.loads(cargo.execute("metadata")), root)
+    return cargo
 
 
 def check_workspace(metadata, root):
@@ -483,6 +492,7 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
             from tools import meter_monitor
             meter_monitor.prove(stage, build, checked, work, packet)
             build("ReplayTests")
+            build("ProofCoverageTests")
         if bridges is not None:
             for name in ENTRIES:
                 unit = source.parent / "crates" / PACKAGE / "src" / f"{name}.rs"
@@ -493,7 +503,9 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
                 build(module)
             stage("SourceReplay")
             if experiment:
-                from tools import q14
+                from tools import proof_coverage, q14
+
+                proof_coverage.exercise_source(source.parent, work, packet, policy, bridges, checked)
 
                 q14.exercise(source.parent, work, packet, policy, bridges, checked)
                 return
@@ -591,10 +603,14 @@ def check_interface(root, env, packet, plans):
             details["manifest_bytes"] = len(checked)
         saved = root / "evidence" / storage.manifest_name(checked)
         repository.require(saved.read_bytes() == checked, "stored manifest differs from replay")
+        from tools import portable_checks
+        transported = portable_checks.prepare(verification.inspect_snapshot(saved), original)
         supplied.unlink()
         with phase("r0.stored", **context, manifest_bytes=len(checked)):
             restored = call("replay", "--from-store", str(saved.relative_to(root)))
             repository.require(restored == checked, "stored and direct cold replay differ")
+        fresh = json.loads(restored, object_pairs_hook=repository.unique_object)
+        portable_checks.check(transported, fresh, original, plans)
         print("Stored and direct cold replay agree without the producer or original packet.", flush=True)
         from tools import reproduction_checks
         reproduction_checks.exercise(checked, restored, original, context)
@@ -647,6 +663,7 @@ def check_interface(root, env, packet, plans):
         revised = root / "revised.json"
         revised.write_bytes(call("replay", "--store", "evidence"))
         changes = verification.diff(saved, revised)["entries"]
+        portable_checks.reject_stale(transported, verification.inspect_snapshot(revised), original)
         for entry in ENTRIES:
             repository.require(set(changes[entry]["invalidated"]) == set(plans[entry]["statements"]),
                                "partial invalidation of shared input")
@@ -671,6 +688,10 @@ def cold_replay(data):
         with phase("m0.cold", packet=sha256(data).hexdigest(), proof_bytes=len(data)):
             run_tool([*cli, "verify"], env=env, cwd=root, timeout=600)
         copy_inputs(root, SOURCE_INPUTS)
+        absent = ("tools/benchmark.py", "tools/workgroup.py", "tools/platform_checks.py",
+                  "lean/Workgroup.lean", "lean/LaunchUse.lean", "lean/LaunchReplay.lean")
+        repository.require(all(not (root / name).exists() for name in absent),
+                           "cold source replay depends on G1 or measurement tools")
         env.update({key: os.environ[key] for key in ("PATH", "RUSTUP_HOME") if key in os.environ})
         # Planning needs neither a packet nor the proof producer. Compare the
         # two public paths as a regression only. Console output is never proof.
@@ -790,8 +811,6 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
 
         run("rustc", "-vV")
         check_version("cargo", f"cargo {rust} ", env, root)
-        check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
-                                       "--frozen", limit=1024 * 1024)), root)
         data = suite.exercise(compiler, root, out, env)
         with suite.track(8, "integration"):
             from tools import h1

@@ -2,6 +2,7 @@
 
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from contextlib import contextmanager
+import json
 import multiprocessing
 import os
 from pathlib import Path
@@ -25,7 +26,9 @@ RESPONSIBILITIES = {
 
 @contextmanager
 def track(number, job):
-    start = monotonic_ns()
+    import resource
+
+    start, cpu = benchmark._clock()
     label = f"Group {number} [{job}] {RESPONSIBILITIES[number]}"
     print(f"{label} started", flush=True)
     outcome = "failed"
@@ -33,61 +36,163 @@ def track(number, job):
         yield
         outcome = "completed"
     finally:
-        print(f"{label} {outcome} in {(monotonic_ns() - start) / 1e9:.3f}s", flush=True)
+        end, used = benchmark._clock()
+        peak = max(resource.getrusage(who).ru_maxrss for who in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN))
+        print(f"{label} {outcome} in {(end - start) / 1e9:.3f}s "
+              f"cpu={(used - cpu) / 1e9:.3f}s process_peak_kib={peak}", flush=True)
 
 
 # Declaration order is measurement order. Only these chains share outputs.
 JOBS = {
-    "cancellation": 7, "queue": 7, "fifo": 7, "progress": 7, "i4": 6, "i6": 4, "admission": 6,
-    "release": 6, "a1": 4, "ownership": 7, "buffer": 7, "parser": 7, "sequences": 7,
-    "borrow": 7, "allocation": 7, "grid": 7, "f4": 5, "f5": 5, "stream": 7,
+    "cancellation": 7, "publication": 7, "queue": 7, "fifo": 7, "progress": 7, "i4": 6, "i6": 4, "admission": 6,
+    "release": 6, "a1": 4, "cleanup": 7, "ownership": 7, "buffer": 7, "abi": 7, "parser": 7, "frames": 7, "sequences": 7,
+    "lifetime": 7, "mutable": 7, "borrow": 7, "reborrow": 7, "allocation": 7, "gather": 7, "grid": 7, "platform": 6, "f4": 5, "f5": 5, "f6": 5, "stream": 7,
     "meter": 7, "monitor": 7, "prefix": 7, "rust": 3, "foundations": 2,
 }
 AFTER = {"release": ("admission",), "f4": ("a1",), "f5": ("f4",)}
 
 
+# Upper observed seconds from two complete four-CPU runs, rounded up.
+# Only scheduling uses these estimates. See docs/offline-schedule.md.
+SECONDS = {
+    "cancellation": 4, "publication": 6, "queue": 8, "fifo": 3, "progress": 4,
+    "i4": 32, "i6": 57, "admission": 68, "release": 3, "a1": 407,
+    "cleanup": 6, "ownership": 4, "buffer": 4, "abi": 5, "parser": 6, "frames": 5,
+    "sequences": 5, "lifetime": 11, "mutable": 5, "borrow": 4, "reborrow": 4,
+    "allocation": 5, "gather": 6, "grid": 5, "platform": 10, "f4": 14, "f5": 9,
+    "f6": 22, "stream": 1, "meter": 2, "monitor": 1, "prefix": 6, "rust": 2, "foundations": 26,
+}
+SLOT_BYTES = 2 << 30
+MAX_BYPASSES = 8
+
+
+def capacity(cpus, memory, cgroup):
+    """Use finite cgroup v2 ceilings when visible. Always permit serial progress."""
+    try:
+        for name in ("memory.max", "memory.high", "cpu.max"):
+            path = cgroup / name
+            if not path.exists():
+                continue
+            fields = path.read_text(encoding="ascii").split()
+            if fields[0] == "max":
+                continue
+            if name == "cpu.max":
+                cpus = min(cpus, int(fields[0]) // int(fields[1]))
+            else:
+                memory = min(memory, int(fields[0]))
+    except (OSError, ValueError, IndexError, ZeroDivisionError):
+        return 1
+    return max(1, min(cpus, (memory - (512 << 20)) // SLOT_BYTES))
+
+
 def workers():
-    """Bound compiler fanout even on hosts advertising many logical CPUs."""
+    """Cap concurrent jobs independently of the compiler thread count."""
     value = os.environ.get("LINURA_VERIFY_JOBS", "3")
     require(value in ("1", "2", "3"), "LINURA_VERIFY_JOBS must be 1, 2 or 3")
-    return min(int(value), len(os.sched_getaffinity(0)))
+    memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    return min(int(value), capacity(len(os.sched_getaffinity(0)), memory, Path("/sys/fs/cgroup")))
 
 
-def schedule(groups, after, capacity, submit, completed):
-    """Prioritize longer chains. Never unlock a successor on failure."""
-    require(not completed, "stale diagnostic results")
-    groups = tuple(groups)
+def memory_busy():
+    """Avoid adding compilers during transient pressure. Never block the first job."""
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024 < SLOT_BYTES
+    except (OSError, ValueError, IndexError):
+        pass
+    return True
+
+
+def longest(groups, after, weights):
+    """Remaining cost, including the job, along its longest dependency path."""
     pending = set(groups)
-    require(capacity > 0 and len(pending) == len(groups) and set(after) <= pending,
+    require(pending and len(pending) == len(groups) and set(after) <= pending
+            and weights.keys() == pending and all(type(n) is int and n > 0 for n in weights.values()),
             "invalid diagnostic schedule")
-    depth = {}
+    for parents in after.values():
+        require(len(set(parents)) == len(parents) and set(parents) <= pending,
+                "invalid diagnostic prerequisite")
+    cost = {}
     while pending:
         leaves = pending - {parent for child in pending for parent in after.get(child, ())}
         require(leaves, "cyclic diagnostic schedule")
         for group in leaves:
-            require(set(after.get(group, ())) <= set(groups), "unknown diagnostic prerequisite")
-            depth[group] = 1 + max((depth[child] for child in depth if group in after.get(child, ())), default=0)
+            tail = max((cost[child] for child in cost if group in after.get(child, ())), default=0)
+            cost[group] = weights[group] + tail
         pending -= leaves
-    queue = sorted(groups, key=depth.get, reverse=True)
-    running = {}
+    return cost
+
+
+def check_rows(rows, seen):
+    """Reject partial or failed work before making prerequisites available."""
+    require(type(rows) is list and rows, "missing diagnostic measurements")
+    for row in rows:
+        require(type(row) is dict and type(row.get("phase")) is str and row["phase"]
+                and row["phase"] not in seen and row.get("outcome") == "completed"
+                and type(row.get("details")) is dict
+                and all(type(row.get(k)) is int and row[k] >= 0 for k in ("wall_ns", "cpu_ns")),
+                "invalid diagnostic measurement")
+        seen.add(row["phase"])
+
+
+def schedule(groups, after, capacity, submit, completed, *, seconds=None, pressure=None):
+    """Dispatch a finite DAG. Never unlock a successor on failure."""
+    require(not completed, "stale diagnostic results")
+    require(type(capacity) is int and capacity > 0, "invalid diagnostic schedule")
+    groups = tuple(groups)
+    costs = dict.fromkeys(groups, 1) if seconds is None else seconds
+    rank = longest(groups, after, costs)
+    queue = list(groups)
+    skipped = dict.fromkeys(groups, 0)
+    running, durations = {}, {}
+    seen = set()
+    started = monotonic_ns()
+    backoffs = 0
     while queue or running:
-        for group in queue.copy():
-            if len(running) >= capacity:
+        while queue and len(running) < capacity:
+            ready = [name for name in queue if all(p in completed for p in after.get(name, ()))]
+            if not ready:
                 break
-            if all(parent in completed for parent in after.get(group, ())):
-                future = submit(group)
-                require(future not in running, "duplicate diagnostic future")
-                running[future] = group
-                queue.remove(group)
+            if running and pressure is not None and pressure():
+                backoffs += 1
+                break
+            # Protect the longest chain, but prefer a lighter companion when
+            # two long builds overlap. Oldest waiters eventually take priority.
+            busy = sum(costs[name] >= 30 for name, _ in running.values()) >= 2
+
+            def priority(name):
+                age = skipped[name] if skipped[name] >= MAX_BYPASSES else 0
+                return (age, False, 0) if age else (0, busy and costs[name] < 30, rank[name])
+
+            group = max(ready, key=priority)
+            for name in ready:
+                skipped[name] += 1
+            dispatch = monotonic_ns()
+            future = submit(group)
+            require(future not in running, "duplicate diagnostic future")
+            running[future] = group, dispatch
+            queue.remove(group)
         require(running, "stalled diagnostic schedule")
         done, _ = wait(running, return_when=FIRST_COMPLETED)
-        for future in done:
-            group = running.pop(future)
+        for future in [task for task in running if task in done]:
+            group, dispatch = running.pop(future)
             name, rows, value, error = future.result()
             require(name == group, "mismatched diagnostic result")
-            completed[group] = rows, value
             if error is not None:
+                completed[group] = rows, value
                 raise error
+            check_rows(rows, seen)
+            if group == "foundations":
+                require(type(value) is bytes and 0 < len(value) <= native.MAX_PACKET, "missing foundational packet")
+            else:
+                require(value is None, "unexpected diagnostic result")
+            completed[group] = rows, value
+            durations[group] = max(1, monotonic_ns() - dispatch)
+    elapsed = max(1, monotonic_ns() - started)
+    return dict(slots=capacity, pressure_waits=backoffs, elapsed_ns=elapsed,
+                critical_path_ns=max(longest(groups, after, durations).values()),
+                occupied_ns=sum(durations.values()), job_ns={name: durations[name] for name in groups})
 
 
 def _exercise(name, compiler, root, out, env):
@@ -95,6 +200,9 @@ def _exercise(name, compiler, root, out, env):
                        fifo_progress, fixed_buffer, i4, i6, length_field, meter, meter_monitor,
                        meter_stream, owned_buffer, prefix_log, queue_schedule, release_checks,
                        shared_views, workgroup)
+
+    from tools import (queue_publication, partial_buffer, buffer_abi, sequence_frames, helper_lifetime,
+                       mutable_checks, span_reborrow, gather_numerics, platform_checks, f6)
 
     def run(*args, limit=None, cwd=root):
         return native.run_tool(args, env=env, cwd=cwd, limit=limit)
@@ -112,32 +220,43 @@ def _exercise(name, compiler, root, out, env):
             release_checks.exercise(compiler, root, out / "assurance")
 
     def rust():
-        run("cargo", "fmt", "--all", "--", "--check")
-        run("cargo", "clippy", "--frozen", "--workspace", "--all-targets", "--", "-D", "warnings")
+        cargo = native.cargo_workspace(root, env, run)
+        cargo.execute("fmt")
+        cargo.execute("clippy")
         for profile in ("debug", "release"):
-            flags = ["--release"] if profile == "release" else []
-            run("cargo", "test", "--workspace", "--frozen", *flags)
-            run("cargo", "build", "--workspace", "--frozen", *flags)
+            cargo.execute(f"test.{profile}")
+            cargo.execute(f"build.{profile}")
             binary = Path(env["CARGO_TARGET_DIR"]) / profile / native.PACKAGE
             native.check_corpus(f"Rust {profile}", run(binary, limit=native.CORPUS_BYTES))
+        cargo.complete()
 
     actions = {
         "cancellation": lambda: fifo_cancellation.exercise(compiler, root, out / "fifo-cancellation"),
+        "publication": lambda: queue_publication.exercise(compiler, root, out / "queue-publication", run),
         "queue": lambda: queue_schedule.exercise(compiler, root, out / "observed-queue", run),
         "fifo": lambda: fifo_checks.exercise(compiler, root, out / "fifo-history"),
         "progress": lambda: fifo_progress.exercise(compiler, root, out / "fifo-progress"),
         "i4": implication, "i6": lambda: i6.exercise(compiler, run, out),
         "admission": admission, "release": release,
         "a1": lambda: a1.exercise(compiler, root, out, run),
+        "cleanup": lambda: partial_buffer.exercise(compiler, root, out / "cleanup", run),
         "ownership": lambda: owned_buffer.exercise(compiler, root, out / "ownership", run),
         "buffer": lambda: fixed_buffer.exercise(compiler, root, out / "buffer", run),
+        "abi": lambda: buffer_abi.exercise(compiler, root, out / "buffer-abi", run),
         "parser": lambda: length_field.exercise(compiler, root, out / "parser", run),
+        "frames": lambda: sequence_frames.exercise(compiler, root, out / "sequence-frames", run),
         "sequences": lambda: field_sequence.exercise(compiler, root, out / "sequences", run),
+        "lifetime": lambda: helper_lifetime.exercise(compiler, root, out / "lifetime", run),
+        "mutable": lambda: mutable_checks.exercise(compiler, root, out / "mutable-views", run, env),
         "borrow": lambda: shared_views.exercise(compiler, root, out / "borrow", run, env),
+        "reborrow": lambda: span_reborrow.exercise(compiler, root, out / "subloans", run, env),
         "allocation": lambda: buffer_allocation.exercise(out / "allocation", run),
+        "gather": lambda: gather_numerics.exercise(compiler, root, out / "gather-numerics", run),
         "grid": lambda: workgroup.exercise(compiler, root, out / "grid"),
+        "platform": lambda: platform_checks.exercise(compiler, root, out),
         "f4": lambda: f4.exercise(compiler, root, out / "a1"),
         "f5": lambda: f5.exercise(compiler, root, out / "a1"),
+        "f6": lambda: f6.exercise(compiler, root, out / "f6"),
         "stream": lambda: meter_stream.exercise(root, out / "meter-stream", run),
         "meter": lambda: meter.exercise(root, out / "meter", run),
         "monitor": lambda: meter_monitor.exercise(root, out / "meter-monitor", run),
@@ -155,6 +274,8 @@ def _worker(group, compiler, root, out, env):
         with benchmark.collect(rows), track(JOBS[group], group), TemporaryDirectory(dir=out) as home:
             local = dict(env, HOME=home, TMPDIR=home, CARGO_HOME=home + "/cargo",
                          CARGO_TARGET_DIR=home + "/target")
+            if group == "rust":
+                local = dict(env, HOME=home, TMPDIR=home)
             # Producer and replay are outside the diagnostic reuse scope.
             if group == "foundations":
                 with lean_reuse.activate(None):
@@ -177,11 +298,11 @@ def exercise(compiler, root, out, env):
     try:
         with lean_reuse.activate(snapshot), ProcessPoolExecutor(
                 max_workers=slots, mp_context=multiprocessing.get_context("fork")) as pool:
-            schedule(JOBS, AFTER, slots,
-                     lambda group: pool.submit(_worker, group, compiler, root, out, env), completed)
+            timing = schedule(JOBS, AFTER, slots,
+                              lambda group: pool.submit(_worker, group, compiler, root, out, env), completed,
+                              seconds=SECONDS, pressure=memory_busy)
     finally:
         benchmark.append_groups(completed[name][0] for name in JOBS if name in completed)
     require(completed.keys() == JOBS.keys(), "missing diagnostic result")
-    data = completed["foundations"][1]
-    require(type(data) is bytes and 0 < len(data) <= native.MAX_PACKET, "missing foundational packet")
-    return data
+    print("Diagnostic schedule " + json.dumps(timing, sort_keys=True), flush=True)
+    return completed["foundations"][1]

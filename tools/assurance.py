@@ -1,4 +1,4 @@
-"""J1–J14 development comparisons only. The Lean result cannot authorize a request."""
+"""J1–J15 development comparisons only. The Lean result cannot authorize a request."""
 
 from copy import deepcopy
 from graphlib import TopologicalSorter
@@ -623,6 +623,8 @@ def run(compiler, root, work, run_tool):
     package, decoder_bytes = decoder_checks.exercise(flags, env, work, run_tool)
     from tools import image_imports
     decoder_bytes += image_imports.exercise(flags, env, work, run_tool)
+    from tools import trust_refinement
+    trust_refinement.exercise(compiler, root, work / "refinement")
     samples = list(corpus())
     _, accepted, verdict = next(row for row in samples if row[0] == "roots-63")
     require(verdict["disposition"] == "ACCEPTED", "missing positive reference control")

@@ -111,6 +111,16 @@ contents and modes before and after the run. The temporary source directory
 has no Git metadata. The prediction digest binds the base, ordered heads and
 trees. The live queue and main must still match before reporting.
 
+The advisory build has a 25-minute limit for the entire isolated
+`make check`, including design checks before the native sample. Two local
+four-CPU trials of projected trees spent about 23–24 seconds on design and
+885–887 seconds on the native suite. Both exceeded the former 15-minute
+limit. These observations describe those trials only. The 35-minute
+workflow job cap also covers checkout, queue prediction, toolchain setup
+and the final freshness check. Timing out at either level invalidates the
+forecast. The separate [required checks](../.github/workflows/ci.yml)
+keep their own deadlines.
+
 Only main provisions the pinned toolchains. The [build driver](../tools/forecast_build.py)
 requires Linux namespaces and Bubblewrap at `/usr/bin/bwrap`. It runs with
 a read-only source tree, isolated scratch storage, no network, no credentials,

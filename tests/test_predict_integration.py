@@ -139,6 +139,14 @@ class Predictions(unittest.TestCase):
         other = self.commit({"new": "standalone\n"})
         self.blocked(self.predict(("4", "refs/heads/other", other)), "missing_or_ambiguous_merge_base")
 
+    def test_decision_numbers_have_one_decimal_identity(self):
+        for n, (padded, plain) in enumerate((("0087", "87"), ("0000", "0"))):
+            first = self.branch(2*n+1, {f"docs/decisions/{padded}-left.md": "first\n"})
+            second = self.branch(2*n+2, {f"docs/decisions/{plain}-right.md": "second\n"})
+            result = self.predict(first, second, check=True)
+            self.blocked(result, "duplicate_decision")
+            self.assertEqual(result["failure"]["number"], plain)
+
     def test_static_preflight_fails_without_executing_candidate_files(self):
         marker = self.repo / "executed"
         program = f"from pathlib import Path\nPath({str(marker)!r}).touch()\n"

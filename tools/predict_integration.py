@@ -114,7 +114,7 @@ def preflight(repo, parent, tree, parsed):
         name = raw.decode("utf-8")
         match = re.fullmatch(r"docs/decisions/([0-9]+)-[^/]+\.md", name)
         if match:
-            number = match[1]
+            number = match[1].lstrip("0") or "0"
             if number in decisions:
                 raise Blocked("duplicate_decision", number=number)
             decisions.add(number)

@@ -30,7 +30,16 @@ class Build(unittest.TestCase):
             self.assertEqual(snapshot.call_args.kwargs, {"verify": "pin"})
             self.assertEqual(run.call_args.kwargs["env"], {})
             self.assertTrue(run.call_args.kwargs["check"])
-            self.assertEqual(run.call_args.kwargs["stdout"], subprocess.DEVNULL)
+            for channel in ("stdin", "stdout", "stderr"):
+                self.assertEqual(run.call_args.kwargs[channel], subprocess.DEVNULL)
+            self.assertEqual(run.call_args.kwargs["timeout"], 25 * 60)
+
+    def test_forecast_budget_includes_provisioning_and_rechecks(self):
+        workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
+        limits = [int(line.split(":")[1]) for line in workflow.splitlines()
+                  if line.strip().startswith("timeout-minutes:")]
+        self.assertEqual(limits, [35])
+        self.assertEqual(limits[0] * 60 - build.CHECK_TIMEOUT_SECONDS, 10 * 60)
 
     def test_conflict_and_single_candidate_never_execute(self):
         with patch.object(build, "sandbox") as sandbox:
@@ -41,14 +50,29 @@ class Build(unittest.TestCase):
 
     def test_failure_and_stale_tree(self):
         with patch.object(build.forecast_queue, "forecast", return_value=self.plan), \
-                patch.object(build.predict_build, "snapshot", return_value=self.snapshot), \
-                patch.object(build, "sandbox", return_value=["sandbox"]), patch.object(subprocess, "run") as run:
-            run.side_effect = subprocess.TimeoutExpired("probe", 1)
-            with self.assertRaises(subprocess.TimeoutExpired):
-                build.run("0"*40, "r", self.rows)
+                patch.object(build.predict_build, "snapshot", return_value=self.snapshot) as snapshot, \
+                patch.object(build, "sandbox", return_value=["sandbox"]) as sandbox, \
+                patch.object(subprocess, "run") as run:
+            for failure in (subprocess.TimeoutExpired("probe", 25 * 60), subprocess.CalledProcessError(1, "probe")):
+                snapshot.reset_mock()
+                run.side_effect = failure
+                with self.assertRaises(type(failure)):
+                    build.run("0"*40, "r", self.rows)
+                snapshot.assert_called_once()
+                self.assertFalse(sandbox.call_args.args[1].exists())
             run.side_effect = None
-            with self.assertRaisesRegex(ValueError, "changed snapshot"):
+            for after in (self.snapshot, dict(self.snapshot, tree="other", status="unchanged")):
+                snapshot.side_effect = [self.snapshot, after]
+                with self.assertRaisesRegex(ValueError, "changed snapshot"):
+                    build.run("0"*40, "r", self.rows)
+
+    def test_prediction_drift_stops_before_entering_sandbox(self):
+        with patch.object(build.forecast_queue, "forecast", return_value=self.plan), \
+                patch.object(build.predict_build, "snapshot", return_value=dict(self.snapshot, tree="other")), \
+                patch.object(build, "sandbox") as sandbox:
+            with self.assertRaisesRegex(ValueError, "prediction drift"):
                 build.run("0"*40, "r", self.rows)
+            sandbox.assert_not_called()
 
     def test_sandbox_has_no_network_or_writable_source(self):
         with patch.object(build.shutil, "which", return_value="/tools/rustup"):
@@ -60,4 +84,10 @@ class Build(unittest.TestCase):
         self.assertEqual(args[cc-2:cc], ["--symlink", "/usr/bin/gcc"])
         self.assertNotIn("/etc", args)
         self.assertEqual(args[args.index("/work") - 2], "--ro-bind")
+        self.assertEqual(args[args.index("--chdir") + 1], "/work")
+        writable = [args[i+1:i+3] for i, flag in enumerate(args) if flag == "--bind"]
+        self.assertEqual(writable, [[Path("/scratch"), "/tmp"]])
+        self.assertIn("--die-with-parent", args)
+        self.assertIn("--new-session", args)
+        self.assertEqual(args[args.index("--cap-drop") + 1], "ALL")
         self.assertEqual(args[-2:], ["/usr/bin/make", "check"])

@@ -19,21 +19,44 @@ source of structured timing data. Repository checks precede the native sample.
 
 ## Resource limits and failures
 
-Set `LINURA_VERIFY_JOBS` to 1, 2 or 3. The default is three, capped by CPU
-affinity. This limits concurrent jobs, not each compiler's internal threads.
+Set `LINURA_VERIFY_JOBS` to 1, 2 or 3 (default 3). The coordinator limits
+the native pool to the CPU affinity and the visible CPU and memory ceilings
+at the cgroup v2 mount root. It budgets 2 GiB of physical memory per slot
+with a 512 MiB reserve, always allowing one job. Under 2 GiB of available
+host memory it waits for an active job to finish before adding another.
+These estimates cannot enforce compiler thread counts, private child cgroup
+limits or the peak of a process tree. Allocation failures still fail the run.
+
 Each native repetition starts fresh. A Linux process pool inherits a private
 snapshot from the single-threaded coordinator. Its trusted Python drivers
 share the same OS identity. Processes separate mutable state and timing
 counters but provide no security boundary against malicious code.
 
-The scheduler starts longer dependency chains first, then uses declaration
-order for ties. Concurrent execution changes log order. It collects phase
-measurements in declaration order, records the worker count and rejects
-failures, missing results, mismatched jobs and incomplete measurements.
-The suite's wall time includes shared compilation. Job times overlap. CPU
-accounting includes waited-for descendants, and peak RSS describes the
-largest individual process. Compare only like workloads and environments.
-No release budget or throughput target follows from these timings.
+For the 34 jobs in groups 2–7, the coordinator ranks ready jobs by remaining
+seconds on their longest prerequisite chain. When two jobs estimated at 30
+seconds or more overlap, prefer a shorter companion. After eight bypasses
+ready jobs take priority in order of time waiting, then declaration order.
+A failed prerequisite never unlocks its successors. The coordinator rejects
+missing, duplicate, malformed and failed measurements. The original I1
+validators still check each profile’s obligations and the entire joined run.
+
+The checked-in durations use the larger elapsed time rounded up from two
+four-CPU trials of projected tree `c64ae573cb9997d6ae95313b072cf768331e4209`.
+A1 → F4 → F5 took 420.3 and 429.0 seconds. The largest individual process
+reached 1,627,204 KiB across both runs. These are scheduling hints, with no
+effect on acceptance. To recalibrate, compare completed group logs for the
+same workload and configuration. Preserve the job inventory, check each
+duration and review the estimates alongside the corresponding I1 samples.
+
+Concurrent execution changes log order. Phase records remain in declaration
+order. Each group log includes elapsed and CPU seconds (including waited-for
+children) and the worker’s lifetime peak individual RSS in KiB. The
+`Diagnostic schedule` line reports dispatch-to-collection durations, longest
+dependency path, elapsed and summed occupied slot time in nanoseconds, and
+memory backoffs. Divide occupied time by elapsed time times slots to estimate
+pool occupancy. It excludes shared setup and groups 1 and 8. The I1 suite
+wall clock includes shared compilation and group 8. Neither metric estimates
+end-to-end PR throughput or establishes a release budget.
 
 ## Verified incremental compilation
 
