@@ -43,8 +43,10 @@ the same checkout and run `python3 -I -B tools/paired_graph.py SAMPLE.json`.
 The [real workload reader](0086-real-workload-records.md) validates all
 phases before the report compares callbacks. The graph validator reconstructs
 each edit, subject, affected set and hash observation using the checkout,
-the recorded driver identity and the reviewed compiler flags. Missing,
-swapped or inconsistent measurements fail the comparison.
+the recorded driver identity and the reviewed compiler flags. It rebuilds
+each submitted A4 batch from the edited crate and checks its exact encoded
+size. Reusing all exports submits no packet. Missing, swapped or
+inconsistent measurements fail the comparison.
 
 The enclosing `graph` phase now includes control preparation. Each
 `paired.<edit>` phase contains a fresh selective and full comparison

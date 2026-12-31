@@ -70,6 +70,20 @@ class PairedGraph(unittest.TestCase):
         with patch.object(a4, "read_crate", return_value=files), self.assertRaisesRegex(ValueError, "scope"):
             graph_checks.validate(self.rows)
 
+    def test_packet_size_must_match_each_reconstructed_batch(self):
+        for label in ("private", "shared", "remove", "detached"):
+            for mode in ("selective", "full"):
+                name = f"graph.{label}.{mode}"
+                size = self.rows[name]["packet_bytes"]
+                if not size:
+                    self.assertEqual(name, "graph.detached.selective")
+                    continue
+                for replacement in (1, size + 1):
+                    rows = deepcopy(self.rows)
+                    rows[name]["packet_bytes"] = replacement
+                    with self.subTest(name=name, size=replacement), self.assertRaisesRegex(ValueError, "paired A4 packet"):
+                        graph_checks.validate(rows)
+
     def test_selective_full_swap_detected_by_cold_membership(self):
         files = a4.read_crate(ROOT / "profiles/relay")
         before, after, scope = paired_graph.fixture(

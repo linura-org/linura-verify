@@ -94,6 +94,13 @@ def validate(observed, roots, edit, context):
                 and observed["graph." + label]["subject"] == scope["subject"]
                 and observed["graph." + label + ".selective"]["selected"] == scope["roots"],
                 "paired graph scope or work mismatch")
+        # These edits submit only fresh tables. No prior image is supplied.
+        plan = a4.extract(after, roots)
+        for mode, keys in (("selective", scope["roots"]), ("full", roots)):
+            batch = [[graph_replay.projection(plan, key), None] for key in keys]
+            size = len(canonical(batch)) if batch else 0
+            row = observed["graph." + label + "." + mode]
+            require(row["packet_bytes"] == size, "wrong paired A4 packet size")
         prefix = "paired." + label
         expected[prefix] = scope
         for mode, selected in selections(new, scope):
