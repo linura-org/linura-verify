@@ -30,3 +30,20 @@ The one-line report identifies both revisions, both inventories, the runtime and
 Unresolved, ambiguous or relative imports, wildcard imports, recognized dynamic loading, unexpected module layouts and graph limits force a full compilation and prevent carrying the index forward. A lost or corrupted reverse index also triggers a full comparison. Bound Git trees to 2,048 files, 1 MiB per blob and 16 MiB total. Bound the selector to 256 files and 64 imports per node. Worker CPU time is limited to 15 seconds, address space to 512 MiB and output to 32 MiB. A malformed tree, invalid source, exhausted worker, incomplete output, changed runtime or unavailable lock stops the diagnostic with exit 2. Require full verification and resolve the failure before retrying.
 
 On disagreement discard the generation, disable reuse and create `quarantine` before recording `incident.json`. Even an interrupted incident write blocks another comparison. Preserve that directory and the two exact revisions. Inspect which input bindings or artifacts changed, reconstruct the direct and transitive edges and compare the affected files with fresh compilation. Reproduce the cause, add a regression and independently review the correction before retiring quarantine. The [controls](../../tests/test_invalidation.py) exercise a lost transitive edge, corrupt output, interrupted scans, changed policy, conflicting workers and atomic invalidation across cyclic imports.
+
+## Deterministic CPython 3.10 artifact encoding
+
+CPython 3.10 may marshal string frozenset constants in hash-dependent order. The
+compile-only worker therefore uses a legacy-only canonical encoding on exactly
+Python 3.10: code constants are recursively tagged, ordered tuples retain their
+order, frozensets use a distinct tag and sort their tagged members, and leaf
+values are tagged marshal-v2 bytes. Nested code objects retain all metadata while
+their constants are replaced only for this diagnostic artifact. The encoding is
+injective over the supported constant forms and is never unmarshaled or executed.
+
+Python 3.11 and newer retain the native marshal.version artifact, including
+slice constants. This compatibility encoding changes only diagnostic byte
+comparison; it does not change source execution, runtime binding, resource
+limits, exact artifact comparison, clean compilation, selective-vs-clean
+agreement, quarantine, or any mandatory verification gate.
+

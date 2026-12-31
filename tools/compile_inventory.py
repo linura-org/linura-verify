@@ -43,6 +43,41 @@ def imports(source, modules):
     return result
 
 
+LEGACY_MARSHAL_VERSION = 2
+_LEGACY_LEAF = b"leaf"
+_LEGACY_TUPLE = b"tuple"
+_LEGACY_FROZENSET = b"frozenset"
+_LEGACY_CODE = b"code"
+
+
+def _legacy_constant(value):
+    """Canonicalize CPython 3.10 constants without executing or unmarshalling."""
+    if hasattr(value, "co_consts") and hasattr(value, "replace"):
+        nested = value.replace(co_consts=tuple(_legacy_constant(item) for item in value.co_consts))
+        return _LEGACY_CODE, marshal.dumps(nested, LEGACY_MARSHAL_VERSION)
+    if isinstance(value, tuple):
+        return _LEGACY_TUPLE, tuple(_legacy_constant(item) for item in value)
+    if isinstance(value, frozenset):
+        encoded = tuple(_legacy_constant(item) for item in value)
+        return _LEGACY_FROZENSET, tuple(sorted(encoded, key=lambda item: marshal.dumps(item, 2)))
+    return _LEGACY_LEAF, marshal.dumps(value, LEGACY_MARSHAL_VERSION)
+
+
+def _legacy_artifact(code):
+    return marshal.dumps(
+        code.replace(co_consts=tuple(_legacy_constant(item) for item in code.co_consts)),
+        LEGACY_MARSHAL_VERSION,
+    )
+
+
+def artifact(code):
+    # CPython 3.10 does not promise a stable marshal order for string sets.
+    # Keep the native format, including slices, on newer supported runtimes.
+    if sys.version_info[:2] == (3, 10):
+        return _legacy_artifact(code)
+    return marshal.dumps(code, marshal.version)
+
+
 def build(sources, selected, context):
     modules = {name[:-3].replace("/", "."): name for name in sources}
     for path in sources:
@@ -68,7 +103,7 @@ def build(sources, selected, context):
         inputs = [(key, digests[key]) for key in sorted(seen)]
         code = compile(sources[name][1], name, "exec", dont_inherit=True, optimize=0)
         # Use the runtime-bound format, including constant slices on Python 3.14.
-        artifact = b64encode(marshal.dumps(code, marshal.version)).decode("ascii")
+        artifact = b64encode(artifact(code)).decode("ascii")
         rows[name] = [sha256(json.dumps([context, inputs]).encode()).hexdigest(), artifact]
     return dict(imports=links, rows=rows)
 
