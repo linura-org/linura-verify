@@ -1,6 +1,7 @@
 """Build the arithmetic fixtures and replay their Lean proofs. Only the explicit bootstrap command may download tools."""
 
 from contextlib import nullcontext
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 import os
@@ -422,11 +423,18 @@ def compile_producer(work, name, stage, isolated):
     compiled.rmdir()
 
 
-def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None, experiment=False):
-    """Only the approved modules and the term packet enter the consumer."""
-    stage, build, isolated, execute = lean_tools(compiler, source, work)
+@dataclass(frozen=True)
+class PacketCheck:
+    """Bind the isolated checker and exact packet to one consumer workspace."""
 
-    def checked(module, entries=()):
+    compiler: Path
+    source: Path
+    work: Path
+    packet: bytes
+
+    def __call__(self, module, entries=()):
+        work = self.work
+        _, _, isolated, _ = lean_tools(self.compiler, self.source, work)
         for name in ("checked.json", "inventory.json"):
             (work / name).write_bytes(b"")
         if module == "SourceReplay":
@@ -441,12 +449,18 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
             reason = next((line for line in failures if line.startswith("SourceReplay.lean:")
                            and "error:" in line), "worker did not complete")
             raise ValueError(f"R0 replay failed: {reason[:240]!r}") from exc
-        if read_packet(work / "checked.json", completed=True) != packet:
+        if read_packet(work / "checked.json", completed=True) != self.packet:
             raise ValueError("Replay output differs from submitted packet")
+
+
+def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None, experiment=False):
+    """Only the approved modules and the term packet enter the consumer."""
+    stage, build, isolated, execute = lean_tools(compiler, source, work)
 
     for module in MODEL_MODULES:
         build(module)
     if packet is not None:
+        checked = PacketCheck(compiler, source, work, packet)
         build("ProofReplay")
         entry = stage("CheckPacket")
         (work / "proofs.json").write_bytes(packet)

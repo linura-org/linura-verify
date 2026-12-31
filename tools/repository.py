@@ -123,6 +123,7 @@ def doctor(*, replay_only=False):
                  "tools/log_retry.py", "lean/LogRetry.lean", "lean/LogRetryTests.lean", "tests/test_log_retry.py",
                  "tools/prefix_log.py", "lean/PrefixLog.lean", "lean/PrefixLogTests.lean", "tests/test_prefix_log.py",
                  "tools/storage.py", "tests/test_storage.py", "tools/q14.py", "tools/incremental.py", "tests/test_q14.py",
+                 "tests/test_q14_parallel.py",
                  "lean/ProofWriter.lean", "lean/SourceBridge.lean", "tools/a1.py", "tests/test_a1.py",
                  "lean/A1Entries.lean", "lean/A1Corpus.lean", "lean/A1Replay.lean", "lean/A1Proofs.lean",
                  "lean/A3Integration.lean", "lean/A3Replay.lean", "tools/a3.py", "tests/test_a3.py",
