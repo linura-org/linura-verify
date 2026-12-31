@@ -30,3 +30,5 @@ python3 -I -B tools/budget.py "$HOME/replay-budget.json"
 The current workload and host fields must match before the first run and in every sample. Missing requested phases, missing baseline work, changed details or failed workers stop the series. Retain the file, revision, I1 output and exit status. The final `I1 budget` line binds the exact input file by SHA-256 and reports each observed value and ceiling. Exit 0 means every requested ceiling held. Exit 1 with a complete report means at least one was exceeded. Exit 2 signals invalid input or an incomplete check. Discard partial output on interruption or any missing report.
 
 Measurements describe only the selected costs on this workload. Host fields cannot establish identical machine load. The tool enforces no runtime quotas and supplies no release limits, proof evidence or [qualification](../qualification.md#4-reliability-and-performance). The existing CI and benchmark commands require no budget.
+
+Use the [joint budget](0061-joint-budget.md) to bound the number of runs that miss any per-run ceiling across selected phases. Both versions use exact doubled medians when evaluating an integer ceiling.
