@@ -176,6 +176,8 @@ def validate_run(record):
     owned_buffer.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
+    from tools import spec_mutations
+    spec_mutations.validate(observed)
     validate_parser(observed)
     from tools import field_sequence
     field_sequence.validate(observed)
