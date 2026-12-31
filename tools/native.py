@@ -779,8 +779,20 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
                           f"for {len(decision['findings'])} obligations.", flush=True)
                 print("R0 evaluations " + json.dumps(results, sort_keys=True), flush=True)
             return plans, results
-        from tools import a1, assurance, i4
+        from tools import a1, assurance, cargo_offline, i4
         from tools.benchmark import phase
+
+        cargo_fingerprint = cargo_offline.input_fingerprint(root)
+        cargo_records = []
+
+        def cargo(name, *args):
+            command = [str(arg) for arg in args]
+            with cargo_offline.phase(name, phase, command=command,
+                                     fingerprint=cargo_fingerprint, environment=env):
+                result = run(*args)
+            cargo_records.append(dict(phase=name, command=command, outcome="completed",
+                                      offline=True, fingerprint=cargo_fingerprint))
+            return result
 
         from tools import queue_schedule
         queue_schedule.exercise(compiler, root, out / "observed-queue", run)
@@ -818,22 +830,23 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         f4.exercise(compiler, root, out / "a1")
         from tools import f5
         f5.exercise(compiler, root, out / "a1")
-        check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
-                                       "--frozen", limit=1024 * 1024)), root)
+        check_workspace(json.loads(cargo("metadata", "cargo", "metadata", "--format-version", "1",
+                                         "--frozen", limit=1024 * 1024)), root)
         from tools import meter_stream
         meter_stream.exercise(root, out / "meter-stream", run)
         from tools import meter
         meter.exercise(root, out / "meter", run)
         from tools import prefix_log
         prefix_log.exercise(compiler, root, out / "prefix-log")
-        run("cargo", "fmt", "--all", "--", "--check")
-        run("cargo", "clippy", "--frozen", "--workspace", "--all-targets", "--", "-D", "warnings")
+        cargo("fmt", "cargo", "fmt", "--all", "--", "--check")
+        cargo("clippy", "cargo", "clippy", "--frozen", "--workspace", "--all-targets", "--", "-D", "warnings")
         for profile in ("debug", "release"):
             flags = ["--release"] if profile == "release" else []
-            run("cargo", "test", "--workspace", "--frozen", *flags)
-            run("cargo", "build", "--workspace", "--frozen", *flags)
+            cargo(f"test.{profile}", "cargo", "test", "--workspace", "--frozen", *flags)
+            cargo(f"build.{profile}", "cargo", "build", "--workspace", "--frozen", *flags)
             binary = out / "target" / profile / PACKAGE
             check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
+        cargo_offline.validate_records(cargo_records, cargo_fingerprint)
 
         data = proof_commands(compiler, root / "lean", out, command)
         from tools import h1
