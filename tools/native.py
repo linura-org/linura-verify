@@ -836,6 +836,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         from tools import buffer_allocation
         buffer_allocation.exercise(out / "allocation", run)
         run("rustc", "-vV")
+        from tools import gather_numerics
+        gather_numerics.exercise(compiler, root, out / "gather-numerics", run)
         from tools import workgroup
         workgroup.exercise(compiler, root, out / "grid")
         from tools import platform_checks

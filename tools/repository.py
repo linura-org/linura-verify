@@ -203,6 +203,8 @@ def doctor(*, replay_only=False):
                  "rust-toolchain.toml", "lean-toolchain", "tools/lean-linux.sha256",
                  "lean/LaunchUse.lean", "lean/LaunchReplay.lean", "tools/platform_checks.py",
                  "tests/test_platform_checks.py",
+                 "profiles/gather/stencil.rs", "lean/GatherNumerics.lean", "lean/GatherNumericsTests.lean",
+                 "tools/gather_numerics.py", "tests/test_gather_numerics.py",
                  "tools/workgroup.py", "lean/Workgroup.lean", "lean/WorkgroupTests.lean",
                  "tests/test_workgroup.py", "examples/workgroup.py",
                  "lean/Arithmetic.lean", "lean/Corpus.lean", "lean/M0.lean",

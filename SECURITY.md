@@ -140,6 +140,8 @@ The [Q01 comparator](docs/decisions/0043-reproduction.md) cannot authenticate ho
 
 For [S4 comparisons](docs/decisions/0028-release-coverage.md) retain the reviewed plan pin outside the submitted evidence and protect the checkout and observation files against concurrent edits. Treat all observations as untrusted data. A submitter can copy expected results without running a test. Keep raw records private, independently verify each result and never authorize a release from coverage.
 
+The [G2 byte stencil](docs/decisions/0080-gather-numerics.md) assumes a completed G1 gather. A wrapping result can hide either checked overflow. Keep the fault stage, active slot and launch verdict distinct. The Rust fixture observes CPU arithmetic only.
+
 The [G1 workgroup model](docs/decisions/0054-workgroup.md) runs only synthetic launch schedules on the CPU. Keep the memory model, disjoint storage and launch limits explicit. A successful schedule gives no authority to load code, allocate device memory or dispatch a hardware kernel.
 
 The [G1 use guard](docs/decisions/0073-platform-premise-withdrawal.md) assumes consumer-owned observations and time. Only the supplied simulation is modeled. The separate offline worker writes one answer file. Its observations and benchmark results have no release authority.
