@@ -207,6 +207,7 @@ def doctor(*, replay_only=False):
                  "tools/span_reborrow.py", "tests/test_span_reborrow.py",
                  "tools/buffer_allocation.py", "tests/test_buffer_allocation.py",
                  "profiles/allocation/meter.rs", "profiles/allocation/trial.rs",
+                 "tools/cargo_offline.py", "tests/test_cargo_offline.py",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
                  "rust-toolchain.toml", "lean-toolchain", "tools/lean-linux.sha256",
                  "lean/LaunchUse.lean", "lean/LaunchReplay.lean", "tools/platform_checks.py",

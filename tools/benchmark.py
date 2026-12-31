@@ -160,7 +160,7 @@ def validate_parser(observed):
 
 def validate_run(record):
     """The live suite must cover the baseline even if every repetition misses the same step."""
-    from tools import h1, scaling
+    from tools import cargo_offline, h1, scaling
 
     summarize([record])
     observed = {row["phase"]: row["details"] for row in record["measurements"]}
@@ -174,6 +174,8 @@ def validate_run(record):
     require(required <= observed.keys(), "missing baseline phase")
     from tools import partial_buffer
     partial_buffer.validate(observed)
+    cargo = [row for row in record["measurements"] if row["phase"].startswith("cargo.")]
+    cargo_offline.validate_records(cargo, cargo_offline.input_fingerprint(ROOT))
     from tools import owned_buffer
     owned_buffer.validate(observed)
     from tools import fixed_buffer
