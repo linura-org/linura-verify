@@ -402,7 +402,12 @@ def lean_tools(compiler, source, work):
         return path.name
 
     def build(module):
-        run_tool([*flags, "-o", f"{module}.olean", stage(module)], env=env, cwd=work)
+        filename = stage(module)
+        # Standalone consumers never import the full suite's build coordinator.
+        reuse = sys.modules.get("tools.lean_reuse")
+        if reuse is not None and reuse.restore(compiler, source, work, flags, module, env=env):
+            return
+        run_tool([*flags, "-o", f"{module}.olean", filename], env=env, cwd=work)
 
     def isolated(module, *, timeout=120):
         run_tool([sys.executable, "-I", "-B", ROOT / "tools/isolate.py", compiler, module],
@@ -802,96 +807,23 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
                           f"for {len(decision['findings'])} obligations.", flush=True)
                 print("R0 evaluations " + json.dumps(results, sort_keys=True), flush=True)
             return plans, results
-        from tools import a1, assurance, i4
-        from tools.benchmark import phase
+        from tools import suite
 
-        from tools import fifo_cancellation
-        fifo_cancellation.exercise(compiler, root, out / "fifo-cancellation")
-        from tools import queue_publication
-        queue_publication.exercise(compiler, root, out / "queue-publication", run)
-        from tools import queue_schedule
-        queue_schedule.exercise(compiler, root, out / "observed-queue", run)
-        from tools import fifo_checks
-        fifo_checks.exercise(compiler, root, out / "fifo-history")
-        from tools import fifo_progress
-        fifo_progress.exercise(compiler, root, out / "fifo-progress")
-        with phase("i4.implication"):
-            i4.exercise(compiler)
-        from tools import i6
-        i6.exercise(compiler, run, out)
-        with phase("j1.admission"):
-            assurance.run(compiler, root, out / "assurance", run_tool)
-        from tools import release_checks
-        with phase("s4.coverage"):
-            release_checks.exercise(compiler, root, out / "assurance")
-        a1.exercise(compiler, root, out, run)
-        from tools import partial_buffer
-        partial_buffer.exercise(compiler, root, out / "cleanup", run)
-        from tools import owned_buffer
-        owned_buffer.exercise(compiler, root, out / "ownership", run)
-        from tools import fixed_buffer
-        fixed_buffer.exercise(compiler, root, out / "buffer", run)
-        from tools import buffer_abi
-        buffer_abi.exercise(compiler, root, out / "buffer-abi", run)
-        from tools import length_field
-        length_field.exercise(compiler, root, out / "parser", run)
-        from tools import sequence_frames
-        sequence_frames.exercise(compiler, root, out / "sequence-frames", run)
-        from tools import field_sequence
-        field_sequence.exercise(compiler, root, out / "sequences", run)
-        from tools import helper_lifetime
-        helper_lifetime.exercise(compiler, root, out / "lifetime", run)
-        from tools import mutable_checks
-        mutable_checks.exercise(compiler, root, out / "mutable-views", run, env)
-        from tools import shared_views
-        shared_views.exercise(compiler, root, out / "borrow", run, env)
-        from tools import span_reborrow
-        span_reborrow.exercise(compiler, root, out / "subloans", run, env)
-        from tools import buffer_allocation
-        buffer_allocation.exercise(out / "allocation", run)
         run("rustc", "-vV")
-        from tools import gather_numerics
-        gather_numerics.exercise(compiler, root, out / "gather-numerics", run)
-        from tools import workgroup
-        workgroup.exercise(compiler, root, out / "grid")
-        from tools import platform_checks
-        platform_checks.exercise(compiler, root, out)
         check_version("cargo", f"cargo {rust} ", env, root)
-        from tools import f4
-        f4.exercise(compiler, root, out / "a1")
-        from tools import f5
-        f5.exercise(compiler, root, out / "a1")
-        from tools import f6
-        f6.exercise(compiler, root, out / "f6")
-        cargo = cargo_workspace(root, env, run)
-        from tools import meter_stream
-        meter_stream.exercise(root, out / "meter-stream", run)
-        from tools import meter
-        meter.exercise(root, out / "meter", run)
-        from tools import meter_monitor
-        meter_monitor.exercise(root, out / "meter-monitor", run)
-        from tools import prefix_log
-        prefix_log.exercise(compiler, root, out / "prefix-log")
-        cargo.execute("fmt")
-        cargo.execute("clippy")
-        for profile in ("debug", "release"):
-            cargo.execute(f"test.{profile}")
-            cargo.execute(f"build.{profile}")
-            binary = out / "target" / profile / PACKAGE
-            check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
-        cargo.complete()
-
-        data = proof_commands(compiler, root / "lean", out, command)
-        from tools import h1
-        h1.exercise(compiler, root / "lean", out, data)
-        # Q14 uses disposable contracts and never returns a replay report.
-        trial = out / "trial"
-        copy_inputs(trial, CONSUMER_INPUTS)
-        build = check_units(trial, run, run("rustc", "-vV", limit=4096).decode("utf-8").strip())
-        with TemporaryDirectory(dir=out) as workdir:
-            lean_phase(compiler, trial / "lean", Path(workdir), packet=data, bridges=build, experiment=True)
+        data = suite.exercise(compiler, root, out, env)
+        with suite.track(8, "integration"):
+            from tools import h1
+            h1.exercise(compiler, root / "lean", out, data)
+            # Q14 uses disposable contracts and never returns a replay report.
+            trial = out / "trial"
+            copy_inputs(trial, CONSUMER_INPUTS)
+            build = check_units(trial, run, run("rustc", "-vV", limit=4096).decode("utf-8").strip())
+            with TemporaryDirectory(dir=out) as workdir:
+                lean_phase(compiler, trial / "lean", Path(workdir), packet=data, bridges=build, experiment=True)
     # Release the entire build, including the extracted compiler, before a cold replay.
-    cold_replay(data)
+    with suite.track(8, "cold"):
+        cold_replay(data)
 
 
 if __name__ == "__main__":

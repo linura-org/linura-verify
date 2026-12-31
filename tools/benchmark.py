@@ -56,6 +56,31 @@ def phase(name, **details):
         row.update(wall_ns=end - wall, cpu_ns=used - cpu)
 
 
+@contextmanager
+def collect(rows):
+    """Do not append to an inherited snapshot of the coordinator's measurements."""
+    token = _active.set(rows)
+    try:
+        yield
+    finally:
+        _active.reset(token)
+
+
+def compilation(mode):
+    rows = _active.get()
+    if rows is not None:
+        require(rows and rows[0]["phase"] == "suite" and "diagnostic_build" not in rows[0]["details"],
+                "unexpected diagnostic build measurement")
+        rows[0]["details"]["diagnostic_build"] = mode
+
+
+def append_groups(groups):
+    rows = _active.get()
+    if rows is not None:
+        for group in groups:
+            rows.extend(group)
+
+
 def workload(root):
     """Include producer, checker, workload and harness changes even with identical proof bytes."""
     paths = [root / name for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "lean-toolchain",
@@ -76,7 +101,10 @@ def workload(root):
 
 def environment(lean, rust):
     # No machine names, absolute paths, credentials or producer output.
-    return dict(workload=workload(ROOT), lean=lean[0], lean_archive=lean[1], rust=rust,
+    from tools.suite import workers
+
+    return dict(suite_workers=workers(), object_cache_enabled=bool(os.environ.get("LINURA_VERIFY_OBJECTS")),
+                workload=workload(ROOT), lean=lean[0], lean_archive=lean[1], rust=rust,
                 python=platform.python_version(), kernel=platform.release(), arch=platform.machine(),
                 available_cpus=len(os.sched_getaffinity(0)), page_size=os.sysconf("SC_PAGE_SIZE"),
                 physical_pages=os.sysconf("SC_PHYS_PAGES"), parallel_runs=1, archive="cache_required",
