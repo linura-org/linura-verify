@@ -47,6 +47,7 @@ class CaptureTests(unittest.TestCase):
         publish = publish.split("  pr-probe:")[0]
         self.assertIn("id: prepare", prepare)
         self.assertIn("steps.prepare.outputs.pin != ''", build)
+        self.assertIn("PIN: ${{ steps.prepare.outputs.pin }}", build)
         self.assertIn("if: steps.prepare.outputs.pin != ''", publish)
         self.assertIn("PIN: ${{ steps.prepare.outputs.pin }}", publish)
         self.assertIn("REPORT_PIN: ${{ steps.prepare.outputs.report_pin }}", publish)
@@ -136,6 +137,11 @@ class WorkflowTests(unittest.TestCase):
         # input. No provisioning or repository installation is permitted.
         script = workflow.split("        run: |\n", 1)[1].split("      - name: Publish")[0]
         self.assertEqual((self.work / "before").read_bytes(), b"[]\n")
+        self.env["PIN"] = dict(line.split("=") for line in self.output.read_text().splitlines())["pin"]
+        bad = subprocess.run(["bash", "-c", dedent(script)], timeout=15, cwd=ROOT,
+                             env=dict(self.env, PIN="f" * 64), capture_output=True, text=True)
+        self.failed(bad)
+        self.assertFalse((self.work / "build").exists())
         result = subprocess.run(["bash", "-c", dedent(script)], timeout=15, cwd=ROOT, env=self.env,
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -206,6 +212,12 @@ class WorkflowTests(unittest.TestCase):
         self.live("final", [])
         self.stub("git", 'echo "$EXPECTED"; exit 1')
         self.failed(self.invoke("publish"))
+
+    def test_missing_checkout_ref_cannot_be_hidden_by_later_drift(self):
+        self.live("before", [LATER])
+        self.live("after", [], MOVED)
+        self.failed(self.invoke("prepare"))
+        self.assertFalse(self.output.exists())
 
     def test_missing_build_report_cannot_be_hidden_by_staleness(self):
         self.build()

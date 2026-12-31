@@ -17,7 +17,11 @@ reuse a still-matching prefix of a changed queue.
 1. Read all open PR pages, then the main revision. Preserve a page for
    the empty queue. Validate the projected API response before comparing
    identities. A failed API process invalidates even well-formed output.
-2. Run the existing predictor without a token. Sample again. A matching
+2. Run the existing predictor without a token. Its local `blocked` status
+   also covers execution and preflight failures. The workflow propagates
+   those errors before resampling, including an unavailable checkout ref.
+   Only recognized queue constraints such as conflicts can yield a blocked
+   diagnostic. Unknown failures stop publication. Sample again. A matching
    snapshot emits a digest of the initial canonical rows to the next
    steps. A discard emits only a notice, so no build begins.
 3. Build the first pair with the original sandbox and timeout. A failure

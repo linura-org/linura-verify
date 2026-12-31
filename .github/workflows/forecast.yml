@@ -87,9 +87,13 @@ jobs:
         env:
           BUBBLEWRAP_PROVISION: *bubblewrap_provision
           EXPECTED: ${{ github.event.workflow_run.head_sha }}
+          PIN: ${{ steps.prepare.outputs.pin }}
         run: |
           set -euo pipefail
-          if jq -e 'length >= 2' "$RUNNER_TEMP/before" > /dev/null; then
+          captured="$(sha256sum < "$RUNNER_TEMP/before")"
+          test "${captured%% *}" = "$PIN"
+          count="$(jq -er 'if type == "array" then length else error("Invalid queue") end' "$RUNNER_TEMP/before")"
+          if ((count >= 2)); then
             source /dev/stdin <<< "$BUBBLEWRAP_PROVISION"
             make bootstrap
           fi

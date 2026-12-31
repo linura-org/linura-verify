@@ -88,8 +88,9 @@ The [forecast workflow](../.github/workflows/forecast.yml) requests one
 standard Linux runner when main push CI starts on a public repository. It
 runs the trusted main revision, reads all pages of open PRs with a read-only
 token and processes up to 100 same-repository heads in numerical order.
-The predictor receives no token. A fork, alternate base or unavailable ref
-blocks prediction for the affected prefix. The wrapper compares the live queue and main before and
+The predictor receives no token. A fork or alternate base blocks prediction
+for the affected prefix. Missing checkout refs, Git failures and failed
+preflight checks stop the job. The wrapper compares the live queue and main before and
 after prediction. Any later change invalidates the report as well.
 
 The [publication decision](decisions/0099-forecast-freshness.md) separates
