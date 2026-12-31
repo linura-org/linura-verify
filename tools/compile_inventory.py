@@ -103,8 +103,8 @@ def build(sources, selected, context):
         inputs = [(key, digests[key]) for key in sorted(seen)]
         code = compile(sources[name][1], name, "exec", dont_inherit=True, optimize=0)
         # Use the runtime-bound format, including constant slices on Python 3.14.
-        artifact = b64encode(artifact(code)).decode("ascii")
-        rows[name] = [sha256(json.dumps([context, inputs]).encode()).hexdigest(), artifact]
+        artifact_bytes = b64encode(artifact(code)).decode("ascii")
+        rows[name] = [sha256(json.dumps([context, inputs]).encode()).hexdigest(), artifact_bytes]
     return dict(imports=links, rows=rows)
 
 
