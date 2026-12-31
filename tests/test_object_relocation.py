@@ -28,7 +28,7 @@ class RelocationTests(unittest.TestCase):
     def test_link_and_load_preserve_exact_roots(self):
         obj = sample()
         linked = object_relocation.link((obj,), entry="entry", startup=("crt0",), load_base=0x4000)
-        result = object_relocation.load(linked, expected_roots=(obj["object_sha256"],), expected_relations=(RELATION,))
+        result = object_relocation.load(linked, expected_roots=(obj["object_sha256"],), expected_relations=(RELATION,), expected_manifest_root=linked["manifest_root"])
         self.assertEqual(result["entry"], "entry")
         self.assertEqual(int.from_bytes(linked["image"][:8], "little"), 0x4000)
 
@@ -65,7 +65,64 @@ class RelocationTests(unittest.TestCase):
             object_relocation.link((changed,), entry="entry", startup=("different",))
         linked = object_relocation.link((obj,), entry="entry", startup=("crt0",))
         with self.assertRaisesRegex(ValueError, "identity"):
-            object_relocation.load(linked, expected_roots=("0" * 64,), expected_relations=(RELATION,))
+            object_relocation.load(linked, expected_roots=("0" * 64,), expected_relations=(RELATION,),
+                                   expected_manifest_root=linked["manifest_root"])
+
+    def test_load_requires_independent_nonempty_pins(self):
+        obj = sample()
+        linked = object_relocation.link((obj,), entry="entry", startup=("crt0",))
+        with self.assertRaisesRegex(ValueError, "pins"):
+            object_relocation.load(linked, expected_roots=(), expected_relations=(),
+                                   expected_manifest_root="")
+
+    def test_changed_entry_base_startup_and_relocation_fields_are_rejected(self):
+        obj = object_relocation.object_manifest(
+            "leaf", b"\0" * 16, RELATION, exports=("entry", "alternate"),
+            relocations=({"offset": 0, "symbol": "entry", "width": 8,
+                          "target_root": LEAF_ROOT, "addend": 0},),
+            startup=("crt0",),
+        )
+        linked = object_relocation.link((obj,), entry="entry", startup=("crt0",), load_base=0x4000)
+        pins = dict(expected_roots=linked["object_roots"], expected_relations=linked["relations"],
+                    expected_manifest_root=linked["manifest_root"])
+        variants = [
+            object_relocation.link((obj,), entry="alternate", startup=("crt0",), load_base=0x4000),
+            object_relocation.link((obj,), entry="entry", startup=("crt0",), load_base=0x5000),
+            object_relocation.link((object_relocation.object_manifest(
+                "leaf", b"\0" * 16, RELATION, exports=("entry", "alternate"),
+                relocations=({"offset": 0, "symbol": "entry", "width": 8,
+                              "target_root": LEAF_ROOT, "addend": 0},), startup=("crt0", "boot")),),
+                entry="entry", startup=("crt0", "boot"), load_base=0x4000),
+            object_relocation.link((object_relocation.object_manifest(
+                "leaf", b"\0" * 16, RELATION, exports=("entry", "alternate"),
+                relocations=({"offset": 1, "symbol": "entry", "width": 8,
+                              "target_root": LEAF_ROOT, "addend": 0},), startup=("crt0",)),),
+                entry="entry", startup=("crt0",), load_base=0x4000),
+            object_relocation.link((object_relocation.object_manifest(
+                "leaf", b"\0" * 16, RELATION, exports=("entry", "alternate"),
+                relocations=({"offset": 0, "symbol": "entry", "width": 4,
+                              "target_root": LEAF_ROOT, "addend": 0},), startup=("crt0",)),),
+                entry="entry", startup=("crt0",), load_base=0x4000),
+            object_relocation.link((object_relocation.object_manifest(
+                "leaf", b"\0" * 16, RELATION, exports=("entry", "alternate"),
+                relocations=({"offset": 0, "symbol": "entry", "width": 8,
+                              "target_root": LEAF_ROOT, "addend": 1},), startup=("crt0",)),),
+                entry="entry", startup=("crt0",), load_base=0x4000),
+            object_relocation.link((object_relocation.object_manifest(
+                "leaf", b"\0" * 16, sha256(b"other relation").hexdigest(),
+                exports=("entry", "alternate"),
+                relocations=({"offset": 0, "symbol": "entry", "width": 8,
+                              "target_root": LEAF_ROOT, "addend": 0},), startup=("crt0",)),),
+                entry="entry", startup=("crt0",), load_base=0x4000),
+            object_relocation.link((object_relocation.object_manifest(
+                "leaf", b"\0" * 16, RELATION, exports=("entry", "alternate"),
+                relocations=({"offset": 0, "symbol": "alternate", "width": 8,
+                              "target_root": LEAF_ROOT, "addend": 0},), startup=("crt0",)),),
+                entry="entry", startup=("crt0",), load_base=0x4000),
+        ]
+        for candidate in variants:
+            with self.assertRaisesRegex(ValueError, "manifest"):
+                object_relocation.load(candidate, **pins)
 
     def test_invalid_load_and_tampered_image_are_rejected(self):
         obj = sample()

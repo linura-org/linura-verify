@@ -54,6 +54,32 @@ def _relocation_digest(symbol: str, relation: str, target_root: str) -> str:
     return _digest(f"{symbol}\0{relation}\0{target_root}".encode("ascii"))
 
 
+def _manifest_root(objects: tuple[dict[str, Any], ...], entry: str, load_base: int,
+                   startup: tuple[str, ...]) -> str:
+    """Commit every ordered manifest and consumer binding without carrying bytes."""
+    records = []
+    for obj in objects:
+        _check_manifest(obj)
+        records.append({
+            "name": obj["name"],
+            "object_sha256": obj["object_sha256"],
+            "relation": obj["relation"],
+            "exports": list(obj["exports"]),
+            "relocations": [{
+                "offset": row["offset"],
+                "symbol": row["symbol"],
+                "target_root": row["target_root"],
+                "target_digest": row["target_digest"],
+                "addend": row["addend"],
+                "width": row["width"],
+            } for row in obj["relocations"]],
+            "startup": list(obj["startup"]),
+        })
+    payload = {"objects": records, "entry": entry, "load_base": load_base, "startup": list(startup)}
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    return _digest(encoded)
+
+
 def object_manifest(name: str, data: bytes, relation: str, exports=(), relocations=(), startup=()):
     """Build a consumer-checkable object manifest from exact inert bytes."""
     if type(name) is not str or not name:
@@ -61,11 +87,13 @@ def object_manifest(name: str, data: bytes, relation: str, exports=(), relocatio
     if type(data) is not bytes or not 0 < len(data) <= MAX_OBJECT_BYTES:
         _fail("invalid object bytes")
     relation = _hex_digest(relation, "relation")
-    exports = _text_tuple(tuple(exports), "exports")
-    startup = _text_tuple(tuple(startup), "startup dependencies")
+    exports = _text_tuple(exports, "exports")
+    startup = _text_tuple(startup, "startup dependencies")
+    if type(relocations) is not tuple:
+        _fail("invalid relocations")
     normalized = []
     seen = set()
-    for raw in tuple(relocations):
+    for raw in relocations:
         if type(raw) is not dict:
             _fail("invalid relocation")
         offset, symbol = raw.get("offset"), raw.get("symbol")
@@ -102,8 +130,14 @@ def object_manifest(name: str, data: bytes, relation: str, exports=(), relocatio
 
 
 def _check_manifest(obj: dict[str, Any]) -> None:
+    if type(obj) is not dict:
+        _fail("invalid object manifest")
+    required = ("name", "bytes", "object_sha256", "relation", "exports", "startup",
+                "startup_digest", "relocations")
+    if set(obj) != set(required):
+        _fail("incomplete object manifest")
     expected = object_manifest(obj["name"], obj["bytes"], obj["relation"], obj["exports"],
-                               tuple(obj["relocations"]), obj["startup"])
+                               obj["relocations"], obj["startup"])
     if obj.get("object_sha256") != expected["object_sha256"]:
         _fail("object bytes do not match its proof root")
     if obj.get("startup_digest") != expected["startup_digest"]:
@@ -177,30 +211,51 @@ def link(objects, *, entry: str, startup=(), load_base: int = LOAD_ALIGNMENT):
         "image": raw,
         "image_sha256": _digest(raw),
         "relations": tuple(obj["relation"] for obj in objects),
+        "manifest_root": _manifest_root(tuple(objects), entry, load_base, startup),
     }
 
 
-def load(linked: dict[str, Any], *, expected_roots=(), expected_relations=()):
-    """Rebuild and compare a linked record, then return a read-only summary."""
-    roots = tuple(expected_roots) or tuple(linked.get("object_roots", ()))
-    relations = tuple(expected_relations) or tuple(linked.get("relations", ()))
-    if tuple(linked.get("object_roots", ())) != roots or tuple(linked.get("relations", ())) != relations:
+def _pins(values: Any, label: str) -> tuple[str, ...]:
+    if type(values) is not tuple or not values:
+        _fail(f"missing {label} pins")
+    return tuple(_hex_digest(value, label) for value in values)
+
+
+def load(linked: dict[str, Any], *, expected_roots, expected_relations, expected_manifest_root):
+    """Rebuild once and compare all declared identities to independent pins."""
+    if type(linked) is not dict:
+        _fail("invalid linked record")
+    roots = _pins(expected_roots, "object root")
+    relations = _pins(expected_relations, "relation")
+    manifest_root = _hex_digest(expected_manifest_root, "manifest root")
+    declared_roots, declared_relations = linked.get("object_roots"), linked.get("relations")
+    if type(declared_roots) is not tuple or type(declared_relations) is not tuple:
+        _fail("missing declared identities")
+    if declared_roots != roots or declared_relations != relations:
         _fail("linked object identity changed")
-    rebuilt = link(linked["objects"], entry=linked["entry"], startup=linked["startup"], load_base=linked["load_base"])
+    rebuilt = link(linked["objects"], entry=linked["entry"], startup=linked["startup"],
+                   load_base=linked["load_base"])
+    if rebuilt["object_roots"] != roots or rebuilt["relations"] != relations:
+        _fail("rebuilt object identity changed")
+    if rebuilt["manifest_root"] != manifest_root:
+        _fail("manifest commitment changed")
+    if linked.get("manifest_root") != manifest_root:
+        _fail("declared manifest commitment changed")
     if linked.get("image_sha256") != _digest(linked.get("image", b"")) or rebuilt["image"] != linked.get("image"):
         _fail("linked image bytes are stale or altered")
-    if rebuilt["image_sha256"] != linked["image_sha256"]:
+    if rebuilt["image_sha256"] != linked.get("image_sha256"):
         _fail("linked image identity mismatch")
-    if linked["entry"] not in linked["symbols"]:
-        _fail("entry is not exported")
-    return {"entry": linked["entry"], "load_base": linked["load_base"], "image_sha256": linked["image_sha256"], "objects": len(roots)}
+    if linked.get("symbols") != rebuilt["symbols"] or linked.get("entry") not in rebuilt["symbols"]:
+        _fail("entry or symbol table changed")
+    return {"entry": rebuilt["entry"], "load_base": rebuilt["load_base"],
+            "image_sha256": rebuilt["image_sha256"], "objects": len(roots)}
 
 
 def _read_bounded_regular_file(path: Path) -> bytes:
     """Read a regular, non-symlink file without exceeding the object limit."""
     if path.is_symlink():
         _fail("input is not a regular non-symlink file")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0)
     try:
         descriptor = os.open(path, flags)
     except OSError as error:
@@ -241,9 +296,12 @@ def main(argv=None):
     relation = _digest(data)
     obj = object_manifest(args.path.name, data, relation, exports=(args.path.name,))
     linked = link((obj,), entry=obj["name"], startup=())
-    print(json.dumps(load(linked), sort_keys=True))
-
-
+    print(json.dumps(load(
+        linked,
+        expected_roots=(obj["object_sha256"],),
+        expected_relations=(obj["relation"],),
+        expected_manifest_root=linked["manifest_root"],
+    ), sort_keys=True))
 
 if __name__ == "__main__":
     main()
