@@ -123,6 +123,7 @@ def doctor(*, replay_only=False):
                  "tests/test_fifo_progress.py",
                  "tools/trust.py", "tools/trust_checks.py", "tests/test_trust.py",
                  "lean/A4Check.lean", "lean/GraphReplay.lean", "tools/graph_replay.py", "tools/graph_checks.py",
+                 "tools/paired_graph.py", "tests/test_paired_graph.py",
                  "tests/test_graph_replay.py", "profiles/relay/lib.rs", "profiles/relay/common.rs",
                  "profiles/relay/correction.rs", "profiles/relay/charge.rs", "profiles/relay/refund.rs",
                  "tools/replicated_retry.py", "lean/ReplicatedRetry.lean", "lean/ReplicatedRetryTests.lean",
