@@ -1,0 +1,104 @@
+name: Standard runner trial
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Exact current main SHA
+        type: string
+        required: true
+      confirm:
+        description: Run two Python shards twice on standard runners
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standard-runner-trial
+  cancel-in-progress: false
+
+jobs:
+  serial:
+    if: &eligible >-
+      inputs.confirm && github.ref == 'refs/heads/main' &&
+      github.repository == 'linura-org/linura-verify' &&
+      github.repository_id == '1514908880' && toJSON(github.event.repository.private) == 'false'
+    name: Serial (${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      max-parallel: 1
+      matrix:
+        shard: [models, policy]
+    steps: &work
+      - &guard
+        name: Check main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ inputs.revision }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$REVISION" = "$GITHUB_SHA"
+          test "$WORKFLOW_SHA" = "$GITHUB_SHA"
+          main=$(timeout 30s gh api --hostname github.com repos/linura-org/linura-verify/git/ref/heads/main --jq .object.sha)
+          test "$main" = "$GITHUB_SHA"
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run ${{ matrix.shard }} tests
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          timeout -k 5s 120s env -i HOME="$RUNNER_TEMP" PATH=/usr/bin:/bin \
+            /usr/bin/python3 -I -B tools/runner_trial.py work "$SHARD"
+          state=$(git status --porcelain)
+          test -z "$state"
+
+  parallel:
+    needs: serial
+    if: *eligible
+    name: Parallel (${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      max-parallel: 2
+      matrix:
+        shard: [models, policy]
+    steps: *work
+
+  report:
+    needs: [serial, parallel]
+    if: *eligible
+    name: Compare rounds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - *guard
+      - *checkout
+      - name: Compare complete jobs on unchanged main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          ulimit -f 2048
+          run="repos/linura-org/linura-verify/actions/runs/$GITHUB_RUN_ID"
+          timeout 30s gh api --hostname github.com "$run/attempts/1/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          timeout 30s gh api --hostname github.com "$run" > "$RUNNER_TEMP/run.json"
+          report=$(timeout 15s env -i PATH=/usr/bin:/bin /usr/bin/python3 -I -B tools/runner_trial.py \
+            report "$GITHUB_RUN_ID" "$GITHUB_SHA" "$RUNNER_TEMP")
+          main=$(timeout 30s gh api --hostname github.com repos/linura-org/linura-verify/git/ref/heads/main --jq .object.sha)
+          test "$main" = "$GITHUB_SHA"
+          printf '%s\n' "$report"

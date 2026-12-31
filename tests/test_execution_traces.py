@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import a5_checks, execution_traces as traces, native, scalar_pairs as pairs  # noqa: E402
@@ -110,25 +111,61 @@ class Traces(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     traces.substitution(work, worker, rows, matched)
 
-    def test_all_builds_and_controls_bound_in_measurement(self):
+    def measurement(self):
+        host = dict(kernel="6.8.0-ci", arch="x86_64", python="3.12.3")
+        lean, archive, _ = native.lean_pin()
+        environment = dict(host, lean=lean, lean_archive=archive, rust=native.rust_pin())
         scope = dict(subject="3"*64, roots=10, cases=1105, expected=sha256(self.expected).hexdigest())
         builds = dict.fromkeys(("plain0", "plain3", "early0", "early3", "injected3", "reduced3"), "a"*64)
         first = dict(index=592, expected=traces.FAULT, observed=traces.WRONG)
         row = traces.record(scope, "c"*64, builds, encode(self.linked), encode(self.rust),
-                            traces.packet(self.rust), first)
+                            traces.packet(self.rust), first, host=host)
         observed = {**dict.fromkeys(pairs.PHASES, scope), "trace.controls": row, "trace.q09": row}
+        return observed, environment
+
+    def test_all_builds_and_controls_bound_in_measurement(self):
+        observed, environment = self.measurement()
+        row = observed["trace.controls"]
+        first = row["divergence"]
         pairs.validate(observed)
-        traces.validate(observed)
+        traces.validate(observed, environment, live=False)
         for key in ("trace.controls", "trace.q09", "scalar.rust"):
             with self.assertRaises(ValueError):
-                traces.validate({k: v for k, v in observed.items() if k != key})
+                traces.validate({k: v for k, v in observed.items() if k != key}, environment, live=False)
         for key, value in (("subject", "7"*64), ("images", {"plain0": "a"*64}), ("cases", True),
                            ("features", []), ("offered", "0"*64), ("levels", ["0"]),
                            ("native", row["linked"]), ("divergence", dict(first, index=591))):
             changed = dict(row, **{key: value})
             with self.assertRaises(ValueError):
-                traces.validate({**observed, "trace.q09": changed, "trace.controls": changed})
+                traces.validate({**observed, "trace.q09": changed, "trace.controls": changed}, environment, live=False)
         drift = deepcopy(row)
         drift["images"]["early3"] = "b"*64
         with self.assertRaises(ValueError):
-            traces.validate({**observed, "trace.q09": drift})
+            traces.validate({**observed, "trace.q09": drift}, environment, live=False)
+
+    def test_saved_host_is_independent_of_reader_but_live_worker_must_match(self):
+        observed, environment = self.measurement()
+        host = {key: environment[key] for key in ("kernel", "arch", "python")}
+        with patch.object(traces, "current_host", return_value=host):
+            traces.validate(observed, environment, live=True)
+        for key in host:
+            other = dict(host, **{key: "other"})
+            with self.subTest(key=key), patch.object(traces, "current_host", return_value=other) as reader:
+                traces.validate(observed, environment, live=False)
+                reader.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "current host"):
+                    traces.validate(observed, environment, live=True)
+
+    def test_recorded_environment_binds_both_trace_phases_and_pins(self):
+        observed, environment = self.measurement()
+        for key in environment:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                traces.validate(observed, {k: v for k, v in environment.items() if k != key}, live=False)
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                traces.validate(observed, dict(environment, **{key: "other"}), live=False)
+        for key, value in (("arch", "aarch64"), ("lean", "other"), ("rust", "other"),
+                           ("kernel", " "), ("python", ""), ("kernel", True), ("python", None)):
+            changed = dict(observed["trace.controls"], **{key: value})
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                traces.validate({**observed, "trace.controls": changed, "trace.q09": changed},
+                                dict(environment, **{key: value}), live=False)
