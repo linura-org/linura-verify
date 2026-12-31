@@ -304,6 +304,8 @@ The [F4 pass](docs/decisions/0036-register-machine.md) assigns F1 locals and sta
 
 The [F5 codec](docs/decisions/0045-binary-images.md) packs the register program into fixed-width words. Lean proves exact round trips, unique encoding and in-range execution. The worker checks the source guarantee through the actual binary frame alongside the F1 and F4 renderings.
 
+[F6](docs/decisions/0071-native-leaves.md) relates three F5 arithmetic leaves to a modeled x86-64 byte subset with a private register convention. A literal image substitution can preserve every result and fault while corrupting a saved register. The checker binds the substituted bytes to a fresh counterexample. Encoding and execution in the model leave the object and loader boundary open.
+
 [F2](docs/decisions/0018-call-lowering.md) extends this relation to each entry in an acyclic module. Calls can reuse earlier functions and pass local results to later calls. The complete module and each public caller guarantee remain bound to the selected provider and contract revision.
 
 [F3](docs/decisions/0021-scalar-lowering.md) extends preservation to the A5 interpreter. Typed stack instructions preserve every prior operand, construct fresh argument frames and link to earlier blocks. The caller inherits the callee’s proved result and first-fault behavior. The theorem binds the ordered module and its complete instruction rendering.

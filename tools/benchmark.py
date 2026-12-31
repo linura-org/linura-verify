@@ -194,6 +194,8 @@ def validate_run(record):
                 "missing differential measurement")
     from tools import f5
     f5.validate(observed)
+    from tools import f6
+    f6.validate(observed)
     from tools import proof_coverage
     proof_coverage.validate(observed)
     validate_conformance(observed)

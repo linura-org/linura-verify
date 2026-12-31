@@ -84,6 +84,8 @@ The [F4 worker](docs/decisions/0036-register-machine.md) rechecks the original A
 
 The [F5 worker](docs/decisions/0045-binary-images.md) checks a literal binary image against the same source, stack and register chain. Review byte quotation, endianness, reserved fields, exact consumption and targets in skipped code. Treat the Python encoder as a candidate producer. Only the abstract F4 instructions are modeled. No file is loaded as native code.
 
+The [F6 experiment](docs/decisions/0071-native-leaves.md) treats bounded x86-64 fragments as inert bytes. Review the instruction semantics, call preconditions, protected registers and exact F5 and target bindings. The isolated checker can only write the two existing replay outputs. A result under the modeled convention grants no permission to load or execute a fragment.
+
 The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedicated module directory. Keep the resulting graph private when source names are sensitive. The full build executes only the reviewed A4 fixture. Review the resolver, table decoder, fixed proof constructors, ordered export mapping and staged inputs. The new restricted worker can only write the existing replay outputs.
 
 The [control-flow comparison](docs/decisions/0066-control-flow.md) trusts the Rust extractor and the shared graph renderer. Its typed path theorem alone cannot establish source correspondence or safe ownership.

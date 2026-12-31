@@ -830,6 +830,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         f4.exercise(compiler, root, out / "a1")
         from tools import f5
         f5.exercise(compiler, root, out / "a1")
+        from tools import f6
+        f6.exercise(compiler, root, out / "f6")
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
                                        "--frozen", limit=1024 * 1024)), root)
         from tools import meter_stream
