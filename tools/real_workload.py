@@ -5,19 +5,30 @@ import json
 from pathlib import Path
 import sys
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools import benchmark, measurement_scope, native, repository, storage, trust  # noqa: E402
+from tools.repository import require  # noqa: E402
+
 FORMAT = "linura-verify.real-workload/v1"
-REQUIRED = ("suite", "r0.cold")
+MAX_SAMPLE = 1 << 20
 MAX_INPUTS = 512
 MAX_BYTES = 64 * 1024 * 1024
-
-
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
+ROOTS = ("M0", *native.ENTRIES)
+# Successful comparisons from tools/q14.py. Interruption, denial and false
+# results are separate controls and cannot stand in for either callback.
+SELECTED = {
+    "baseline": ROOTS, "private": ("remaining",), "shared": native.ENTRIES,
+    "redirect": ("credit",), "remove": ("remaining",), "missing_index": ROOTS,
+    "incomplete_index": ROOTS, "unchanged": (), "shared_context": native.ENTRIES,
+    "denial_lifted": ROOTS,
+}
 
 
 def fingerprint(root):
-    root = Path(root).resolve()
+    root = Path(root).absolute()
+    require(root.resolve() == root, "redirected workload root")
     paths = []
     for folder, suffixes in (("contracts", {".json"}), ("lean", {".lean", ".toml", ".rs"}),
                              ("crates", {".rs", ".toml"}), ("profiles", {".rs"}),
@@ -26,14 +37,17 @@ def fingerprint(root):
         require(directory.is_dir() and directory.resolve() == directory, f"missing {folder}")
         for path in directory.rglob("*"):
             require(not path.is_symlink(), "redirected real-workload input")
-            if path.is_file() and path.suffix in suffixes:
+            if path.suffix in suffixes:
+                require(path.is_file() and len(paths) < MAX_INPUTS, "invalid real-workload input")
                 paths.append(path)
     require(0 < len(paths) <= MAX_INPUTS, "invalid real-workload input inventory")
     digest = sha256()
+    remaining = MAX_BYTES
     for path in sorted(paths):
         relative = path.relative_to(root).as_posix().encode("utf-8")
-        data = path.read_bytes()
-        require(len(data) <= MAX_BYTES, "oversized real-workload input")
+        data = storage.read_regular(path, remaining, "real-workload input")
+        remaining -= len(data)
+        require(remaining >= 0, "oversized real-workload inventory")
         digest.update(len(relative).to_bytes(4, "big"))
         digest.update(relative)
         digest.update(len(data).to_bytes(8, "big"))
@@ -41,43 +55,66 @@ def fingerprint(root):
     return digest.hexdigest(), len(paths)
 
 
+def validate_replay(observed):
+    measurement_scope.linked(observed, ("m0.cold", "r0.cold", "r0.direct_store"),
+                             digests=("packet",), counts=("proof_bytes",))
+    measurement_scope.linked(observed, ("r0.plan", "r0.cold", "r0.direct_store"), digests=("plan",))
+    cold = observed["r0.cold"]
+    require(cold["proof_bytes"] <= native.MAX_PACKET, "oversized cold replay")
+    for label, selected in SELECTED.items():
+        name = "q14." + label
+        trial = observed.get(name, {})
+        plans = trial.get("plans")
+        require(trial.get("control") == "agreement" and trial.get("packet") == cold["packet"]
+                and trust.identity(plans) and trial.get("calls") == [list(selected), list(ROOTS)]
+                and all(type(trial.get(k)) is int and trial[k] > 0 for k in ("facts", "edges")),
+                f"missing or inconsistent {name} trial")
+        for mode, checked in (("selective", selected), ("full", ROOTS)):
+            expected = dict(plans=plans, selected=sorted(checked), reused=sorted(set(ROOTS) - set(checked)))
+            require(observed.get(name + "." + mode) == expected, f"inconsistent {name} {mode} work")
+
+
 def summarize(record, root):
-    require(type(record) is dict and record.get("format") == "linura-verify.benchmark/v1",
+    require(type(record) is dict and record.get("format") == benchmark.FORMAT,
             "expected one benchmark sample")
-    rows = record.get("measurements")
-    require(type(rows) is list and rows, "missing measurements")
-    phases = {}
-    for row in rows:
-        require(type(row) is dict and type(row.get("phase")) is str and row["phase"],
-                "invalid phase row")
-        name = row["phase"]
-        require(name not in phases and row.get("outcome") == "completed",
-                "duplicate or incomplete phase")
-        for key in ("cpu_ns", "wall_ns"):
-            require(type(row.get(key)) is int and row[key] >= 0, "invalid phase resource")
-        details = row.get("details")
-        require(type(details) is dict, "missing phase scope")
-        phases[name] = dict(cpu_ns=row["cpu_ns"], wall_ns=row["wall_ns"],
-                            details=json.dumps(details, sort_keys=True, allow_nan=False))
-    require(set(REQUIRED) <= phases.keys(), "missing real replay phase")
-    require(any(name.startswith("q14.") for name in phases), "missing selective replay phase")
-    source, input_count = fingerprint(root)
+    benchmark.validate_count(record.get("run"))
     environment = record.get("environment")
-    require(type(environment) is dict and type(environment.get("workload")) is str,
-            "missing benchmark workload identity")
-    rss = record.get("max_process_rss_kib")
-    require(type(rss) is int and rss > 0, "invalid peak RSS")
+    lean, archive, _ = native.lean_pin()
+    require(type(environment) is dict and trust.identity(environment.get("workload"))
+            and environment.get("lean") == lean and environment.get("lean_archive") == archive
+            and environment.get("rust") == native.rust_pin(), "missing or different workload pins")
+    root = Path(root).absolute()
+    source, input_count = fingerprint(root)
+    workload = benchmark.workload(root)
+    require(environment["workload"] == workload, "benchmark workload changed")
+    # Several I1 validators read files relative to the installed harness.
+    require(root == benchmark.ROOT or benchmark.workload(benchmark.ROOT) == workload,
+            "validator checkout differs from workload")
+    rows = record.get("measurements")
+    require(type(rows) is list and all(type(row) is dict and type(row.get("details")) is dict
+            for row in rows), "invalid phase scope")
+    try:
+        benchmark.validate_run(record)
+        validate_replay({row["phase"]: row["details"] for row in rows})
+    except (KeyError, TypeError, IndexError, AttributeError) as exc:
+        raise ValueError("malformed benchmark sample") from exc
+    require(benchmark.workload(root) == workload, "workload changed during validation")
+    phases = {row["phase"]: dict(cpu_ns=row["cpu_ns"], wall_ns=row["wall_ns"],
+                                 details=benchmark.comparable(row["details"])) for row in rows}
     return {
         "format": FORMAT,
+        "diagnostic_only": True,
         "workload_kind": "real",
+        "run": record["run"],
+        "environment": environment,
         "source_fingerprint": source,
         "input_count": input_count,
         "benchmark_workload": environment["workload"],
         "phases": phases,
         "resources": {
-            "cpu_ns": sum(row["cpu_ns"] for row in phases.values()),
-            "wall_ns": sum(row["wall_ns"] for row in phases.values()),
-            "peak_process_rss_kib": rss,
+            "cpu_ns": phases["suite"]["cpu_ns"],
+            "wall_ns": phases["suite"]["wall_ns"],
+            "peak_process_rss_kib": record["max_process_rss_kib"],
         },
     }
 
@@ -86,7 +123,10 @@ def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 2:
         raise ValueError("usage: real_workload.py BENCHMARK_JSON REPOSITORY_ROOT")
-    record = json.loads(Path(args[0]).read_text(encoding="utf-8"))
+    data = storage.read_regular(Path(args[0]).absolute(), MAX_SAMPLE, "benchmark sample")
+    require(len(data) <= MAX_SAMPLE, "oversized benchmark sample")
+    repository.scan_json(data, max_depth=32, max_string=65536, ascii_only=False)
+    record = repository.parse_json(data.decode("utf-8"), "benchmark sample", integer_only=True)
     result = summarize(record, args[1])
     print("real-workload " + json.dumps(result, sort_keys=True))
     return result
@@ -95,5 +135,5 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
-        raise SystemExit(f"invalid real workload: {exc}")
+    except (OSError, ValueError, RuntimeError):
+        sys.exit("Invalid or incomplete real workload.")
