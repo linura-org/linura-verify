@@ -67,6 +67,17 @@ def recover(root, call, saved, context):
     saved.parent.rename(root / "retired")
     backup.rename(saved.parent)
     withheld(2, "REVOKED")
+    # Compare historical policy files only after actual evaluation refused
+    # the revoked checker. Inspection must leave the saved report untouched.
+    before = saved.parent / f"policy-{migrated['policy']}.json"
+    manifest = saved.relative_to(root)
+    comparison = json.loads(call("diff", manifest, manifest, "--before-policy", before.relative_to(root),
+                                 "--after-policy", proposal.name))
+    explanation = json.loads(call("explain", manifest, "--policy", proposal.name))
+    require(comparison["trust_paths"]["changes"]["checker"]["after"]["state"] == "revoked"
+            and explanation["trust_paths"]["facts"]["checker"]["state"] == "revoked"
+            and all(row["change_kind"] == "review_required" and not row["evidence_changed"]
+                    for row in comparison["entries"].values()), "historical revocation hidden")
     # Simulate the end of the validity window without sleeping or changing
     # the host clock. The active file and its directory are disposable.
     active = directory / "current.json"

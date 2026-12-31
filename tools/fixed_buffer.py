@@ -118,11 +118,19 @@ def exercise(compiler, root, work, run):
     run_fixture(compiler, root, work, run, FIXTURE, corpus(), controls)
 
 
-def run_fixture(compiler, root, work, run, fixture, trials, variants):
+def fixture_sources(fixture, imports):
+    """Read each dependency through the complete inventory of its owning profile."""
+    files = sources(native.ROOT / "profiles" / fixture.profile, fixture.rust)
+    for profile, inventory, name in imports:
+        require(name not in files and name in inventory, "invalid buffer dependency")
+        files[name] = sources(native.ROOT / "profiles" / profile, inventory)[name]
+    return files
+
+
+def run_fixture(compiler, root, work, run, fixture, trials, variants, *, imports=()):
     """Run each model, reviewed implementation and pair of witnessed faults in a fresh directory."""
     model_phase, rust_phase, control_phase = fixture.phases()
-    folder = native.ROOT / "profiles" / fixture.profile
-    files = sources(folder, fixture.rust)
+    files = fixture_sources(fixture, imports)
     inputs = {f"lean/{name}.lean": (root / f"lean/{name}.lean").read_bytes() for name in fixture.model}
     inputs.update({path: (native.ROOT / path).read_bytes() for path in fixture.drivers})
     context = canonical([native.HOST, native.lean_pin(), native.rust_pin(), "2024", [0, 3], True])
@@ -140,6 +148,9 @@ def run_fixture(compiler, root, work, run, fixture, trials, variants):
         require(actual == answer and path.read_bytes() == data, "buffer model disagrees with specification")
 
     implementation, harness = fixture.rust
+    for _, _, name in imports:
+        with (work / name).open("xb") as stream:
+            stream.write(files[name])
     source = files[implementation]
     unit = work / implementation
 
@@ -160,6 +171,8 @@ def run_fixture(compiler, root, work, run, fixture, trials, variants):
             require(expected != answer, "ineffective buffer control")
             check(code, expected)
 
-    require(sources(folder, fixture.rust) == files and all((native.ROOT / name).read_bytes() == value
+    require(all((work / name).read_bytes() == files[name] for _, _, name in imports),
+            "buffer dependencies changed")
+    require(fixture_sources(fixture, imports) == files and all((native.ROOT / name).read_bytes() == value
             for name, value in inputs.items()), "buffer checkout changed")
     print(fixture.title + " " + json.dumps(scope, sort_keys=True), flush=True)
