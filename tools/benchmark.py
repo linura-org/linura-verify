@@ -291,7 +291,7 @@ def validate_conformance(observed):
             "missing or incomplete I6 measurement")
 
 
-def validated_series(count, *, expected_environment=None, required_phases=()):
+def validated_series(count, *, expected_environment=None, required_phases=(), expected_details=None):
     """Fresh process per native suite, including the single pass in make check."""
     validate_count(count)
     required = frozenset(required_phases)
@@ -310,6 +310,11 @@ def validated_series(count, *, expected_environment=None, required_phases=()):
                     "benchmark environment differs from budget")
         if required:
             require(required <= {row["phase"] for row in record["measurements"]}, "missing budgeted phase")
+        if expected_details is not None:
+            observed = {row["phase"]: row["details"] for row in record["measurements"]
+                        if row["phase"] in expected_details}
+            require(comparable(observed) == comparable(expected_details),
+                    f"phase details differ from budget in run {index}")
         # Stop on the first change instead of spending the remaining run budget.
         if index > 1:
             summarize([samples[0], record])
