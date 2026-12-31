@@ -15,7 +15,7 @@ source of structured timing data. Repository checks precede the native sample.
 | 5 | Compiler lowering and composition | Keep embedded F1–F3 with their original source checks. F4 waits for the A1 chain, then F5 can use the same files. |
 | 6 | Admission, policy and trust verification | I4 runs independently. Release coverage waits for J1 in the assurance workspace. |
 | 7 | Parser, buffer, concurrency and persistence experiments | Separate jobs for each independent profile, including queue, FIFO, grid, meter and prefix log. |
-| 8 | Independent replay, recovery and integration checks | Join all workers before H1 and Q14. Release the entire build before the cold consumer, R0 and recovery checks. |
+| 8 | Independent replay, recovery and integration checks | Join all workers before H1 and Q14. Release the entire build before [eight independent cold jobs](decisions/0101-cold-consumers.md). Keep the original-store recovery chain together. |
 
 ## Resource limits and failures
 
@@ -57,6 +57,13 @@ memory backoffs. Divide occupied time by elapsed time times slots to estimate
 pool occupancy. It excludes shared setup and groups 1 and 8. The I1 suite
 wall clock includes shared compilation and group 8. Neither metric estimates
 end-to-end PR throughput or establishes a release budget.
+
+The separate `Cold schedule` line reports dispatch timing after direct
+store preparation, including pressure backoffs. The enclosing group 8
+cold duration includes that preparation and cleanup. Do not sum nested
+job durations into the enclosing wall time. The `Diagnostic preparation`
+line measures verified object compilation, restoration or the fallback
+to individual builds. It supplies no warm verdict to a cold consumer.
 
 ## Verified incremental compilation
 

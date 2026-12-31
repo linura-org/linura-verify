@@ -184,6 +184,7 @@ def doctor(*, replay_only=False):
                  "tools/predict_build.py", "tests/test_predict_build.py",
                  "tools/forecast_build.py", "tests/test_forecast_build.py", "docs/offline-schedule.md",
                  "tools/forecast_queue.py", "tests/test_forecast_queue.py", ".github/workflows/forecast.yml",
+                 "tools/cold.py", "tests/test_cold.py",
                  "tools/suite.py", "tests/test_suite.py", "tools/lean_reuse.py", "tests/test_lean_reuse.py",
                  "tools/predict_integration.py", "tests/test_predict_integration.py", "docs/predictive-integration.md",
                  "tools/throughput.py", "tests/test_throughput.py",

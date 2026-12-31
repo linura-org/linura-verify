@@ -219,13 +219,14 @@ class InterfaceTests(SourceFixture, unittest.TestCase):
             args[-1].write_bytes(b"metadata")
 
         with (patch.object(api, "_platform"), patch.object(native, "rust_tools", return_value=self.root),
-              patch.object(native, "check_version"), patch.object(native, "extract_lean"),
+              patch.object(native, "check_version"), patch.object(native, "extract_lean") as extract,
               patch.object(native, "run_tool", side_effect=compiler), patch.object(native, "proof_commands") as worker):
             current = api.plan()
             self.assertNotEqual(current["plans"], self.plans)
             with self.assertRaises(native.PlanMismatch):
                 api.replay(self.packet, expected_plan=self.plan_path)
             worker.assert_not_called()
+            extract.assert_not_called()
 
     def test_malformed_branch_witnesses_even_with_consistent_links(self):
         path = self.root / "contracts/arithmetic-v1.json"

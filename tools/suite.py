@@ -288,9 +288,23 @@ def _worker(group, compiler, root, out, env):
         return group, rows, None, error
 
 
+def prepare_objects(compiler, root, out):
+    """Separate verified diagnostic restoration from fresh compilation and cold replay."""
+    start, cpu = benchmark._clock()
+    with benchmark.phase("diagnostic.objects") as details:
+        snapshot = lean_reuse.prepare(compiler, root, out)
+        mode = snapshot.origin if snapshot else "individual"
+        details.update(mode=mode, objects=len(snapshot.objects) if snapshot else 0,
+                       digest=snapshot.digest if snapshot else None)
+    end, used = benchmark._clock()
+    timing = dict(details, wall_ns=end - start, cpu_ns=used - cpu)
+    print("Diagnostic preparation " + json.dumps(timing, sort_keys=True), flush=True)
+    return snapshot
+
+
 def exercise(compiler, root, out, env):
     slots = workers()
-    snapshot = lean_reuse.prepare(compiler, root, out)
+    snapshot = prepare_objects(compiler, root, out)
     benchmark.compilation(snapshot.origin if snapshot else "individual")
     completed = {}
     # Only the trusted single-threaded coordinator forks. The foundation
