@@ -142,6 +142,59 @@ class Throughput(unittest.TestCase):
         runs.pop(3)
         self.assertEqual(result(data, history)["rows"][0]["main"], "missing")
 
+    def test_late_retry_of_older_run_cannot_hide_behind_initial_creation_time(self):
+        data, history = fixture()
+        pr = data["runs"][2]
+        retry = dict(pr, id=80, run_attempt=2, created_at=when(50), run_started_at=when(91),
+                     updated_at=when(98), conclusion="failure")
+        data["runs"].append(retry)
+        for conclusion in ("success", "failure"):
+            retry["conclusion"] = conclusion
+            row = result(data, history)["rows"][0]
+            self.assertEqual(row["pr"], "retry")
+            self.assertFalse(row["run_confirmed"])
+            self.assertFalse(row["guarded"])
+        retry.update(run_started_at=when(60), updated_at=when(70))
+        self.assertEqual(result(data, history)["rows"][0]["pr"], "retry")
+        retry["updated_at"] = when(69)
+        self.assertTrue(result(data, history)["rows"][0]["guarded"])
+        retry.update(head_sha=oid(90), updated_at=when(98))
+        self.assertTrue(result(data, history)["rows"][0]["guarded"])
+
+    def test_explicit_link_can_contradict_branch_match_without_double_counting(self):
+        data, history = fixture()
+        pr = data["runs"][2]
+        pr["pull_requests"] = [dict(number=2, base=oid(2), head=oid(1002))]
+        self.assertTrue(result(data, history)["rows"][0]["guarded"])
+        later = dict(pr, id=80, head_branch="other", created_at=when(71), run_started_at=when(72),
+                     updated_at=when(98))
+        data["runs"].append(later)
+        for conclusion in ("success", "failure"):
+            later["conclusion"] = conclusion
+            row = result(data, history)["rows"][0]
+            self.assertEqual(row["pr"], "unlinked")
+            self.assertFalse(row["run_confirmed"])
+        later["pull_requests"] = []
+        self.assertTrue(result(data, history)["rows"][0]["guarded"])
+
+    def test_overtaking_needs_an_eligible_push_and_a_tie_needs_a_conclusion(self):
+        data, history = fixture()
+        push = data["runs"][3]
+        push.update(status="in_progress", conclusion=None, updated_at=when(200))
+        row = result(data, history)["rows"][0]
+        self.assertTrue(row["overtaken"])
+        self.assertFalse(row["tied"])
+        push.update(status="completed", conclusion="success")
+        row = result(data, history)["rows"][0]
+        self.assertFalse(row["overtaken"])
+        self.assertTrue(row["tied"])
+        push["updated_at"] = when(201)
+        for changes in (dict(created_at=when(99)), dict(run_attempt=2)):
+            with patch.dict(push, changes):
+                row = result(data, history)["rows"][0]
+                self.assertFalse(row["overtaken"])
+                self.assertFalse(row["tied"])
+
     def test_missing_landing_unmapped_parent_shallow_history_and_extra_push(self):
         data, history = fixture()
         for bad in (history[:-1], history[1:], history[:1] + history[2:], history[::-1],

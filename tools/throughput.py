@@ -94,7 +94,7 @@ def chain(pulls, commits, tip, start, end):
 
 
 def index_runs(runs, landings, start, end):
-    pushes, branches = defaultdict(list), defaultdict(list)
+    pushes, by_ref = defaultdict(list), defaultdict(list)
     ids = set()
     latest = 0
     known = {row["sha"] for row in landings}
@@ -121,15 +121,17 @@ def index_runs(runs, landings, start, end):
         require(type(links) is list and len(links) <= 1 and all(
             type(link) is dict and positive(link.get("number")) and oid(link.get("head")) and oid(link.get("base"))
             for link in links), "invalid pull linkage")
-        item = dict(id=run["id"], revision=revision, attempt=run["run_attempt"], created=created,
+        item = dict(id=run["id"], branch=branch, revision=revision, attempt=run["run_attempt"], created=created,
                     updated=updated, outcome=outcome, pulls=links)
         if event == "push":
             require(branch == "main" and (not start < created <= end or revision in known), "unexpected main push")
             pushes[revision].append(item)
         else:
-            branches[branch].append(item)
+            by_ref["branch", branch].append(item)
+            if links:
+                by_ref["number", links[0]["number"]].append(item)
     require(latest >= end, "run capture ends before the window")
-    return pushes, branches
+    return pushes, by_ref
 
 
 def status(candidates, earliest, cutoff, *, strictly_before=False):
@@ -151,8 +153,11 @@ def status(candidates, earliest, cutoff, *, strictly_before=False):
     return run["outcome"], run
 
 
-def pull_status(row, branches):
-    possible = [run for run in branches[row["branch"]] if row["opened"] <= run["created"] <= row["merged"]]
+def pull_status(row, by_ref):
+    # A linked run can contradict the branch lookup. Count a run matching both only once.
+    refs = (("branch", row["branch"]), ("number", row["pr"]))
+    possible = {run["id"]: run for ref in refs for run in by_ref[ref]
+                if row["opened"] <= run["created"] <= row["merged"]}.values()
     if not possible:
         return "missing", None
     latest = max(run["created"] for run in possible)
@@ -162,8 +167,13 @@ def pull_status(row, branches):
         if run["revision"] != row["head"]:
             return "stale", run
         links = run["pulls"]
-        if links and (links[0]["number"] != row["pr"] or links[0]["head"] != row["head"]):
+        if run["branch"] != row["branch"] or (links and (
+                links[0]["number"] != row["pr"] or links[0]["head"] != row["head"])):
             return "unlinked", run
+        # A retry keeps the original creation time. Its earlier attempts are unavailable.
+        if outcome == "success" and any(r["attempt"] > 1 and r["revision"] == row["head"]
+                                        and r["updated"] >= latest for r in possible):
+            return "retry", None
     return outcome, run
 
 
@@ -171,7 +181,7 @@ def distribution(values):
     return dict(count=len(values), **benchmark.distribution(values)) if values else dict(count=0, median=None, p95=None)
 
 
-def window(end, landings, pushes, branches):
+def window(end, landings, pushes, by_ref):
     start = end - DAY
     rows, elapsed = [], defaultdict(list)
     for i, row in enumerate(landings):
@@ -181,11 +191,12 @@ def window(end, landings, pushes, branches):
         previous = landings[i-1]
         following = landings[i+1]["merged"] if i+1 < len(landings) else None
         before, prior = status(pushes[previous["sha"]], previous["merged"], merged, strictly_before=True)
-        head, pr_run = pull_status(row, branches)
+        head, pr_run = pull_status(row, by_ref)
         main, push = status(pushes[sha], merged, end)
-        overtaken = (following is not None and following <= end and push is not None
-                     and (not push["outcome"] or push["updated"] > following))
-        tied = following is not None and following <= end and push is not None and push["updated"] == following
+        comparable = (following is not None and following <= end and push is not None
+                      and push["created"] >= merged and push["attempt"] == 1)
+        overtaken = comparable and (not push["outcome"] or push["updated"] > following)
+        tied = comparable and push["outcome"] is not None and push["updated"] == following
         linked_base = pr_run["pulls"][0]["base"] if pr_run and pr_run["pulls"] else None
         base_matches = row["base"] == row["parent"] and linked_base in (None, row["parent"])
         after_parent = pr_run is not None and pr_run["created"] > previous["merged"]
@@ -232,8 +243,8 @@ def summarize(data, tip, end, days, commits):
                  if w.get("path") == ".github/workflows/ci.yml" or w.get("id") == WORKFLOW]
     require(workflows == [(WORKFLOW, ".github/workflows/ci.yml", "active")], "unknown CI workflow")
     landings = chain(data["pulls"], commits, tip, start, end)
-    pushes, branches = index_runs(data["runs"], landings, start, end)
-    windows = [window(start + i * DAY, landings, pushes, branches) for i in range(1, days + 1)]
+    pushes, by_ref = index_runs(data["runs"], landings, start, end)
+    windows = [window(start + i * DAY, landings, pushes, by_ref) for i in range(1, days + 1)]
     return dict(format="linura-verify.throughput/v1", diagnostic_only=True, repository=REPO, main=tip,
                 windows=windows, targets=[dict(per_day=goal, required_mean_interval_s=DAY//goal,
                                               windows_reaching_guarded_count=sum(w["guarded"] >= goal for w in windows))
