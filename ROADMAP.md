@@ -164,6 +164,8 @@ The [Rust call graph experiment](docs/decisions/0035-call-graph-replay.md) appli
 
 Qualification covers only the published subset and configurations. Arbitrary Cargo packages and compiled binaries remain outside the first release.
 
+The [G1 withdrawal experiment](docs/decisions/0073-platform-premise-withdrawal.md) exercises Q13 and Q20 with two exact CPU simulation configurations. Losing one scratch slot withholds the larger simulation while historical replay and the smaller simulation still work. Both configurations retain all release gates.
+
 ## Expansion tracks
 
 Each extension needs its own semantics, claims, passing and failing examples, replay tests and performance baseline. Qualify extensions independently so a project can adopt one without installing every backend.

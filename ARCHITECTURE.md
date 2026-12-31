@@ -409,6 +409,8 @@ Classify each environmental assumption as statically discharged, observable with
 
 The [E3 meter monitor](docs/decisions/0062-meter-monitor.md) checks an abstract lease at each use. A deadline, generation, sequence, grant or readiness failure suppresses the frame and closes the gate. Restart requires a newer generation and a delivered reset. Lean checks the exact reply positions and E1 values. Authentic observations and atomic delivery remain environmental premises.
 
+The [G1 premise check](docs/decisions/0073-platform-premise-withdrawal.md) requires current scratch availability at simulation time. A withdrawn slot can invalidate a new simulation without changing historical replay. The model assumes an atomic observation and use transition.
+
 A missing monitor, stale observation or environment mismatch suspends deployment eligibility according to local policy. It leaves historical theorems scoped to their original assumptions. Runtime checks can enforce a precondition on each call. They cannot silently fill a missing universal proof.
 
 See [qualification](docs/qualification.md) for the operating and release controls and [research choices](docs/research.md) for the scope of each candidate tool.

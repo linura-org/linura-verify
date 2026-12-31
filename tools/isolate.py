@@ -48,6 +48,7 @@ OUTPUTS = {
     "M0Tests.lean": (),
     "TrustRangeReplay.lean": ("checked.json", "inventory.json"),
     "CheckPacket.lean": ("checked.json", "inventory.json"),
+    "LaunchReplay.lean": ("answers.json",),
     "MeterReplay.lean": ("checked.json", "inventory.json"),
     "MeterMonitorReplay.lean": ("checked.json", "inventory.json"),
     "SourceReplay.lean": ("checked.json", "inventory.json"),
@@ -168,6 +169,8 @@ def main():
         raise RuntimeError("proof isolation probe unexpectedly succeeded")
     if not module:
         protected = "proofs.json" if "checked.json" in OUTPUTS[entry] else "ArithmeticProofs.olean"
+        if entry == "LaunchReplay.lean":
+            protected = "requests.json"
         if entry == "A2Export.lean":
             protected = "A2Proofs.olean"
         if entry == "H2Export.lean":

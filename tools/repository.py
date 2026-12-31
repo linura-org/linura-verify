@@ -191,6 +191,8 @@ def doctor(*, replay_only=False):
                  "profiles/allocation/meter.rs", "profiles/allocation/trial.rs",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
                  "rust-toolchain.toml", "lean-toolchain", "tools/lean-linux.sha256",
+                 "lean/LaunchUse.lean", "lean/LaunchReplay.lean", "tools/platform_checks.py",
+                 "tests/test_platform_checks.py",
                  "tools/workgroup.py", "lean/Workgroup.lean", "lean/WorkgroupTests.lean",
                  "tests/test_workgroup.py", "examples/workgroup.py",
                  "lean/Arithmetic.lean", "lean/Corpus.lean", "lean/M0.lean",

@@ -241,6 +241,8 @@ def validate_run(record):
             "baseline inputs changed")
     from tools import workgroup
     workgroup.validate(observed)
+    from tools import platform_checks
+    platform_checks.validate(observed)
     from tools import graph_checks
     graph_checks.validate(observed)
     from tools import prefix_log
