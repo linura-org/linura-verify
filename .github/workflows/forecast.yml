@@ -42,15 +42,15 @@ env:
       "profile $POLICY_NAME /usr/bin/bwrap flags=(unconfined) {" \
       '  userns create,' \
       '}' > "$POLICY_PATH"
-    sudo apparmor_parser -a "$POLICY_PATH"
-    sudo grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles
     cleanup_bwrap_policy() {
       cleanup_status=0
       sudo apparmor_parser -R "$POLICY_PATH" || cleanup_status=$?
       rm -f -- "$POLICY_PATH" || cleanup_status=$?
       return "$cleanup_status"
     }
+    sudo apparmor_parser -a "$POLICY_PATH"
     trap cleanup_bwrap_policy EXIT
+    sudo grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles
     /usr/bin/bwrap --unshare-all --unshare-user --unshare-net --disable-userns \
       --die-with-parent --new-session --clearenv --cap-drop ALL \
       --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
