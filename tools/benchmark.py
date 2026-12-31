@@ -218,6 +218,8 @@ def validate_run(record):
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
     from tools import fifo_cancellation
     fifo_cancellation.validate(observed)
+    from tools import queue_publication
+    queue_publication.validate(observed)
     from tools import queue_schedule
     queue_schedule.validate(observed)
     from tools import fifo_checks
