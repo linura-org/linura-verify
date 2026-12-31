@@ -91,6 +91,8 @@ For each requested root, derive the transitive axioms from replay and join them 
 
 Use `explain` to show these paths, including dependencies shared by supposedly independent checks. In `diff`, compare premise definitions, scopes and validity under both trust snapshots, even when identifiers match. Trace additions, stronger requirements, revocations and replacements through [both dependency graphs](#reusing-evidence-across-changes). A discharge on one path leaves any other use visible. Recheck affected roots under current policy before reuse.
 
+The [R0 trust inspection](docs/decisions/0068-trust-paths.md) follows every recorded projection use and reports transitive axioms at the joint root. Optional policy snapshots expose revocation and validity changes without issuing a new decision. In a separate Q14 trial one arithmetic client derives its bound from a checked functional proof while the other still trusts that bound.
+
 ### Auditing proof coverage
 
 Reconcile the [layer inventory](#layer-coverage) with the replay graph in both directions. From each required behavior, find its exact proposition and evidence. From each claimed proof, identify which requirement it discharges and where its guarantee ends. Mentioning a function in a hypothesis proves nothing about its result.
@@ -105,6 +107,8 @@ Reconcile the [layer inventory](#layer-coverage) with the replay graph in both d
 | Trust | Each remaining premise against its [authorization and validity](#auditing-trust-across-revisions). |
 
 Derive these views from the same plan. Count shared obligations once per scope and retain every use. Show the expected inventory, matched items, gaps and justified exclusions separately for each view. Never average them into a score. Apply the [existing decision procedure](docs/admission.md#3-decision-procedure) to the underlying findings. Reports cannot authorize a claim.
+
+The [first coverage reports](docs/decisions/0067-proof-coverage.md) trace R0 projections and the two A2 callers in each provider configuration. Every obligation links back to its uses. Removing the shared import exposes both caller gaps even though both caller names remain present.
 
 ### Checking the admission rules
 
@@ -130,6 +134,8 @@ The [J2 reference checks](docs/decisions/0011-admission-model.md#j2-reference-bi
 
 Run the [existing vectors](contracts/vectors/README.md) and mutations through the model and the implementation. Compare dispositions and reasons, minimize disagreements and keep the failing inputs. Keep the decoder and decision code in the trusted base until a checked refinement connects them to the model. Replaying with a second kernel addresses a different risk. Both kernels can still share a faulty statement generator.
 
+[J15](docs/decisions/0075-trust-refinement.md) checks a replacement for one disposition step. The kernel checks the exact table against J1 priority. A separate bounded comparison exercises Python on the same inputs. A second client still trusts the original Python step, and public admission remains unchanged.
+
 ## Specifications and change control
 
 Maintain stable requirement IDs linked to a controlled specification revision, positive and negative examples, owner, review record, formal clauses and produced obligations. Specify preconditions, return values, permitted mutations, exceptional exits and progress. For systems include allowed traces, external calls, persistence ordering, failure injection points and recovery.
@@ -141,6 +147,8 @@ Before proof search, check satisfiability where decidable, require witnesses for
 Treat contract edits separately from proof repairs. Flag narrowed preconditions, enlarged allowed outcomes, added axioms, erased obligations, smaller bounds, new trusted dependencies and changed build coverage. Require explicit review of these changes. Where feasible prove that prior client assumptions still suffice and that new guarantees imply the old ones. Otherwise issue a new contract revision and invalidate affected decisions. The reviewer must approve any change to the target separately from the proof.
 
 ### Testing specification adequacy
+
+The [arithmetic and parser experiment](docs/decisions/0065-specification-mutations.md) tests fixed candidates before and after restoring a missing clause.
 
 Derive positive and negative cases from the reviewed requirement wherever possible. For progress properties, specify the required reasoning about complete executions. Where feasible, check that the assumptions admit the example, the clause can apply and the contract excludes the forbidden observation. Include errors, effects and progress when required. An unreachable antecedent can hide a missing guarantee even on a nonempty domain.
 
@@ -202,7 +210,7 @@ A layer identifies a kind of claim. An unsafe concurrent queue, for instance, ne
 | L1 · Language semantics | Define how each supported Rust construct executes. | Edition, target layout, feature resolution, conditional compilation, macro expansion, generated files, monomorphization and panic strategy. |
 | L2 · Memory safety | Establish that references and memory accesses remain valid throughout execution. | Ownership, moves, borrowing, lifetimes, drop order, initialization, valid values, allocation identity and trusted library contracts. |
 | L3 · Unsafe Rust | Show that every permitted client of a safe API preserves the invariants of its unsafe implementation. | Pointer provenance, aliasing, alignment, layout, deallocation and cleanup on failure. Foreign calls also require ABI, ownership transfer, callback and unwinding rules. |
-| L4 · Functional correctness | Prove the implementation satisfies the contract for every admitted input. | Bit widths, overflow, casts, division, indexing, panics, termination and effects. Floating point needs explicit rounding, exceptional value and target rules. |
+| L4 · Functional correctness | Prove the implementation satisfies the contract for every admitted input. | Bit widths, overflow, casts, division, indexing, panics, termination and effects. Floating point needs explicit rounding, exceptional value and target rules. [G2](docs/decisions/0080-gather-numerics.md) checks per-lane byte arithmetic and a whole-launch overflow criterion after a successful G1 gather. |
 | L5 · Concurrency | Prove race freedom, synchronization, atomicity and the requested progress guarantees. | Memory ordering, interference, cancellation, linearization points, fairness and scheduling. A race-free program can still deadlock. [C1](docs/decisions/0046-fifo-histories.md) checks complete FIFO histories under sequential consistency. [C2](docs/decisions/0057-bounded-service.md) bounds the wait for an accepted item when every sliding window of k future ticks includes service. |
 | L6 · Resource correctness | Bound memory use, stack depth, allocations, work and execution time where supported. | Cost units, allocator, contention, preemption and platform assumptions. A latency percentile cannot establish a worst-case deadline. |
 | L7 · Temporal correctness | Prove state transitions, rollback, crash consistency and recovery. | Durable writes, torn records, restarts, duplicate messages, reordering, partitions and clocks. Safety and progress need separate arguments. |
@@ -227,16 +235,22 @@ For the first source profile, L1 supplies byte semantics and the source mapping.
 
 The [owned buffer](docs/decisions/0049-owned-buffer.md) tracks an individual owner in each occupied slot. Push and pop transfer ownership. On a normal return, the buffer drops only the elements it still holds. The proof accounts separately for values returned to the caller, including a rejected push at capacity zero.
 
+The [partial construction model](docs/decisions/0069-partial-buffer.md) distinguishes a pending local, owners transferred into slots and constructors that never ran. Return and modeled unwind release the local before draining the buffer. Abort leaves all live obligations outstanding. An unknown exit withholds the cleanup claim.
+
 The [fixed-capacity buffer](docs/decisions/0041-fixed-buffer.md) separates initialized backing storage from the prefix visible to readers. A successful push publishes one new slot. Failure preserves the entire buffer, including the previous values and length. The model proves per-operation and sequence work bounds. The safe Rust fixture tests the same contract without extending the public source grammar.
+
+The [by-value ABI experiment](docs/decisions/0078-buffer-abi.md) proves field-level results for read and push and checks one C caller against a Rust export. All bytes have valid representations. Status and length are checked as data. The general correspondence from the model to a linked image remains open.
 
 The [binary parser experiment](docs/decisions/0030-length-field.md) addresses L2 indexing, L4 results and L6 work over immutable slices. A view carries an offset and a length with a proof that its end lies inside the supplied slice. Reading a view preserves the corresponding original bytes. Rust allocation identity, borrow lifetimes and drop behavior remain separate obligations.
 
-[Field sequences](docs/decisions/0055-field-sequences.md) reuse those views to parse an entire input and each nested payload. The model proves progress even on empty fields, maps every header to the original bytes and reports the first failing field before examining later siblings. Its work measure counts end checks and single-field trace events.
+[Field sequences](docs/decisions/0055-field-sequences.md) reuse those views to parse an entire input and each nested payload. The model proves progress even on empty fields, maps every header to the original bytes and reports the first failing field before examining later siblings. Its work measure counts end checks and single-field trace events. The [continuation bound](docs/decisions/0081-sequence-frames.md) separately counts saved parent suffixes and restores each slot before a sibling begins.
 
-The [shared view model](docs/decisions/0044-shared-views.md) checks owner identity and lifetime across multiple bounded subviews. A returned loan stays expired through subsequent state changes. The model reserves update and drop for a live owner with no outstanding views. Separate compiler controls exercise the corresponding Rust lifetime restrictions.
+The [shared view model](docs/decisions/0044-shared-views.md) checks owner identity and lifetime across multiple bounded subviews. A returned loan stays expired through subsequent state changes. The model reserves update and drop for a live owner with no outstanding views. Separate compiler controls exercise the corresponding Rust lifetime restrictions. [Scoped reborrowing](docs/decisions/0082-span-reborrow.md) adds a nested path with parent-relative offsets and child-first returns over the same loan registry.
 
 The [mutable lease model](docs/decisions/0084-mutable-references.md) checks disjointness against a single owner registry before allowing writes. Even an empty lease excludes owner update and close. A separate safe Rust comparison uses checked ranges and a split at a validated index.
 The [allocation experiment](docs/decisions/0060-buffer-allocation.md) observes the fixed byte buffer in a separate Rust executable. It measures global allocator requests and releases around each operation, including cleanup during a caller unwind. Deliberate temporary allocations test visibility even when the array address, prefix and return values stay unchanged. These observations leave general L3 safety and L6 memory bounds open.
+
+The [helper lifetime experiment](docs/decisions/0070-helper-lifetime.md) checks the original view or FIFO ticket at use after a call. It distinguishes structural dominance, applicability of the interference assumption and a reachable violation. A helper can release a resource even when outside actors must preserve it.
 
 ### Extending the Rust subset
 
@@ -254,9 +268,11 @@ The [A5 scalar profile](docs/decisions/0020-scalar-signatures.md) binds ordered 
 
 [Guarded returns](docs/decisions/0026-guarded-returns.md) give each invocation its own exit. Check every guard and fallthrough path, including any skipped calls. The A6 theorem preserves the selected result or first arithmetic fault through lowering to the typed stack.
 
-A new function in an existing language fragment should need only a reviewed entry, contract and proofs. A new construct requires separate semantic rules and a preservation argument. Keep original bytes and source spans even if a later profile permits alternate spellings. Require a checked mapping before sharing evidence across such spellings.
+A new function in an existing language fragment should need only a reviewed entry, contract and proofs. A new construct requires separate semantic rules and a preservation argument. Keep original bytes and source spans even if a later profile permits alternate spellings. The [editor output](docs/decisions/0083-editor-diagnostics.md) maps the original A4–A6 byte offset to UTF-16 on the captured document. This display transformation stays outside extraction and replay. Require a checked mapping before sharing evidence across such spellings.
 
 ### Checking control flow across a crate
+
+The [P0 flow check](docs/decisions/0066-control-flow.md) compares syntax and postfix graphs for A6. It checks the typed block paths and A7 tick transfers separately.
 
 For a fixed build, extend the extracted call graph with basic blocks and their possible successors. Check entry points, branch targets, loop back edges, calls and continuations against the admitted semantics. Retain disconnected bodies in the inventory. Distinguish the closure of selected entries from a claim covering every body. For indirect and cross-crate calls, cover every possible target or justify a conservative interface contract. Check that every possible callee satisfies any such contract. Report unresolved calls under the profile’s existing admission rules.
 
@@ -293,6 +309,8 @@ The [F4 pass](docs/decisions/0036-register-machine.md) assigns F1 locals and sta
 
 The [F5 codec](docs/decisions/0045-binary-images.md) packs the register program into fixed-width words. Lean proves exact round trips, unique encoding and in-range execution. The worker checks the source guarantee through the actual binary frame alongside the F1 and F4 renderings.
 
+[F6](docs/decisions/0071-native-leaves.md) relates three F5 arithmetic leaves to a modeled x86-64 byte subset with a private register convention. A literal image substitution can preserve every result and fault while corrupting a saved register. The checker binds the substituted bytes to a fresh counterexample. Encoding and execution in the model leave the object and loader boundary open.
+
 [F2](docs/decisions/0018-call-lowering.md) extends this relation to each entry in an acyclic module. Calls can reuse earlier functions and pass local results to later calls. The complete module and each public caller guarantee remain bound to the selected provider and contract revision.
 
 [F3](docs/decisions/0021-scalar-lowering.md) extends preservation to the A5 interpreter. Typed stack instructions preserve every prior operand, construct fresh argument frames and link to earlier blocks. The caller inherits the callee’s proved result and first-fault behavior. The theorem binds the ordered module and its complete instruction rendering.
@@ -328,6 +346,8 @@ Bind compiler output and handwritten assembly to the actual object bytes, symbol
 
 A backend advertises a versioned manifest of language features, theorem shapes, evidence kinds, dependencies, limits and required checker. An adapter emits a subject map, candidate evidence and diagnostics. Only a separately qualified checker may extend replay. Profile changes requiring a new checker receive the same review as changes to the trusted base.
 
+The [S0 transport experiment](docs/decisions/0076-portable-bundle-evolution.md) keeps the candidate bundle separate from the consumer’s request, graph and decision. The build compares a migrated bundle with fresh replay under the independent plan. A transport revision never changes an evidence reference or waives a replay obligation.
+
 The [experimental CLI and library](docs/decisions/0008-offline-interface.md) share the R0 evaluator. The table describes the wider target interface. Proof production still uses `make proofs`, and qualification currently reports outstanding release evidence.
 
 | Interface | Inputs | Output |
@@ -347,6 +367,10 @@ The [S4 coverage diagnostic](docs/decisions/0028-release-coverage.md) checks eac
 
 ### Measuring verification work
 
+[FIFO cancellation](docs/decisions/0064-fifo-cancellation.md) checks every attempt on one clock before projecting returned calls into C1. A cancellation after a turn preserves the original response, including failure.
+
+[C5](docs/decisions/0079-queue-publication.md) projects matching release/acquire handoffs onto a versioned atomic slot. Publication bounds the oldest visible generation and reuse bounds the newest. With both edges, the canonical completed pairs replay against C1. Separate Rust observations check stamps as well as payloads.
+
 [Controlled queue measurements](docs/decisions/0063-observed-queue.md) bind observed replies to the selected execution order as well as an independently checked FIFO history.
 
 The [I3 reports](docs/decisions/0008-offline-interface.md#reviewing-a-guarantee) show [what the theorem requires](#reviewing-the-top-level-theorem) on the current R0 target. The [I4 comparison](docs/decisions/0022-checked-comparisons.md) checks both directions between explicit contract revisions per target, configuration and entry. Its result concerns the declared requirements. [I5](docs/decisions/0023-historical-implementations.md) checks both consumer-pinned source trees and any structured images against the current reviewed definitions. [I6](docs/decisions/0029-implementation-conformance.md) separately checks each eligible scalar range contract on its normalized implementation and transports the result or counterexample to any bound F3 image. Each root keeps its revision, configuration, target and actual domain. Trace each requirement to its root, discharged interfaces, open edges, exclusions and residual trust. Compare revisions against the same approved requirements. Show added, removed and changed premises with their affected roots and justifications. If the scope, bounds or semantics differ, show the change before comparing results. To establish that a replacement preserves the guarantee, check that the new conclusion implies the old one under the original assumptions across the original domain. Report an unproved comparison as open. Claim a strict improvement only if a witness or proof also rules out equivalence.
@@ -355,7 +379,7 @@ The [I3 reports](docs/decisions/0008-offline-interface.md#reviewing-a-guarantee)
 
 Keep this review separate from performance measurements. Proof bytes, lemma and property counts, solver agreement and test coverage describe workload or diagnostics. None measures the strength of a guarantee or confers release authority.
 
-The [I1 harness](docs/decisions/0013-replay-measurements.md) records offline attempts against pinned tools and a workload fingerprint. Each sample must [match the input identities](docs/decisions/0042-measurement-scope.md) across the measured passes. It distinguishes full replay, reuse of stored bytes and selective reuse of checked facts. The [I2 workloads](docs/decisions/0014-dependency-scaling.md) use the same dependency selector with synthetic results. Compare the selected facts with the exact set that changed between full evaluations. Keep timing, cache state, host identity and inference cost outside the semantic decision. Measure intake, planning, search, proof checking, source correspondence and publication separately. Report end-to-end cost including failed attempts, setup and cleanup. Record toolchain and cache state with each run.
+The [I1 harness](docs/decisions/0013-replay-measurements.md) records offline attempts against pinned tools and a workload fingerprint. Each sample must [match the input identities](docs/decisions/0042-measurement-scope.md) across the measured passes. It distinguishes full replay, reuse of stored bytes and selective reuse of checked facts. The [I2 workloads](docs/decisions/0014-dependency-scaling.md) use the same dependency selector with synthetic results. Compare the selected facts with the exact set that changed between full evaluations. The [H5 accounting experiment](docs/decisions/0077-h5-evaluation-records.md) links H1 export, rejection and offline replay observations by packet and checker. Keep timing, cache state, host identity and inference cost outside the semantic decision. Measure intake, planning, search, proof checking, source correspondence and publication separately. Report end-to-end cost including failed attempts, setup and cleanup. Record toolchain and cache state with each run.
 
 The [joint replay budget](docs/decisions/0061-joint-budget.md) keeps measurements paired by run so that violations across several phases in one run count once. Missing work invalidates the comparison.
 
@@ -376,11 +400,15 @@ The [research milestone](ROADMAP.md#research-milestone) concerns reproducibility
 
 The [retry model](docs/decisions/0052-log-retry.md) assigns one stable position to each single-writer request. After recovery, matching positions require matching payloads.
 
+The [replicated state machine](docs/decisions/0074-replicated-retries.md) applies each newly published command to a deterministic local value. A reboot reconstructs the value from the committed prefix. Equal progress implies agreement under one authentic writer history. A missing publication can prevent convergence.
+
 The [append log model](docs/decisions/0047-prefix-recovery.md) checks recovery under repeated crashes. An ordered durable write precedes each atomic publication. Physical storage and the offline evidence store require their own checks.
 
 ### Comparing executions across targets
 
 Extend the [paired scalar experiment](docs/decisions/0048-scalar-pairs.md) through the applicable representations, from the reference model and extracted program to intermediate code, instruction simulation and physical execution. Freeze the input corpus and observation relation first. For example, the scalar harness observes a panic for both overflow and underflow. Compare the fault direction only where both representations distinguish it. For nondeterministic behavior, check membership in the allowed observations for the recorded conditions.
+
+The [scalar trace check](docs/decisions/0072-comparable-execution-traces.md) records each actual argument frame and compares ordered calls across A5, A6, linked F3 blocks and four Rust builds. It reproduces a deliberately misreported panic in a separate single-call harness. A fault direction is observable only in the model.
 
 Use the existing [experiment record](docs/research.md#experiment-record) for each target. Pin the image, tool versions, optimization flags, processor features, execution environment and harness. Separate simulated and physical runs. Record missing runs, shared dependencies and the first comparable divergence. Preserve and minimize the failing case, then reproduce it independently. Withhold qualification for the affected configuration while a disagreement is unexplained. A finite match supplies diagnostics only. Collect device observations outside offline replay.
 
@@ -389,6 +417,10 @@ Use the existing [experiment record](docs/research.md#experiment-record) for eac
 The [byte meter](docs/decisions/0038-meter-traces.md) demonstrates why delivery assumptions matter. Every complete frame advances the trace once, including a duplicate input. The [stream receiver](docs/decisions/0050-meter-stream.md) accepts arbitrary chunk boundaries, retaining a pending tag without emitting a reply. Ordered, serial byte delivery and an available reply channel remain assumptions.
 
 Classify each environmental assumption as statically discharged, observable with a stated freshness bound, or explicitly trusted and unobservable. Record who enforces it, when and with what response. Where a condition can change between check and use, require an atomic guard, a stable lease or a proof covering the entire interval. A point-in-time observation cannot establish future behavior.
+
+The [E3 meter monitor](docs/decisions/0062-meter-monitor.md) checks an abstract lease at each use. A deadline, generation, sequence, grant or readiness failure suppresses the frame and closes the gate. Restart requires a newer generation and a delivered reset. Lean checks the exact reply positions and E1 values. Authentic observations and atomic delivery remain environmental premises.
+
+The [G1 premise check](docs/decisions/0073-platform-premise-withdrawal.md) requires current scratch availability at simulation time. A withdrawn slot can invalidate a new simulation without changing historical replay. The model assumes an atomic observation and use transition.
 
 A missing monitor, stale observation or environment mismatch suspends deployment eligibility according to local policy. It leaves historical theorems scoped to their original assumptions. Runtime checks can enforce a precondition on each call. They cannot silently fill a missing universal proof.
 
