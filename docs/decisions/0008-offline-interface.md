@@ -36,12 +36,14 @@ The domain is the full byte square. Cases and branch witnesses supplement the un
 
 | `change_kind` | Meaning |
 | --- | --- |
-| `review_required` | The plan, an assumption description or a root's recorded axiom set changed. |
+| `review_required` | A plan, assumption description, recorded root axiom set, supplied policy or applicable revocation changed. |
 | `recording` | The same plan appears once alone and once with replay evidence. |
 | `evidence_only` | The two replays differ in recorded evidence with identical plans, assumption descriptions and root axioms. |
-| `unchanged` | The entry has identical plan and result data, including two identical plans without results. |
+| `unchanged` | The entry has identical plan and result data and any supplied policies agree. |
 
 For two replays, `assumption_changes` pairs the recorded descriptions with the claims that use each premise. `axiom_changes` lists additions and removals for that root. Both are `null` when either inventory is unavailable. An empty object means both inventories were present and agreed. A changed policy reference still requires review even when the descriptions are unavailable. The existing `invalidated` list reports statement identity changes, which can be broader than the claims using a changed premise.
+
+[Trust paths](0068-trust-paths.md) show each use through both graphs. R0 `explain` accepts an optional `--policy` file. For `diff`, pass `--before-policy` and `--after-policy` together. The library keywords are `policy`, `before_policy` and `after_policy`. A changed snapshot sets `policy_changed` and takes precedence over `unchanged`, `recording` or `evidence_only`. An unchanged snapshot can revoke a different packet. No inspection consults current time or changes a recorded disposition.
 
 For R0 snapshots, implication remains `unproved`. Use [I4](0022-checked-comparisons.md) to compare explicit multi-target contracts with fresh kernel checks. A different proof packet, fewer axioms or a smaller set of required examples cannot establish that a replacement preserves or strengthens the guarantee. Review the actual definitions and replay under the intended policy. The CLI and library belong to the [checker inventory](../../tools/native.py), so upgrading them changes checker and subject identities. Review the new plan before [policy migration](0010-local-trust.md#migration-and-evaluation).
 

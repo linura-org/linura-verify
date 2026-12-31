@@ -8,8 +8,9 @@ first eligible callback. It needs no result from selective replay.
 ## Schedule and isolation
 
 * Use at most two concurrent traversals, after the independent diagnostic
-  builds finish. A one-slot build, single-CPU affinity or an existing
-  multiprocessing worker keeps them serial.
+  builds finish. Use the [native scheduler](offline-schedule.md) slot count,
+  including CPU affinity and visible CPU and memory ceilings. One slot or
+  an existing multiprocessing worker keeps the traversals serial.
 * The coordinator owns the dependency index, previous generation and
   selective callback. The [driver](../tools/q14.py) spawns one fresh Python
   process for the clean traversal. That process receives the common inputs

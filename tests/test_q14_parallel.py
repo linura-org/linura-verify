@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools import benchmark, native, q14  # noqa: E402
+from tools import benchmark, native, q14, suite  # noqa: E402
 from tools.incremental import Fact, Trial  # noqa: E402
 
 
@@ -176,10 +176,27 @@ class PairedTests(unittest.TestCase):
         for jobs, cpus, wanted in (("1", 4, False), ("2", 1, False), ("2", 2, True), ("3", 8, True)):
             with patch.dict(os.environ, LINURA_VERIFY_JOBS=jobs), \
                     patch.object(q14.multiprocessing, "parent_process", return_value=None), \
-                    patch.object(os, "sched_getaffinity", return_value=set(range(cpus)), create=True):
+                    patch.object(os, "sched_getaffinity", return_value=set(range(cpus)), create=True), \
+                    patch.object(os, "sysconf", return_value=131072, create=True), \
+                    patch.object(suite, "capacity", side_effect=lambda cpus, *_: cpus):
                 self.assertEqual(q14.parallel(), wanted)
         with patch.dict(os.environ, LINURA_VERIFY_JOBS="3"), \
-                patch.object(q14.multiprocessing, "parent_process", return_value=object()):
+                patch.object(q14.multiprocessing, "parent_process", return_value=object()), \
+                patch.object(suite, "workers", return_value=3):
             self.assertFalse(q14.parallel())
         with patch.dict(os.environ, LINURA_VERIFY_JOBS="4"), self.assertRaises(ValueError):
             q14.parallel()
+
+    def test_resource_limits_match_suite_slots(self):
+        with TemporaryDirectory() as directory, patch.dict(os.environ, LINURA_VERIFY_JOBS="3"), \
+                patch.object(q14.multiprocessing, "parent_process", return_value=None), \
+                patch.object(os, "sched_getaffinity", create=True, return_value=set(range(8))), \
+                patch.object(os, "sysconf", create=True, return_value=131072), \
+                patch.object(suite, "Path", return_value=Path(directory)):
+            self.assertTrue(q14.parallel())
+            quota = Path(directory) / "cpu.max"
+            quota.write_text("150000 100000", encoding="ascii")
+            self.assertFalse(q14.parallel())
+            quota.write_text("max 100000", encoding="ascii")
+            (Path(directory) / "memory.high").write_text(str(4 << 30), encoding="ascii")
+            self.assertFalse(q14.parallel())

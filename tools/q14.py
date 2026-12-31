@@ -6,7 +6,6 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
 import multiprocessing
-import os
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
@@ -53,6 +52,9 @@ def premises(inputs, packet, plans):
 
 
 def exercise(root, work, packet, policy, build, checked):
+    from tools import trust_path_checks
+
+    trust_path_checks.exercise(work, packet, policy, checked)
     checker = native.source_checker(root, policy)
     trial = Trial()
     entries = native.ENTRIES
@@ -143,9 +145,9 @@ def exercise(root, work, packet, policy, build, checked):
 
 def parallel():
     """This experiment runs after diagnostic workers join. Never nest another pool."""
-    slots = os.environ.get("LINURA_VERIFY_JOBS", "3")
-    require(slots in ("1", "2", "3"), "LINURA_VERIFY_JOBS must be 1, 2 or 3")
-    return slots != "1" and multiprocessing.parent_process() is None and len(os.sched_getaffinity(0)) >= 2
+    from tools.suite import workers
+
+    return workers() >= 2 and multiprocessing.parent_process() is None
 
 
 def copy_workspace(staged, work):

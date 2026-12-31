@@ -19,7 +19,7 @@ Without Make, use `python3 -I -B tools/repository.py bootstrap` and `python3 -I 
 | --- | --- | --- |
 | `make doctor` | `doctor` | Show the interpreter and check the minimum version and checkout layout. |
 | `make docs` | `docs` | Check internal links, roadmap references, design obligations and generated status. |
-| `make test` | `test` | Run tooling regressions, [evidence format vectors](docs/evidence-format.md#byte-vectors), arithmetic and decision examples. |
+| `make test` | `test` | Run [tooling regressions](docs/tooling-tests.md), [evidence format vectors](docs/evidence-format.md#byte-vectors), arithmetic and decision examples. |
 | `make design` | `design` | Run both `docs` and `test` without installing compilers. |
 | `make bootstrap` | `bootstrap` | Install the pinned Rust and Lean tools with network access. |
 | `make check` | `check` | Run `design`, format and lint checks, Rust tests, the offline corpus, model replay, [source correspondence](docs/decisions/0006-source-correspondence.md) and rejection cases. |
@@ -29,6 +29,11 @@ Without Make, use `python3 -I -B tools/repository.py bootstrap` and `python3 -I 
 | `make plan-source` | `plan-source` | Derive the [source obligations](docs/decisions/0007-source-decisions.md) with rustc and no proof packet. |
 | `make verify-source` | `verify-source` | Replay the saved terms and report an experimental decision for each exact R0 source unit. |
 | `make status` | `status` | Refresh the status page and local badges. Inspect and commit the diff. |
+
+The [offline schedule](docs/offline-schedule.md) covers all eight groups. Use
+`LINURA_VERIFY_JOBS=1 make check` to limit compilation to one scheduled job.
+Use the [FIFO forecast](docs/predictive-integration.md) to investigate integration
+conflicts while required checks run.
 
 Use the [local evidence guide](docs/decisions/0009-local-evidence.md) to retain a checked packet, repeat a run without its producer or share one proof attempt across restarts.
 
