@@ -183,6 +183,8 @@ def validate_run(record):
     validate_parser(observed)
     from tools import field_sequence
     field_sequence.validate(observed)
+    from tools import helper_lifetime
+    helper_lifetime.validate(observed)
     from tools import shared_views
     shared_views.validate(observed)
     from tools import buffer_allocation

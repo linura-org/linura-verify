@@ -180,6 +180,8 @@ def doctor(*, replay_only=False):
                  "profiles/parser/field.rs", "profiles/parser/corpus.rs",
                  "lean/FieldSequence.lean", "lean/FieldSequenceTests.lean", "tools/field_sequence.py",
                  "profiles/parser/sequence.rs", "profiles/parser/repeated.rs", "tests/test_field_sequence.py",
+                 "lean/HelperLifetime.lean", "lean/HelperResources.lean", "lean/HelperLifetimeTests.lean",
+                 "tools/helper_lifetime.py", "tests/test_helper_lifetime.py", "profiles/lifetime/calls.rs",
                  "lean/SharedViews.lean", "lean/SharedViewsTests.lean", "tools/shared_views.py",
                  "tests/test_shared_views.py", "profiles/borrow/views.rs", "profiles/borrow/corpus.rs",
                  "tools/buffer_allocation.py", "tests/test_buffer_allocation.py",

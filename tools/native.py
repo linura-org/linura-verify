@@ -816,6 +816,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         length_field.exercise(compiler, root, out / "parser", run)
         from tools import field_sequence
         field_sequence.exercise(compiler, root, out / "sequences", run)
+        from tools import helper_lifetime
+        helper_lifetime.exercise(compiler, root, out / "lifetime", run)
         from tools import shared_views
         shared_views.exercise(compiler, root, out / "borrow", run, env)
         from tools import buffer_allocation
