@@ -152,14 +152,18 @@ def summarize(record, root):
     }
 
 
+def read_sample(path):
+    data = storage.read_regular(Path(path).absolute(), MAX_SAMPLE, "benchmark sample")
+    require(len(data) <= MAX_SAMPLE, "oversized benchmark sample")
+    repository.scan_json(data, max_depth=32, max_string=65536, ascii_only=False)
+    return repository.parse_json(data.decode("utf-8"), "benchmark sample", integer_only=True)
+
+
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 2:
         raise ValueError("usage: real_workload.py BENCHMARK_JSON REPOSITORY_ROOT")
-    data = storage.read_regular(Path(args[0]).absolute(), MAX_SAMPLE, "benchmark sample")
-    require(len(data) <= MAX_SAMPLE, "oversized benchmark sample")
-    repository.scan_json(data, max_depth=32, max_string=65536, ascii_only=False)
-    record = repository.parse_json(data.decode("utf-8"), "benchmark sample", integer_only=True)
+    record = read_sample(args[0])
     result = summarize(record, args[1])
     print("real-workload " + json.dumps(result, sort_keys=True))
     return result

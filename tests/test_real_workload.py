@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools import benchmark, native, real_workload  # noqa: E402
+from tools import benchmark, duplicate_builds, native, real_workload  # noqa: E402
 
 
 class RealWorkload(unittest.TestCase):
@@ -203,6 +203,24 @@ class RealWorkload(unittest.TestCase):
                 row["phase"] = "q14.arbitrary"
         with self.assertRaises(ValueError):
             real_workload.summarize(trial, self.root)
+
+    def test_matching_partial_replay_pairs_cannot_hide_missing_callbacks(self):
+        record = deepcopy(self.record)
+        host = dict(self.record["environment"], workspace="fresh", parallel_runs=1)
+        record["environment"] = host
+        record["measurements"][0]["details"] = dict(diagnostic_build="compiled")
+        with patch.object(benchmark, "environment", return_value=host):
+            result = duplicate_builds.pair(record, dict(record, run=2))
+            self.assertEqual(result["phases"]["suite"]["cpu_delta_ns"], 0)
+            rows = record["measurements"]
+            revoked = next(row["details"] for row in rows if row["phase"] == "q14.revoked")
+            revoked["workers"] = 2
+            with self.assertRaisesRegex(ValueError, "worker count"):
+                duplicate_builds.pair(record, dict(record, run=2))
+            revoked["workers"] = 1
+            rows[:] = [row for row in rows if row["phase"] != "q14.private.full"]
+            with self.assertRaisesRegex(ValueError, "inconsistent q14.private full"):
+                duplicate_builds.pair(record, dict(record, run=2))
 
     def test_independent_workload_pins(self):
         for field in ("workload", "rust", "lean", "lean_archive"):
