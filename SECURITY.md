@@ -60,6 +60,8 @@ The [A1 experiment](docs/decisions/0012-entry-inventory.md) runs only in the ful
 
 The [A2 experiment](docs/decisions/0015-shared-contracts.md) uses the same isolation and axiom policy. Review the caller and provider files in `profiles/a2`, the versioned interface, and the driver’s Rust import binding. Only reviewed files may enter the native harness. The caller proofs depend on this binding and the source interpretation.
 
+The [proof coverage reports](docs/decisions/0067-proof-coverage.md) depend on trusted local projection rules. Check each observation against its exact role and scope. A matched trust row records the premises of an experimental replay. Never treat it as proof of the host assumptions or a current policy decision.
+
 The [A3 worker](docs/decisions/0016-component-composition.md) additionally checks a top-level source and two model terms. Review `profiles/a3`, the import mapping and the direction of each compatibility proof. The worker uses the same restricted outputs as A2. A local finding alone cannot authorize a system result. The [integration comparison](docs/decisions/0034-incompatible-components.md) binds both exact images. Check that the candidate violation uses a reachable call before drawing any conclusion about the external guarantee.
 
 The [relay worker](docs/decisions/0058-relay-contracts.md) checks three local proof terms and three complete F2 images. Review the slot ordering, selected provider for each call and all permitted continuation outcomes. Even equivalent providers require distinct bindings. Only the reviewed source units and comparison fixture run as Rust.

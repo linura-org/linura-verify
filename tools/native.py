@@ -478,6 +478,7 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
             from tools import meter_monitor
             meter_monitor.prove(stage, build, checked, work, packet)
             build("ReplayTests")
+            build("ProofCoverageTests")
         if bridges is not None:
             for name in ENTRIES:
                 unit = source.parent / "crates" / PACKAGE / "src" / f"{name}.rs"
@@ -488,7 +489,9 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
                 build(module)
             stage("SourceReplay")
             if experiment:
-                from tools import q14
+                from tools import proof_coverage, q14
+
+                proof_coverage.exercise_source(source.parent, work, packet, policy, bridges, checked)
 
                 q14.exercise(source.parent, work, packet, policy, bridges, checked)
                 return
