@@ -131,6 +131,14 @@ class RelocationTests(unittest.TestCase):
         for candidate in variants:
             with self.assertRaisesRegex(ValueError, "manifest"):
                 object_relocation.load(candidate, **pins)
+        changed_target = object_relocation.object_manifest(
+            "leaf", b"\0" * 16, RELATION, exports=("entry", "alternate"),
+            relocations=({"offset": 0, "symbol": "entry", "width": 8,
+                          "target_root": sha256(b"other target").hexdigest(), "addend": 0},),
+            startup=("crt0",),
+        )
+        with self.assertRaisesRegex(ValueError, "target root"):
+            object_relocation.link((changed_target,), entry="entry", startup=("crt0",), load_base=0x4000)
 
     def test_invalid_load_and_tampered_image_are_rejected(self):
         obj = sample()
@@ -138,7 +146,10 @@ class RelocationTests(unittest.TestCase):
             object_relocation.link((obj,), entry="entry", startup=("crt0",), load_base=3)
         linked = object_relocation.link((obj,), entry="entry", startup=("crt0",))
         with self.assertRaisesRegex(ValueError, "stale or altered"):
-            object_relocation.load(dict(linked, image=linked["image"][:-1] + b"X"))
+            object_relocation.load(
+                dict(linked, image=linked["image"][:-1] + b"X"),
+                **independent_pins(obj, entry="entry", startup=("crt0",), load_base=0x1000),
+            )
 
     def test_cli_input_read_is_bounded(self):
         with TemporaryDirectory() as temporary:
