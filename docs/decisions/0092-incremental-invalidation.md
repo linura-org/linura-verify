@@ -46,4 +46,3 @@ slice constants. This compatibility encoding changes only diagnostic byte
 comparison; it does not change source execution, runtime binding, resource
 limits, exact artifact comparison, clean compilation, selective-vs-clean
 agreement, quarantine, or any mandatory verification gate.
-

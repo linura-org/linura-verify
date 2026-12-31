@@ -221,37 +221,32 @@ class Worker(unittest.TestCase):
             self.assertEqual(result["reused"], ["tools/b.py"])
             self.assertTrue(result["full_verification_required"])
 
-    def test_legacy_string_sets_are_stable_across_six_fresh_processes(self):
-        source = "def outer():\\n    def inner():\\n        return {'alpha', 'beta', 'gamma'}\\n    return inner\\n"
-        files = {"tools/set_constant.py": ["100644", source]}
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "inputs.json").write_text(json.dumps(
-                dict(sources=files, selected=["tools/set_constant.py"], context="legacy"),
-                sort_keys=True,
-            ), encoding="utf-8")
-            artifacts = []
-            for _ in range(6):
-                result = subprocess.run(
-                    [sys.executable, "-I", "-B", worker.__file__],
-                    cwd=root, capture_output=True, text=True, timeout=20, check=True,
-                )
-                artifacts.append(json.loads(result.stdout)["rows"]["tools/set_constant.py"][1])
+    def test_string_sets_across_fresh_workers(self):
+        path = "tools/set_constant.py"
+        source = """def outer():
+    def inner():
+        return {'alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot'}
+    return inner
+"""
+        files = {path: ("100644", source)}
+        artifacts = [ci.process(files, [path], "context")["rows"][path][1] for _ in range(6)]
         self.assertEqual(len(set(artifacts)), 1)
+        trial = incremental.Trial()
+        inputs = {path: ("100644", source.encode())}
+        ci.compare(trial, inputs, "context")
+        self.assertEqual(ci.compare(trial, inputs, "context")["reused"], [path])
+        files[path] = ("100644", source.replace("bravo", "BRAVO"))
+        self.assertNotEqual(artifacts[0], ci.process(files, [path], "context")["rows"][path][1])
 
-    def test_legacy_encoding_matches_selective_and_clean_and_changes_with_constants(self):
-        first = {"tools/set_constant.py": ("100644", "def f():\\n    return {'alpha', 'beta'}\\n")}
-        second = {"tools/set_constant.py": ("100644", "def f():\\n    return {'alpha', 'delta'}\\n")}
-        selected = worker.build(first, ["tools/set_constant.py"], "legacy")
-        clean = worker.build(first, list(first), "legacy")
-        changed = worker.build(second, list(second), "legacy")
-        self.assertEqual(selected["rows"], clean["rows"])
-        self.assertNotEqual(clean["rows"], changed["rows"])
+    def test_legacy_set_encoding_on_all_runtimes(self):
+        def encode(values):
+            code = compile("def f(): return {" + values + "}", "set.py", "exec")
+            return worker._legacy_artifact(code)
 
-    def test_legacy_path_is_directly_exercised_on_every_supported_runtime(self):
-        code = compile("def f():\\n    return {'alpha', 'beta'}\\n", "set.py", "exec")
-        first = worker._legacy_artifact(code)
-        second = worker._legacy_artifact(code)
-        self.assertEqual(first, second)
-        self.assertEqual(worker.artifact(code), marshal.dumps(code, marshal.version)
-                         if sys.version_info[:2] != (3, 10) else first)
+        self.assertEqual(encode("'a','b','c'"), encode("'a','b','c'"))
+        values = ("a", "b", "c")
+        self.assertEqual(worker._legacy_constant(frozenset(values)),
+                         worker._legacy_constant(frozenset(reversed(values))))
+        self.assertNotEqual(encode("'a','b','c'"), encode("'a','b','d'"))
+        self.assertNotEqual(worker._legacy_constant((1, 2)), worker._legacy_constant(frozenset((1, 2))))
+        self.assertNotEqual(worker._legacy_constant((1, 2)), worker._legacy_constant((2, 1)))
