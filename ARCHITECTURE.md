@@ -134,6 +134,8 @@ The [J2 reference checks](docs/decisions/0011-admission-model.md#j2-reference-bi
 
 Run the [existing vectors](contracts/vectors/README.md) and mutations through the model and the implementation. Compare dispositions and reasons, minimize disagreements and keep the failing inputs. Keep the decoder and decision code in the trusted base until a checked refinement connects them to the model. Replaying with a second kernel addresses a different risk. Both kernels can still share a faulty statement generator.
 
+[J15](docs/decisions/0075-trust-refinement.md) checks a replacement for one disposition step. The kernel checks the exact table against J1 priority. A separate bounded comparison exercises Python on the same inputs. A second client still trusts the original Python step, and public admission remains unchanged.
+
 ## Specifications and change control
 
 Maintain stable requirement IDs linked to a controlled specification revision, positive and negative examples, owner, review record, formal clauses and produced obligations. Specify preconditions, return values, permitted mutations, exceptional exits and progress. For systems include allowed traces, external calls, persistence ordering, failure injection points and recovery.

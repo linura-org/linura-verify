@@ -167,6 +167,8 @@ def doctor(*, replay_only=False):
                  "tools/decoder_checks.py", "tests/test_object_decoder.py",
                  "lean/ImageImports.lean", "lean/ImageImportsTests.lean", "tools/image_imports.py",
                  "tests/test_image_imports.py",
+                 "lean/DispositionTable.lean", "lean/DispositionReplay.lean",
+                 "tools/trust_refinement.py", "tests/test_trust_refinement.py",
                  "lean/StatementBinding.lean", "tools/statement_checks.py", "lean/StatementConstruction.lean",
                  "lean/StatementConstructionTests.lean", "tools/construction_checks.py",
                  "tools/benchmark.py", "tools/budget.py", "tests/test_benchmark.py",

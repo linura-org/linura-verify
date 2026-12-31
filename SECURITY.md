@@ -44,6 +44,8 @@ The [J13](docs/decisions/0040-object-decoder.md) development profile rejects mal
 
 Select the [J14 stack decoder](docs/decisions/0056-image-imports.md) only for I5 image mappings. A decoded artifact reference cannot authorize execution or supply a public v1 role. Verify the image against its subject independently.
 
+The [J15 experiment](docs/decisions/0075-trust-refinement.md) treats the proposed table and proof as untrusted. Keep the worker, J1 rule, case ordering and expected scope under consumer control. The worker can write only the two replay outputs. A matching finite comparison grants no permission to change public admission or its trust policy.
+
 For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the active policy directory, operator-selected identities and clock separately from stored evidence. Keep the checkout and toolchain stable during evaluation. Only the consumer may activate policy. Never restore trust from a candidate bundle. Loss or rollback of the trusted host requires independent recovery.
 
 Treat [historical trust paths](docs/decisions/0068-trust-paths.md) as diagnostic. Matching plan and checker references cannot authenticate a supplied policy or establish that its validity window is current. The Q14 byte-bound replacement runs only on disposable clients. It leaves the approved registry and public replay requirements intact.

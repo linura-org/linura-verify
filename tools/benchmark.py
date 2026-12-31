@@ -235,6 +235,8 @@ def validate_run(record):
     decoder_checks.validate_measurement(observed)
     from tools import image_imports
     image_imports.validate(observed)
+    from tools import trust_refinement
+    trust_refinement.validate(observed)
     require(observed["r0.plan"]["plan"] == context["plan"]
             and observed["m0.cold"]["packet"] == context["packet"]
             and observed["r0.stored"]["manifest_bytes"] == context["manifest_bytes"],
