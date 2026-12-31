@@ -247,6 +247,7 @@ The [binary parser experiment](docs/decisions/0030-length-field.md) addresses L2
 
 The [shared view model](docs/decisions/0044-shared-views.md) checks owner identity and lifetime across multiple bounded subviews. A returned loan stays expired through subsequent state changes. The model reserves update and drop for a live owner with no outstanding views. Separate compiler controls exercise the corresponding Rust lifetime restrictions. [Scoped reborrowing](docs/decisions/0082-span-reborrow.md) adds a nested path with parent-relative offsets and child-first returns over the same loan registry.
 
+The [mutable lease model](docs/decisions/0084-mutable-references.md) checks disjointness against a single owner registry before allowing writes. Even an empty lease excludes owner update and close. A separate safe Rust comparison uses checked ranges and a split at a validated index.
 The [allocation experiment](docs/decisions/0060-buffer-allocation.md) observes the fixed byte buffer in a separate Rust executable. It measures global allocator requests and releases around each operation, including cleanup during a caller unwind. Deliberate temporary allocations test visibility even when the array address, prefix and return values stay unchanged. These observations leave general L3 safety and L6 memory bounds open.
 
 The [helper lifetime experiment](docs/decisions/0070-helper-lifetime.md) checks the original view or FIFO ticket at use after a call. It distinguishes structural dominance, applicability of the interference assumption and a reachable violation. A helper can release a resource even when outside actors must preserve it.
@@ -267,7 +268,7 @@ The [A5 scalar profile](docs/decisions/0020-scalar-signatures.md) binds ordered 
 
 [Guarded returns](docs/decisions/0026-guarded-returns.md) give each invocation its own exit. Check every guard and fallthrough path, including any skipped calls. The A6 theorem preserves the selected result or first arithmetic fault through lowering to the typed stack.
 
-A new function in an existing language fragment should need only a reviewed entry, contract and proofs. A new construct requires separate semantic rules and a preservation argument. Keep original bytes and source spans even if a later profile permits alternate spellings. Require a checked mapping before sharing evidence across such spellings.
+A new function in an existing language fragment should need only a reviewed entry, contract and proofs. A new construct requires separate semantic rules and a preservation argument. Keep original bytes and source spans even if a later profile permits alternate spellings. The [editor output](docs/decisions/0083-editor-diagnostics.md) maps the original A4–A6 byte offset to UTF-16 on the captured document. This display transformation stays outside extraction and replay. Require a checked mapping before sharing evidence across such spellings.
 
 ### Checking control flow across a crate
 
@@ -279,7 +280,9 @@ Check that every permitted transition appears in the graph before using dominanc
 
 ### Reusing evidence across changes
 
-The [local store](docs/decisions/0009-local-evidence.md#invalidation) shares proof bytes. Each statement binds the complete request, so either R0 file can invalidate both graphs. Public replay always checks both roots. The [Q14 experiment](ROADMAP.md#selective-replay) separates the identity of a checked fact from its use in a request inside one consumer process. It cannot publish a decision or import a stored result. Persistent reuse requires a versioned profile with a checked connection to the new request.
+[Selective compilation](docs/decisions/0092-incremental-invalidation.md) contracts cycles in the static import graph of a repository revision before computing its reverse dependencies. One generation of Python compilation artifacts remains private to a differential experiment. Neither those artifacts nor the diagnostic report enter the replay consumer.
+
+The [local store](docs/decisions/0009-local-evidence.md#invalidation) shares proof bytes. Each statement binds the complete request, so either R0 file can invalidate both graphs. Public replay always checks both roots. The [Q14 experiment](ROADMAP.md#selective-replay) separates the identity of a checked fact from its use in a request within one consumer run. Only the coordinator retains the previous generation. A [clean traversal](docs/q14-parallel-replay.md) can run concurrently in a separate process with its own inputs and outputs. The experiment cannot publish a decision or import a stored result. Persistent reuse requires a versioned profile with a checked connection to the new request.
 
 1. Reconstruct the requested graph from current inputs. For each fact bind the typed proposition, source, definitions, semantics, target configuration, assumptions, proof rules, checker and typed premise identities. The consumer derives this dependency set. Keep proof identity separate so an alternative proof must itself be checked.
 2. Compare the old and new graphs. Start with changed, added or removed facts and edges. Follow reverse dependencies in both graphs so a removed edge cannot hide an affected caller. Treat the index as a hint. If its completeness cannot be established, rebuild from the current inputs and run full replay.

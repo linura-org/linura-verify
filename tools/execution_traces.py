@@ -123,16 +123,29 @@ def substitution(work, isolated, rows, matched):
     require(native.read_packet(path, completed=True) == table, "changed scalar replay expectation")
 
 
-def record(scope, compiler, images, linked, rust, matched, first):
+def current_host():
+    return dict(kernel=platform.release(), arch=platform.machine(), python=platform.python_version())
+
+
+def record(scope, compiler, images, linked, rust, matched, first, *, host):
     return dict(scope, compiler=compiler, flags=list(FLAGS), levels=list(LEVELS), features=FEATURES, images=images,
-                kernel=platform.release(), arch=platform.machine(), python=platform.python_version(),
+                kernel=host["kernel"], arch=host["arch"], python=host["python"],
                 rust=native.rust_pin(), lean=native.lean_pin()[0],
                 linked=sha256(linked).hexdigest(), native=sha256(rust).hexdigest(),
                 offered=sha256(matched).hexdigest(), divergence=first)
 
 
-def validate(observed):
+def validate(observed, environment, *, live):
     from tools import scalar_pairs as pairs
+
+    lean, archive, _ = native.lean_pin()
+    require(type(environment) is dict and environment.get("lean") == lean
+            and environment.get("lean_archive") == archive and environment.get("rust") == native.rust_pin()
+            and environment.get("arch") == native.HOST.split("-")[0], "trace toolchain or target mismatch")
+    host = {key: environment.get(key) for key in ("kernel", "arch", "python")}
+    require(all(type(value) is str and value.strip() for value in host.values()), "invalid trace host")
+    if live:
+        require(host == current_host(), "trace worker differs from current host")
 
     names = sorted([*pairs.ROOTS, pairs.EXTRA])
     axes, expected, _ = pairs.grid(names)
@@ -150,7 +163,7 @@ def validate(observed):
 
     first = dict(index=rust.index(FAULT), expected=FAULT, observed=WRONG)
     expected = record(scope, row["compiler"], row["images"], encoded(reference(cases, linked=True)),
-                      encoded(rust), packet(rust), first)
+                      encoded(rust), packet(rust), first, host=host)
     require(comparable(row) == comparable(expected) == comparable(observed.get("trace.q09")),
             "inconsistent trace controls or replay")
 
@@ -174,7 +187,7 @@ def exercise(work, isolated, run, scope, sources, inputs, rows, cases, linked):
         first = fault_control(expected, bad, reduced)
         actual = outputs["plain3"]
         matched = packet(actual.decode("ascii").splitlines())
-        details.update(record(scope, compiler, images, linked, actual, matched, first))
+        details.update(record(scope, compiler, images, linked, actual, matched, first, host=current_host()))
     with phase("trace.q09", **details):
         substitution(work, isolated, rows, matched)
     print("Scalar trace diagnostic " + canonical(details).decode("ascii").strip(), flush=True)

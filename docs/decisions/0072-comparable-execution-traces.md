@@ -20,6 +20,8 @@ Use `make check` for one complete pass and `make benchmark` for the measurement 
 
 Retain the three `scalar.*` measurements plus `trace.controls` and `trace.q09`. The latter two include the corpus and harness subject, tool versions, compiler fingerprint, build options, host kernel and architecture, six executable digests, linked and native stream digests, first injected divergence and submitted trace digest. The common native digest represents four independently checked equal streams. I1 measures wall and CPU time per phase and rejects changes between repetitions. This records the built images and configured processor features. Host hardware, system libraries and runtime loading remain assumptions.
 
+Both trace phases must match the sample’s kernel, architecture and Python version. Check the target and toolchain against the repository pins, including the Lean archive. For a fresh run, also require the worker to match the current host. A saved sample can be inspected on a different kernel or Python version. This consistency check cannot authenticate the recorded host or permit pooling across environments.
+
 ## Retain a failure and test Q09
 
 At level 3 a separate build changes only the observer for the expression form. It prints zero when `shift_u8(0, false)` panics. The first difference must be event 592, changing `shift_u8 0 0 fault` to `shift_u8 0 0 0`. Require all other events to agree. The [single-call reproducer](../../profiles/trace/reproduce.rs) compiles separately against the same source, asserts the panic and repeats the wrong report without the grid driver. This is a deliberate observation error. It establishes no compiler defect.

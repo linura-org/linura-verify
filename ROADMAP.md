@@ -50,6 +50,7 @@ Run [continuous experimental validation](ARCHITECTURE.md#continuous-experimental
 | A5 · Scalar signatures | [Typed frames](docs/decisions/0020-scalar-signatures.md) check fixed-width integers, booleans and unit across variable-arity calls and returns. | Ordered signatures and value ranges in the interpreter. General source correspondence, aggregates and borrowing remain open. |
 | A6 · Guarded returns | [Control flow](docs/decisions/0026-guarded-returns.md) preserves the first return or fault through lowering and direct calls. | The proof starts at the typed table. Mutation, loops and a general Rust correspondence proof remain open. |
 | A7 · Terminating loops | [Invariant and rank proofs](docs/decisions/0037-terminating-loops.md) cover a byte state and guarded updates with preserved F3 outcomes. | Typed model and differential Rust fixtures. Loop extraction and general mutable references remain open. |
+| A · Mutable leases | [Disjoint mutable spans](docs/decisions/0084-mutable-references.md) permit local writes while preserving other leases and excluding owner-wide updates. | The safe Rust fixture issues up to two leases. Mixed shared and mutable loans, general lifetime inference and source correspondence remain open. |
 | F1 · Checked lowering | [Stack code](docs/decisions/0017-checked-lowering.md) preserves byte results, first faults and traces for the pure grammar. Replay checks the rendered target for every A1 entry. | One structured pass for arithmetic leaves. F2 handles direct calls. |
 | F2 · Call lowering | [Ordered tables](docs/decisions/0018-call-lowering.md) preserve every entry and bind both direct callers and the composed result to one module. | Pure binary byte functions. F3 handles the A5 scalar grammar. |
 | F3 · Scalar lowering | [Linked stack blocks](docs/decisions/0021-scalar-lowering.md) preserve results, first faults and traces across all A5 signatures. | The proof starts at normalized A5 and ends at the structured target. Native compilation and loaded images remain open. |
@@ -141,6 +142,8 @@ Publish candidate bundles with instructions for independent replay. Run the chec
 
 ### Selective replay
 
+The [repository compilation experiment](docs/decisions/0092-incremental-invalidation.md) applies the selector to changing Python source inventories and compares every reused artifact with clean compilation. Extending this check to other artifact classes and independently qualifying any substitution for full CI remain open.
+
 Run `make check` and inspect the `Q14` lines for expected and observed work. The [experiment](tools/q14.py) calls the [dependency algorithm](tools/incremental.py) on disposable inputs. Each R0 root imports its own ordered clauses. Both share a checked context and may depend on the same byte pair. The M0 packet check is independent of those clauses.
 
 | Change | Kernel work on the selective path |
@@ -152,7 +155,7 @@ Run `make check` and inspect the `Q14` lines for expected and observed work. The
 | Deny the shared context, then restore earlier bytes | Refuse both imports before replay. Lifting the test denial requires a fresh run. |
 | Interrupt after M0 or require a false result | Withhold both source decisions. Retry from scratch after interruption. Both paths must reject the false clause. |
 
-The [comparison](ARCHITECTURE.md#reusing-evidence-across-changes) runs fresh Lean processes with the same pinned modules, proof packet and inputs. It compares the full canonical plans, inventories, assumptions, audits, findings, reasons and decisions before retaining one generation in memory. A second traversal checks the local denial. [Graph tests](tests/test_q14.py) cover incomplete graphs, cycles, disagreement and interruption. I1 also measures the paired callbacks separately from the enclosing comparison. The [S3.3 policy](docs/decisions/0010-local-trust.md) governs fresh evaluation separately.
+The [comparison](ARCHITECTURE.md#reusing-evidence-across-changes) runs fresh Lean processes with the same pinned modules, proof packet and inputs. It compares the full canonical plans, inventories, assumptions, audits, findings, reasons and decisions before retaining one generation in memory. A second traversal checks the local denial. [Graph tests](tests/test_q14.py) cover incomplete graphs, cycles, disagreement and interruption. I1 measures [concurrent selective and clean callbacks](docs/q14-parallel-replay.md) separately from the enclosing comparison. The [S3.3 policy](docs/decisions/0010-local-trust.md) governs fresh evaluation separately.
 
 The [Rust call graph experiment](docs/decisions/0035-call-graph-replay.md) applies the Q14 selector to two A4 closures. It compares selective and full checking after private and shared edits, direct import removal, index loss and stale-image repair. Read the `Graph totals` lines for the cost including recovery and the list of regressions.
 
@@ -183,7 +186,7 @@ Each extension needs its own semantics, claims, passing and failing examples, re
 | F · Compiler and binary | S2 | Validate one lowering pass for R0, then one complete path through linking to a fixed ISA and loaded image. Compare verified compilation with per-artifact validation. | Require matching intermediate semantics and a checked observation relation at each step. |
 | G · Devices and environment | F's target model for binary claims | [G1](docs/decisions/0054-workgroup.md) checks indices, barrier participation and launch preconditions for a tiled gather on the CPU. [G2](docs/decisions/0080-gather-numerics.md) checks two byte additions on the gathered neighbour, including overflow stages and wrapping. Connect the model to one GPU kernel and its memory semantics. | Identify trusted driver, compiler and device behavior. Keep CPU replay independent. |
 | H · Proof automation | S1 | Compare human, automated and optional AI-generated proofs under identical goals, budgets and checker rules. | Use [H5](#ai-assisted-development) for cost and productivity. Reject weaker specifications and extra assumptions. |
-| I · Integration and scale | S3.1 | Measure replay first. Then add Cargo and CI adapters, editor diagnostics, optional isolated remote workers, policy distribution and registry mirrors. | Test disconnection, tenant isolation, stale results and local replay without services. |
+| I · Integration and scale | S3.1 | Measure replay first. Add the offline Cargo/CI boundary already exercised by the native driver, then [host-independent extraction diagnostics for editors](docs/decisions/0083-editor-diagnostics.md). Optional isolated remote workers, policy distribution and registry mirrors remain later. | Test disconnection, tenant isolation, stale results and local replay without services. |
 | J · Verifier assurance | S1 | Start with the [J1 admission model](docs/decisions/0011-admission-model.md). Connect it to the implementation, verify critical graph and policy checks, evaluate independent kernel replay and minimize trusted parsers. | Publish the remaining trust boundary and any common dependencies between checkers. |
 
 ### Coverage and native execution milestones
@@ -277,9 +280,15 @@ The [controlled queue experiment](docs/decisions/0063-observed-queue.md) connect
 
 ### Performance and tool comparisons
 
+For public CI runs, [measure runner occupancy](docs/decisions/0090-runner-capacity.md) and separate time before job creation, time until start and time in service. [Compare one and two standard runners](docs/decisions/0090-runner-capacity.md#opt-in-scheduling-comparison) on fixed Python tests. Keep these operational measurements separate from offline replay timings.
+
 Use [joint ceilings](docs/decisions/0061-joint-budget.md) to count distinct runs with a latency or CPU miss. Hold each distribution fixed while moving one slow observation to a different run. Require the report to distinguish coincident spikes from separate violations.
 
 Use the [I1 benchmark harness](docs/decisions/0013-replay-measurements.md) for offline replay. Collect [per-attempt measurements](ARCHITECTURE.md#measuring-verification-work) on the current implementation and repeat after changes to the checker or dependency graph. Use the minimum, typical and stressed environments in [qualification](docs/qualification.md#4-reliability-and-performance). Keep [I2](docs/decisions/0014-dependency-scaling.md) as the control for graph size, depth, number of dependents and fraction changed. Repeat these comparisons with real proof graphs and record how they differ from the synthetic workloads. Report median and p95 latency, peak memory, CPU time, proof and stored bytes, replayed work and repair effort. H5 adds inference usage and cost per checked goal.
+
+Track the [seven offline Cargo phases](docs/decisions/0085-offline-cargo-phases.md) separately in I1. Check the command order and staged workspace fingerprint before comparing debug and release costs. Keep corpus comparison independent of timing.
+
+For integration throughput, [count complete 24-hour windows](docs/decisions/0093-throughput-windows.md). Separate landed changes from those with matching CI runs and those whose predecessor had already passed. Workload, failures and gaps in the captured evidence matter when comparing periods.
 
 Start the [comparison experiments](docs/research.md#experiment-record) on the common arithmetic tasks with Verus, Aeneas and Kani. Extend to RefinedRust for the buffer and NVIDIA cuda-oxide for G when the claims overlap. For the device study, compare the interfaces covered by the end-to-end theorem with the [software and hardware case study](docs/research.md#candidate-tools-and-experiments). Record a mismatch in scope when the same theorem cannot be expressed.
 
