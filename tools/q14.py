@@ -42,6 +42,9 @@ def premises(inputs, packet, plans):
 
 
 def exercise(root, work, packet, policy, build, checked):
+    from tools import trust_path_checks
+
+    trust_path_checks.exercise(work, packet, policy, checked)
     checker = native.source_checker(root, policy)
     trial = Trial()
     entries = native.ENTRIES
