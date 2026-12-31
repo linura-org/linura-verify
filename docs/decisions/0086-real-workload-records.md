@@ -1,4 +1,4 @@
-# 0085 - Bind real replay workload records
+# 0086 - Bind real replay workload records
 
 The existing I1 sample is a diagnostic measurement, not an admission result. A real-workload record makes the measurement boundary explicit without treating a phase name or a copied workload ID as independent evidence.
 
