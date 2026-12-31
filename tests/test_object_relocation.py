@@ -4,6 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 import unittest
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -73,6 +74,13 @@ class RelocationTests(unittest.TestCase):
         linked = object_relocation.link((obj,), entry="entry", startup=("crt0",))
         with self.assertRaisesRegex(ValueError, "stale or altered"):
             object_relocation.load(dict(linked, image=linked["image"][:-1] + b"X"))
+
+    def test_cli_input_read_is_bounded(self):
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "oversized"
+            path.write_bytes(b"x" * (object_relocation.MAX_OBJECT_BYTES + 1))
+            with self.assertRaisesRegex(ValueError, "exceeds object byte limit"):
+                object_relocation.manifest_from_path(path, RELATION)
 
     @unittest.skipUnless((ROOT / "lean" / "F6.lean").is_file(), "requires the repository F6 fixture")
     def test_real_repository_file_cli_input_is_regular_data(self):

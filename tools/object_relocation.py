@@ -11,6 +11,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -48,8 +50,8 @@ def _text_tuple(values: Any, label: str) -> tuple[str, ...]:
     return values
 
 
-def _relocation_digest(symbol: str, relation: str) -> str:
-    return _digest(f"{symbol}\0{relation}".encode("ascii"))
+def _relocation_digest(symbol: str, relation: str, target_root: str) -> str:
+    return _digest(f"{symbol}\0{relation}\0{target_root}".encode("ascii"))
 
 
 def object_manifest(name: str, data: bytes, relation: str, exports=(), relocations=(), startup=()):
@@ -194,11 +196,40 @@ def load(linked: dict[str, Any], *, expected_roots=(), expected_relations=()):
     return {"entry": linked["entry"], "load_base": linked["load_base"], "image_sha256": linked["image_sha256"], "objects": len(roots)}
 
 
+def _read_bounded_regular_file(path: Path) -> bytes:
+    """Read a regular, non-symlink file without exceeding the object limit."""
+    if path.is_symlink():
+        _fail("input is not a regular non-symlink file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as error:
+        _fail(f"cannot open regular input: {error.strerror or error}")
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode):
+            _fail("input is not a regular non-symlink file")
+        if metadata.st_size <= 0 or metadata.st_size > MAX_OBJECT_BYTES:
+            _fail("input exceeds object byte limit")
+        chunks = []
+        total = 0
+        while total <= MAX_OBJECT_BYTES:
+            chunk = os.read(descriptor, min(65536, MAX_OBJECT_BYTES + 1 - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        data = b"".join(chunks)
+        if len(data) != metadata.st_size or len(data) > MAX_OBJECT_BYTES:
+            _fail("input changed during bounded read")
+        return data
+    finally:
+        os.close(descriptor)
+
+
 def manifest_from_path(path: Path, relation: str):
     """Read one regular repository file as inert bytes for the CLI diagnostic."""
-    if not path.is_file() or path.is_symlink():
-        _fail("input is not a regular non-symlink file")
-    data = path.read_bytes()
+    data = _read_bounded_regular_file(path)
     return object_manifest(path.name, data, relation, exports=(path.name,))
 
 
@@ -206,11 +237,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="check inert object relocation and loading")
     parser.add_argument("path", type=Path)
     args = parser.parse_args(argv)
-    data = args.path.read_bytes()
+    data = _read_bounded_regular_file(args.path)
     relation = _digest(data)
-    obj = manifest_from_path(args.path, relation)
+    obj = object_manifest(args.path.name, data, relation, exports=(args.path.name,))
     linked = link((obj,), entry=obj["name"], startup=())
     print(json.dumps(load(linked), sort_keys=True))
+
 
 
 if __name__ == "__main__":
