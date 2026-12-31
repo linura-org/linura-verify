@@ -129,3 +129,8 @@ and fails on sandbox errors, changed toolchain pins, timeout or build failure.
 The auxiliary runner provides advance warning only. A successful exit cannot
 establish what untrusted candidate code checked. Neither the report nor its
 files enter main, PR CI, evidence storage or the diagnostic object cache.
+
+
+## Disposable Ubuntu Noble user-namespace authorization
+
+Ubuntu Noble restricts unprivileged user namespaces through AppArmor. The forecast jobs therefore install one uniquely named, ephemeral profile only after verifying that `/usr/bin/bwrap` is a non-symlink owned by root. The profile grants only `userns create,` to the exact executable path; it does not change a kernel setting, reload global policy, overwrite an existing profile, or authorize candidate code. An EXIT trap unloads the named profile and removes its temporary file after the probe or forecast. If any precondition, profile load, Bubblewrap isolation flag, or cleanup step fails, the job fails closed. The pull-request probe remains checkout-free and executes no pull-request code.

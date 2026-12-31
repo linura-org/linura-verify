@@ -94,6 +94,20 @@ class Build(unittest.TestCase):
         self.assertEqual(args[-2:], ["/usr/bin/make", "check"])
 
 
+    def test_bubblewrap_policy_is_narrow_ephemeral_and_cleaned(self):
+        workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
+        self.assertIn('profile $POLICY_NAME /usr/bin/bwrap flags=(unconfined) {', workflow)
+        self.assertIn("userns create,", workflow)
+        self.assertIn('test "$(stat -c \'%u\' /usr/bin/bwrap)" = 0', workflow)
+        self.assertIn('test "$(readlink -f /usr/bin/bwrap)" = /usr/bin/bwrap', workflow)
+        self.assertIn('test ! -e "/etc/apparmor.d/$POLICY_NAME"', workflow)
+        self.assertIn('refusing to replace an existing AppArmor profile', workflow)
+        self.assertIn('trap cleanup_bwrap_policy EXIT', workflow)
+        self.assertIn('sudo apparmor_parser -R "$POLICY_PATH"', workflow)
+        self.assertNotIn("kernel.apparmor_restrict_unprivileged_userns", workflow)
+        self.assertNotIn("systemctl reload apparmor", workflow)
+        self.assertNotIn("profile $POLICY_NAME /**", workflow)
+
     def test_bubblewrap_provisioning_probe_and_concurrency_are_pinned(self):
         workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
         self.assertIn("BUBBLEWRAP_PROVISION_SCRIPT: &bubblewrap_provision |", workflow)

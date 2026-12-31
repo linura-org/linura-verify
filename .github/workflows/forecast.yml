@@ -23,6 +23,34 @@ env:
     sudo apt-get install --yes --no-install-recommends "bubblewrap=$BUBBLEWRAP_VERSION"
     test "$(dpkg-query -W -f='${Version}' bubblewrap)" = "$BUBBLEWRAP_VERSION"
     test -x /usr/bin/bwrap
+    test ! -L /usr/bin/bwrap
+    test "$(readlink -f /usr/bin/bwrap)" = /usr/bin/bwrap
+    test "$(stat -c '%u' /usr/bin/bwrap)" = 0
+    POLICY_NAME="linura-verify-bwrap-${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-0}-${GITHUB_JOB:-job}"
+    test "$POLICY_NAME" != *[/:\\ ]*
+    POLICY_PATH="${RUNNER_TEMP:-/tmp}/${POLICY_NAME}.apparmor"
+    test ! -e "$POLICY_PATH"
+    test ! -e "/etc/apparmor.d/$POLICY_NAME"
+    test -r /sys/kernel/security/apparmor/profiles
+    if grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles; then
+      echo "refusing to replace an existing AppArmor profile" >&2
+      exit 1
+    fi
+    cat > "$POLICY_PATH" <<EOF
+abi <abi/4.0>,
+include <tunables/global>
+
+profile $POLICY_NAME /usr/bin/bwrap flags=(unconfined) {
+  userns create,
+}
+EOF
+    cleanup_bwrap_policy() {
+      sudo apparmor_parser -R "$POLICY_PATH" >/dev/null 2>&1 || true
+      rm -f -- "$POLICY_PATH"
+    }
+    trap cleanup_bwrap_policy EXIT
+    sudo apparmor_parser -r "$POLICY_PATH"
+    grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles
     /usr/bin/bwrap --unshare-all --unshare-user --unshare-net --disable-userns \
       --die-with-parent --new-session --clearenv --cap-drop ALL \
       --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
