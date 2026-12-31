@@ -66,6 +66,14 @@ def collect(rows):
         _active.reset(token)
 
 
+def compilation(mode):
+    rows = _active.get()
+    if rows is not None:
+        require(rows and rows[0]["phase"] == "suite" and "diagnostic_build" not in rows[0]["details"],
+                "unexpected diagnostic build measurement")
+        rows[0]["details"]["diagnostic_build"] = mode
+
+
 def append_groups(groups):
     rows = _active.get()
     if rows is not None:
@@ -95,7 +103,8 @@ def environment(lean, rust):
     # No machine names, absolute paths, credentials or producer output.
     from tools.suite import workers
 
-    return dict(suite_workers=workers(), workload=workload(ROOT), lean=lean[0], lean_archive=lean[1], rust=rust,
+    return dict(suite_workers=workers(), object_cache_enabled=bool(os.environ.get("LINURA_VERIFY_OBJECTS")),
+                workload=workload(ROOT), lean=lean[0], lean_archive=lean[1], rust=rust,
                 python=platform.python_version(), kernel=platform.release(), arch=platform.machine(),
                 available_cpus=len(os.sched_getaffinity(0)), page_size=os.sysconf("SC_PAGE_SIZE"),
                 physical_pages=os.sysconf("SC_PHYS_PAGES"), parallel_runs=1, archive="cache_required",
@@ -219,6 +228,8 @@ def validate_run(record):
     require("a7.proofs" in observed and "a7.rust" in observed
             and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
+    from tools import fifo_cancellation
+    fifo_cancellation.validate(observed)
     from tools import queue_schedule
     queue_schedule.validate(observed)
     from tools import fifo_checks

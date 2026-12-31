@@ -113,7 +113,7 @@ class DiagnosticCompilation(unittest.TestCase):
                                      f"olean:{name}.lean".encode())
                     count += 1
                 self.assertFalse(self.restore(work, prefix[-1] + "Tests"))
-            self.assertEqual(count, 14)
+            self.assertEqual(count, 15)
             (self.out / "parser/SliceBounds.olean").write_bytes(b"changed by one job")
             self.assertEqual((self.out / "sequences/SliceBounds.olean").read_bytes(), b"olean:SliceBounds.lean")
             self.assertFalse(self.restore(self.out / "buffer", "FifoHistory"))

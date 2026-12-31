@@ -18,7 +18,7 @@ jobs:
   forecast:
     if: github.event.workflow_run.event == 'push' && github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,3 +44,31 @@ jobs:
           snapshot > "$RUNNER_TEMP/after"
           cmp "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
           cat "$RUNNER_TEMP/report"
+      - name: Provision only the pinned main toolchains for a two-PR forecast
+        run: |
+          if jq -e 'length >= 2' "$RUNNER_TEMP/before" > /dev/null; then
+            test -x /usr/bin/bwrap
+            /usr/bin/bwrap --unshare-all --unshare-user --unshare-net --disable-userns \
+              --die-with-parent --new-session --clearenv --cap-drop ALL \
+              --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+              --proc /proc --dev /dev -- /usr/bin/true
+            make bootstrap
+          fi
+      - name: Test the predicted pair offline without credentials
+        env:
+          EXPECTED: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          python3 -I -B tools/forecast_build.py "$EXPECTED" "$GITHUB_REPOSITORY" \
+            < "$RUNNER_TEMP/before" > "$RUNNER_TEMP/build"
+      - name: Discard stale build forecasts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --paginate \
+            --jq '.[] | [.number, .head.repo.full_name, .head.ref, .head.sha, .base.ref]' |
+            jq -sc 'sort_by(.[0])' > "$RUNNER_TEMP/final"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$EXPECTED"
+          cmp "$RUNNER_TEMP/before" "$RUNNER_TEMP/final"
+          cat "$RUNNER_TEMP/build"

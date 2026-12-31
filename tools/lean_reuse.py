@@ -1,8 +1,8 @@
 """Private, one-run compilation of reviewed diagnostic dependencies.
 
-Only the coordinator creates objects, from the staged checkout and the
-freshly extracted, verified Lean archive. Forked workers inherit immutable
-bytes. No worker directory, proof, test driver or previous run feeds the build.
+The coordinator either compiles or verifies every byte against the reviewed
+object pins. Forked workers inherit immutable bytes. No worker directory,
+proof, test driver or cached verdict feeds the build.
 """
 
 from contextlib import contextmanager
@@ -12,7 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools import native, replay, storage
+from tools import incremental_build, native, replay, storage
 from tools.repository import require
 
 # Pin complete source bytes, including imports and elaborator commands. A
@@ -30,7 +30,7 @@ _PREFIXES = {
     "buffer": _BUFFER, "ownership": _BUFFER, "parser": _BUFFER[:2],
     "sequences": _BUFFER[:2], "borrow": _BUFFER[:1],
     "fifo-history": ("FifoHistory",), "fifo-progress": ("FifoHistory",),
-    "observed-queue": ("FifoHistory",),
+    "observed-queue": ("FifoHistory",), "fifo-cancellation": ("FifoHistory",),
 }
 _FLAGS = ("-DwarningAsError=true",)
 _LIMIT = 8 * 1024 * 1024
@@ -59,6 +59,7 @@ class _Snapshot:
     tool: tuple
     objects: tuple
     digest: str
+    origin: str = "compiled"
 
 
 def prepare(compiler, root, out):
@@ -69,6 +70,12 @@ def prepare(compiler, root, out):
     sources = {name: _read(source / f"{name}.lean") for name in _SOURCES}
     if any(sha256(data).hexdigest() != _SOURCES[name] for name, data in sources.items()):
         return None
+
+    objects = incremental_build.load(compiler, sources, _FLAGS)
+    if objects is not None:
+        require(_tool(compiler) == tool, "changed Lean compiler")
+        print("Restored four pinned diagnostic modules", flush=True)
+        return _Snapshot(out, source, tool, tuple(objects.items()), replay.identity(objects), "restored")
 
     objects = {}
     with TemporaryDirectory(dir=out) as folder:
@@ -88,6 +95,9 @@ def prepare(compiler, root, out):
             require(all(_read(work / path) == content for path, content in expected.items()),
                     "changed Lean compilation prefix")
             objects[name] = binary
+    require(_tool(compiler) == tool, "changed Lean compiler")
+    if incremental_build.save(compiler, sources, _FLAGS, objects):
+        print("Staged four freshly verified diagnostic modules", flush=True)
     require(_tool(compiler) == tool, "changed Lean compiler")
     return _Snapshot(out, source, tool, tuple(objects.items()), replay.identity(objects))
 

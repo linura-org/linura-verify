@@ -29,7 +29,7 @@ class Scheduler(unittest.TestCase):
 
         results = {}
         suite.schedule(suite.JOBS, suite.AFTER, 1, submit, results)
-        self.assertEqual(len(order), 23)
+        self.assertEqual(len(order), 24)
         self.assertEqual(order[0], "a1")
         self.assertCountEqual(order, suite.JOBS)
         self.assertEqual(set(suite.JOBS.values()), set(range(2, 8)))
@@ -116,6 +116,14 @@ class Scheduler(unittest.TestCase):
         self.assertEqual([(r["phase"], r["outcome"]) for r in completed["a1"][0]], [("probe", "timeout")])
         with self.assertRaisesRegex(ValueError, "stale"):
             suite.schedule(("a1", "f4"), {"f4": ("a1",)}, 2, submit, completed)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux resource accounting")
+    def test_mixed_build_modes_do_not_form_a_series(self):
+        records = []
+        for mode in ("restored", "compiled"):
+            benchmark.sample(lambda: benchmark.compilation(mode), {}, records.append)
+        with self.assertRaisesRegex(ValueError, "scope or work changed"):
+            benchmark.summarize(records)
 
     def test_bounded_jobs(self):
         with patch.object(suite.os, "sched_getaffinity", return_value={0, 1}, create=True):

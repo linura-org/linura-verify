@@ -89,7 +89,7 @@ standard Linux runner when main push CI starts on a public repository. It
 runs the trusted main revision, reads all pages of open PRs with a read-only
 token and processes up to 100 same-repository heads in numerical order.
 The predictor receives no token. A fork, alternate base or unavailable ref
-blocks prediction. The wrapper compares the live queue and main before and
+blocks prediction for the affected prefix. The wrapper compares the live queue and main before and
 after prediction. Any later change invalidates the report as well.
 
 The report records either an empty queue, a prediction or a blocked forecast.
@@ -98,3 +98,24 @@ report generation. No workflow consumes this report as evidence. Reserve the
 oldest PR, resolve any conflicts, verify current head and merge commits, and
 obtain independent final review. Recheck the actual squash parent and tree
 and wait for passing main CI before merging another PR.
+
+
+## Predictive build
+
+In the same advisory workflow, the trusted main driver independently predicts
+the **first two** open PRs in FIFO order. Later conflicts do not enter this
+two-head prediction. With a clean pair it runs the combined tree through
+`make check`. The [snapshot tool](../tools/predict_build.py) reads Git objects
+directly, rejects special files and unsafe paths, and checks regular file
+contents and modes before and after the run. The temporary source directory
+has no Git metadata. The prediction digest binds the base, ordered heads and
+trees. The live queue and main must still match before reporting.
+
+Only main provisions the pinned toolchains. The [build driver](../tools/forecast_build.py)
+requires Linux namespaces and Bubblewrap at `/usr/bin/bwrap`. It runs with
+a read-only source tree, isolated scratch storage, no network, no credentials,
+no host checkout and no inherited environment. It discards process output
+and fails on sandbox errors, changed toolchain pins, timeout or build failure.
+The auxiliary runner provides advance warning only. A successful exit cannot
+establish what untrusted candidate code checked. Neither the report nor its
+files enter main, PR CI, evidence storage or the diagnostic object cache.

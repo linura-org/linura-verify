@@ -38,7 +38,7 @@ def track(number, job):
 
 # Declaration order is measurement order. Only these chains share outputs.
 JOBS = {
-    "queue": 7, "fifo": 7, "progress": 7, "i4": 6, "i6": 4, "admission": 6,
+    "cancellation": 7, "queue": 7, "fifo": 7, "progress": 7, "i4": 6, "i6": 4, "admission": 6,
     "release": 6, "a1": 4, "ownership": 7, "buffer": 7, "parser": 7, "sequences": 7,
     "borrow": 7, "allocation": 7, "grid": 7, "f4": 5, "f5": 5, "stream": 7,
     "meter": 7, "monitor": 7, "prefix": 7, "rust": 3, "foundations": 2,
@@ -91,7 +91,7 @@ def schedule(groups, after, capacity, submit, completed):
 
 
 def _exercise(name, compiler, root, out, env):
-    from tools import (a1, assurance, buffer_allocation, f4, f5, field_sequence, fifo_checks,
+    from tools import (a1, assurance, buffer_allocation, f4, f5, field_sequence, fifo_cancellation, fifo_checks,
                        fifo_progress, fixed_buffer, i4, i6, length_field, meter, meter_monitor,
                        meter_stream, owned_buffer, prefix_log, queue_schedule, release_checks,
                        shared_views, workgroup)
@@ -122,6 +122,7 @@ def _exercise(name, compiler, root, out, env):
             native.check_corpus(f"Rust {profile}", run(binary, limit=native.CORPUS_BYTES))
 
     actions = {
+        "cancellation": lambda: fifo_cancellation.exercise(compiler, root, out / "fifo-cancellation"),
         "queue": lambda: queue_schedule.exercise(compiler, root, out / "observed-queue", run),
         "fifo": lambda: fifo_checks.exercise(compiler, root, out / "fifo-history"),
         "progress": lambda: fifo_progress.exercise(compiler, root, out / "fifo-progress"),
@@ -169,6 +170,7 @@ def _worker(group, compiler, root, out, env):
 def exercise(compiler, root, out, env):
     slots = workers()
     snapshot = lean_reuse.prepare(compiler, root, out)
+    benchmark.compilation(snapshot.origin if snapshot else "individual")
     completed = {}
     # Only the trusted single-threaded coordinator forks. The foundation
     # worker returns the original packet bytes after separate fresh replay.
