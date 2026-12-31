@@ -4,7 +4,7 @@ Run [the offline benchmark](decisions/0013-replay-measurements.md) on a stable, 
 
     python3 -I -B tools/real_workload.py ../sample.json .
 
-The [reader](../tools/real_workload.py) uses the current I1 workload fingerprint and single-run validator. The argument names the measured checkout. The checkout running the reader must have the same I1 inputs. Use the same reviewed revision for both. The reader checks the toolchain pins, cold replay scope and ten successful Q14 trials, including each selective callback and its full counterpart. Read the [decision record](decisions/0086-real-workload-records.md) for exact scope and limits.
+The [reader](../tools/real_workload.py) uses the current I1 workload fingerprint and single-run validator. The argument names the measured checkout. The checkout running the reader must have the same I1 inputs. Use the same reviewed revision for both. The reader checks the toolchain pins, cold replay scope and ten successful Q14 trials, including each selective callback and its full counterpart. It also checks the reason and actual kernel calls for all four negative controls and compares the plan digest and graph size across repetitions of the same request. Read the [decision record](decisions/0086-real-workload-records.md) for exact scope and limits.
 
 On success the command prints one `real-workload` line with sorted JSON keys. It retains the environment, run number, phase measurements and each phase's details as a sorted JSON string. CPU and elapsed nanoseconds come from the enclosing suite. Peak RSS is the largest individual process observation in KiB. Nested and concurrent phases overlap. A nonzero exit means discard the output.
 

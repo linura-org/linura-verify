@@ -63,6 +63,10 @@ class RealWorkload(unittest.TestCase):
             append(trial + ".selective", plans=plan, selected=selected.copy(),
                    reused=sorted(set(all_roots) - set(selected)))
             append(trial + ".full", plans=plan, selected=all_roots.copy(), reused=[])
+        for label, control, calls in (("interrupted", "interrupted", [["M0"]]),
+                                      ("revoked", "REVOKED", []), ("restore_bytes", "REVOKED", []),
+                                      ("false_result", "UNPROVED_CLAUSE", [["remaining"], all_roots])):
+            append("q14." + label, plans=plan, packet=packet, facts=12, edges=12, control=control, calls=calls)
         # Isolate the workload checks from unrelated I1 fixtures, retaining
         # real row validation. Exercise the complete I1 gate separately below.
         self.validate = benchmark.validate_run
@@ -97,6 +101,44 @@ class RealWorkload(unittest.TestCase):
             record["measurements"] = [row for row in record["measurements"]
                                      if row["phase"] != name]
             with self.subTest(name=name), self.assertRaises(ValueError):
+                real_workload.summarize(record, self.root)
+
+    def test_controls_require_exact_reason_and_kernel_calls(self):
+        for label, wrong_calls in (("interrupted", []), ("revoked", [["M0"]]),
+                                   ("restore_bytes", [["remaining"]]), ("false_result", [["remaining"]])):
+            name = "q14." + label
+            for change in (None, dict(control="agreement"), dict(calls=wrong_calls), dict(packet="c" * 64)):
+                record = deepcopy(self.record)
+                rows = record["measurements"]
+                trial = next(row for row in rows if row["phase"] == name)
+                if change is None:
+                    rows.remove(trial)
+                else:
+                    trial["details"].update(change)
+                with self.subTest(label=label, change=change), self.assertRaises(ValueError):
+                    real_workload.summarize(record, self.root)
+        for suffix in (".selective", ".full"):
+            record = deepcopy(self.record)
+            row = next(r for r in record["measurements"] if r["phase"] == "q14.baseline" + suffix)
+            record["measurements"].append(dict(row, phase="q14.revoked" + suffix))
+            with self.assertRaises(ValueError):
+                real_workload.summarize(record, self.root)
+
+    def test_repeated_requests_bind_trial_and_both_callbacks(self):
+        for label in ("interrupted", "missing_index", "incomplete_index", "unchanged",
+                      "revoked", "restore_bytes", "denial_lifted"):
+            record = deepcopy(self.record)
+            trial = "q14." + label
+            for row in record["measurements"]:
+                if row["phase"] in (trial, trial + ".selective", trial + ".full"):
+                    row["details"]["plans"] = "f" * 64
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, "inconsistent scope"):
+                real_workload.summarize(record, self.root)
+        for key in ("facts", "edges"):
+            record = deepcopy(self.record)
+            row = next(r for r in record["measurements"] if r["phase"] == "q14.unchanged")
+            row["details"][key] += 1
+            with self.assertRaisesRegex(ValueError, "inconsistent scope"):
                 real_workload.summarize(record, self.root)
 
     def test_failures_duplicates_and_invalid_resources_are_rejected(self):

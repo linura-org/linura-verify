@@ -8,7 +8,9 @@ The [diagnostic reader](../real-workload-records.md) requires the reported workl
 
 Keep the original source fingerprint and count as additional observations. They cover JSON contracts, Lean inputs, crate Rust and TOML, Rust profiles and Python tools. The reader limits this inventory to 512 regular files and 64 MiB total. The broader I1 digest also covers pins, examples, build inputs and selected documents.
 
-Require the existing I1 single-run checks and compare both cold packet identities and sizes with direct replay. Bind the R0 plan to planning and direct replay. For each successful trial in [Q14](../../tools/q14.py), require agreement, the same packet as cold replay, the expected kernel calls and both child callbacks with the trial's own plan digest. Check each partition of selected and reused roots, including complete reuse on an unchanged graph. Interruption and refusal controls cannot replace these successful comparisons.
+Require the existing I1 single-run checks and compare both cold packet identities and sizes with direct replay. Bind the R0 plan to planning and direct replay. For each successful trial in [Q14](../../tools/q14.py), require agreement, the same packet as cold replay, the expected kernel calls and both child callbacks with the trial's own plan digest. Check each partition of selected and reused roots, including complete reuse on an unchanged graph.
+
+Check the four controls separately. Interruption stops after M0. Revocation and restoration under denial make no kernel calls. A false result must produce an unproved clause after the selective and clean attempts. Require the same plan digest and graph counts when a trial repeats the same request, including after clearing the index or restoring the shared contract. A matching pair of callback digests alone could otherwise describe a different trial.
 
 ## Interpret the result
 

@@ -24,6 +24,19 @@ SELECTED = {
     "incomplete_index": ROOTS, "unchanged": (), "shared_context": native.ENTRIES,
     "denial_lifted": ROOTS,
 }
+CONTROLS = {
+    "interrupted": ("interrupted", [["M0"]]),
+    "revoked": ("REVOKED", []),
+    "restore_bytes": ("REVOKED", []),
+    "false_result": ("UNPROVED_CLAUSE", [["remaining"], list(ROOTS)]),
+}
+# Changes to the index and local denial state do not change the submitted
+# request. Restoring the shared contract also restores the earlier request.
+SAME_REQUEST = (
+    ("interrupted", "baseline"),
+    ("remove", "missing_index", "incomplete_index", "unchanged", "restore_bytes", "denial_lifted"),
+    ("shared_context", "revoked"),
+)
 
 
 def fingerprint(root):
@@ -61,17 +74,31 @@ def validate_replay(observed):
     measurement_scope.linked(observed, ("r0.plan", "r0.cold", "r0.direct_store"), digests=("plan",))
     cold = observed["r0.cold"]
     require(cold["proof_bytes"] <= native.MAX_PACKET, "oversized cold replay")
-    for label, selected in SELECTED.items():
-        name = "q14." + label
+
+    def check_trial(name, control, calls):
         trial = observed.get(name, {})
         plans = trial.get("plans")
-        require(trial.get("control") == "agreement" and trial.get("packet") == cold["packet"]
-                and trust.identity(plans) and trial.get("calls") == [list(selected), list(ROOTS)]
+        require(trial.get("control") == control and trial.get("packet") == cold["packet"]
+                and trust.identity(plans) and trial.get("calls") == calls
                 and all(type(trial.get(k)) is int and trial[k] > 0 for k in ("facts", "edges")),
                 f"missing or inconsistent {name} trial")
+        return plans
+
+    for label, (control, calls) in CONTROLS.items():
+        name = "q14." + label
+        check_trial(name, control, calls)
+        require(name + ".selective" not in observed and name + ".full" not in observed,
+                f"unexpected timed callback for {name}")
+    for label, selected in SELECTED.items():
+        name = "q14." + label
+        plans = check_trial(name, "agreement", [list(selected), list(ROOTS)])
         for mode, checked in (("selective", selected), ("full", ROOTS)):
             expected = dict(plans=plans, selected=sorted(checked), reused=sorted(set(ROOTS) - set(checked)))
             require(observed.get(name + "." + mode) == expected, f"inconsistent {name} {mode} work")
+
+    for labels in SAME_REQUEST:
+        measurement_scope.linked(observed, tuple("q14." + label for label in labels),
+                                 digests=("plans",), counts=("facts", "edges"))
 
 
 def summarize(record, root):
