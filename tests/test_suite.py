@@ -1,6 +1,8 @@
 """Diagnostic scheduling must preserve the whole suite, including failures."""
 
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 import sys
 from threading import Barrier
@@ -13,7 +15,7 @@ from tools import benchmark, suite  # noqa: E402
 
 def finished(name):
     result = Future()
-    result.set_result((name, [name]))
+    result.set_result((name, [name], None, None))
     return result
 
 
@@ -25,11 +27,14 @@ class Scheduler(unittest.TestCase):
             order.append(name)
             return finished(name)
 
-        results = suite.schedule(suite.GROUPS, suite.AFTER, 1, submit)
-        self.assertEqual(len(order), 21)
+        results = {}
+        suite.schedule(suite.JOBS, suite.AFTER, 1, submit, results)
+        self.assertEqual(len(order), 23)
         self.assertEqual(order[0], "a1")
-        self.assertCountEqual(order, suite.GROUPS)
-        self.assertEqual(results, [[name] for name in suite.GROUPS])
+        self.assertCountEqual(order, suite.JOBS)
+        self.assertEqual(set(suite.JOBS.values()), set(range(2, 8)))
+        self.assertEqual(set(suite.RESPONSIBILITIES), set(range(1, 9)))
+        self.assertEqual(results, {name: ([name], None) for name in suite.JOBS})
         for before, after in (("a1", "f4"), ("f4", "f5"), ("admission", "release")):
             self.assertLess(order.index(before), order.index(after))
 
@@ -43,17 +48,18 @@ class Scheduler(unittest.TestCase):
                 first.result(timeout=5)
             else:
                 first.set_result(True)
-            return name, [name]
+            return name, [name], None, None
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            result = suite.schedule(("a", "b"), {}, 2, lambda name: pool.submit(run, name))
-        self.assertEqual(result, [["a"], ["b"]])
+            result = {}
+            suite.schedule(("a", "b"), {}, 2, lambda name: pool.submit(run, name), result)
+        self.assertEqual([result[name][0] for name in ("a", "b")], [["a"], ["b"]])
 
     def test_invalid_graph_rejected_before_submission(self):
         for groups, prerequisites in ((("a", "a"), {}), (("a",), {"a": ("b",)}),
                                       (("a",), {"b": ()}), (("a", "b"), {"a": ("b",), "b": ("a",)})):
             with self.subTest(groups=groups), self.assertRaises(ValueError):
-                suite.schedule(groups, prerequisites, 1, self.fail)
+                suite.schedule(groups, prerequisites, 1, self.fail, {})
 
     def test_failure_does_not_unlock_successors(self):
         for error in (TimeoutError(), RuntimeError("worker died")):
@@ -64,10 +70,11 @@ class Scheduler(unittest.TestCase):
                 return task
 
             with self.assertRaises(type(error)):
-                suite.schedule(("child", "parent"), {"child": ("parent",)}, 2, submit)
+                suite.schedule(("child", "parent"), {"child": ("parent",)}, 2, submit, {})
         with self.assertRaisesRegex(ValueError, "mismatched"):
-            suite.schedule(("a",), {}, 1, lambda name: finished("b"))
+            suite.schedule(("a",), {}, 1, lambda name: finished("b"), {})
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux resource accounting")
     def test_private_measurements(self):
         def measure():
             with benchmark.phase("child"):
@@ -77,15 +84,38 @@ class Scheduler(unittest.TestCase):
         token = benchmark._active.set(rows)
         try:
             with benchmark.phase("suite"):
-                group = benchmark.collect(measure)
+                group = []
+                with benchmark.collect(group):
+                    measure()
                 self.assertEqual(len(rows), 1)
                 benchmark.append_groups([group])
             self.assertEqual([r["phase"] for r in rows], ["suite", "child"])
             with self.assertRaises(TimeoutError):
-                benchmark.collect(lambda: (_ for _ in ()).throw(TimeoutError()))
+                with benchmark.collect([]):
+                    raise TimeoutError()
             self.assertIs(benchmark._active.get(), rows)
         finally:
             benchmark._active.reset(token)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux resource accounting")
+    def test_failed_phase_is_reported_and_blocks_dependents(self):
+        def timeout(*args):
+            with benchmark.phase("probe"):
+                raise TimeoutError("probe")
+
+        def submit(name):
+            self.assertEqual(name, "a1")
+            task = Future()
+            with patch.object(suite, "_exercise", timeout), redirect_stdout(StringIO()):
+                task.set_result(suite._worker(name, None, None, None, {}))
+            return task
+
+        completed = {}
+        with self.assertRaisesRegex(TimeoutError, "probe"):
+            suite.schedule(("a1", "f4"), {"f4": ("a1",)}, 2, submit, completed)
+        self.assertEqual([(r["phase"], r["outcome"]) for r in completed["a1"][0]], [("probe", "timeout")])
+        with self.assertRaisesRegex(ValueError, "stale"):
+            suite.schedule(("a1", "f4"), {"f4": ("a1",)}, 2, submit, completed)
 
     def test_bounded_jobs(self):
         with patch.object(suite.os, "sched_getaffinity", return_value={0, 1}, create=True):

@@ -792,27 +792,19 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         check_version("cargo", f"cargo {rust} ", env, root)
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
                                        "--frozen", limit=1024 * 1024)), root)
-        suite.exercise(compiler, root, out, env)
-        run("cargo", "fmt", "--all", "--", "--check")
-        run("cargo", "clippy", "--frozen", "--workspace", "--all-targets", "--", "-D", "warnings")
-        for profile in ("debug", "release"):
-            flags = ["--release"] if profile == "release" else []
-            run("cargo", "test", "--workspace", "--frozen", *flags)
-            run("cargo", "build", "--workspace", "--frozen", *flags)
-            binary = out / "target" / profile / PACKAGE
-            check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
-
-        data = proof_commands(compiler, root / "lean", out, command)
-        from tools import h1
-        h1.exercise(compiler, root / "lean", out, data)
-        # Q14 uses disposable contracts and never returns a replay report.
-        trial = out / "trial"
-        copy_inputs(trial, CONSUMER_INPUTS)
-        build = check_units(trial, run, run("rustc", "-vV", limit=4096).decode("utf-8").strip())
-        with TemporaryDirectory(dir=out) as workdir:
-            lean_phase(compiler, trial / "lean", Path(workdir), packet=data, bridges=build, experiment=True)
+        data = suite.exercise(compiler, root, out, env)
+        with suite.track(8, "integration"):
+            from tools import h1
+            h1.exercise(compiler, root / "lean", out, data)
+            # Q14 uses disposable contracts and never returns a replay report.
+            trial = out / "trial"
+            copy_inputs(trial, CONSUMER_INPUTS)
+            build = check_units(trial, run, run("rustc", "-vV", limit=4096).decode("utf-8").strip())
+            with TemporaryDirectory(dir=out) as workdir:
+                lean_phase(compiler, trial / "lean", Path(workdir), packet=data, bridges=build, experiment=True)
     # Release the entire build, including the extracted compiler, before a cold replay.
-    cold_replay(data)
+    with suite.track(8, "cold"):
+        cold_replay(data)
 
 
 if __name__ == "__main__":

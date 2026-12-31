@@ -81,3 +81,20 @@ the remaining queue at the new base commit. Git versions, attributes and
 hosted merge behavior can differ. Always follow the
 [review workflow](../CONTRIBUTING.md#review) for the actual head and proposed
 merge, including all required fresh checks, even when the trees match.
+
+## Automatic queue report
+
+The [forecast workflow](../.github/workflows/forecast.yml) requests one
+standard Linux runner when main push CI starts on a public repository. It
+runs the trusted main revision, reads all pages of open PRs with a read-only
+token and processes up to 100 same-repository heads in numerical order.
+The predictor receives no token. A fork, alternate base or unavailable ref
+blocks prediction. The wrapper compares the live queue and main before and
+after prediction. Any later change invalidates the report as well.
+
+The report records either an empty queue, a prediction or a blocked forecast.
+A warning identifies predicted conflicts. Workflow completion only records
+report generation. No workflow consumes this report as evidence. Reserve the
+oldest PR, resolve any conflicts, verify current head and merge commits, and
+obtain independent final review. Recheck the actual squash parent and tree
+and wait for passing main CI before merging another PR.

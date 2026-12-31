@@ -157,6 +157,7 @@ def doctor(*, replay_only=False):
                  "tests/test_image_imports.py",
                  "lean/StatementBinding.lean", "tools/statement_checks.py", "lean/StatementConstruction.lean",
                  "lean/StatementConstructionTests.lean", "tools/construction_checks.py",
+                 "tools/forecast_queue.py", "tests/test_forecast_queue.py", ".github/workflows/forecast.yml",
                  "tools/suite.py", "tests/test_suite.py", "tools/lean_reuse.py", "tests/test_lean_reuse.py",
                  "tools/predict_integration.py", "tests/test_predict_integration.py", "docs/predictive-integration.md",
                  "tools/benchmark.py", "tools/budget.py", "tests/test_benchmark.py",
@@ -441,17 +442,21 @@ def main():
         parser.error("--runs requires benchmark")
     if command in ("check", "benchmark"):
         sys.path.insert(0, str(ROOT))
-        from tools import benchmark
+        from tools import benchmark, suite
 
         count = 1 if options.runs is None else options.runs
         benchmark.validate_count(count)
-    doctor(replay_only=command in ("verify", "plan-source", "verify-source"))
-    if command in ("design", "check", "docs", "status", "benchmark"):
-        check_docs(write=command == "status")
-    if command in ("design", "check", "test", "benchmark"):
-        run_tests()
-    if command in ("check", "benchmark"):
+        with suite.track(1, "design"):
+            doctor()
+            check_docs(write=False)
+            run_tests()
         benchmark.series(count)
+        return
+    doctor(replay_only=command in ("verify", "plan-source", "verify-source"))
+    if command in ("design", "docs", "status"):
+        check_docs(write=command == "status")
+    if command in ("design", "test"):
+        run_tests()
     if command in ("bootstrap", "proofs", "verify", "plan-source", "verify-source"):
         subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tools/native.py"), command],
                        check=True, cwd=ROOT)

@@ -17,6 +17,13 @@ from tools import predict_integration as prediction  # noqa: E402
 @unittest.skipUnless(sys.platform == "linux" and shutil.which("git", path=os.defpath),
                      "the optional offline predictor requires Linux Git")
 class Predictions(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        help_text = subprocess.run(["git", "merge-tree", "-h"], env=prediction.ENV,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
+        if b"--write-tree" not in help_text.stdout:
+            raise unittest.SkipTest("Git merge-tree --write-tree unavailable")
+
     def git(self, *args):
         return subprocess.check_output(["git", "-C", self.repo, *args], env=prediction.ENV,
                                        stderr=subprocess.PIPE, timeout=10).decode().strip()

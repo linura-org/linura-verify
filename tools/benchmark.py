@@ -56,13 +56,12 @@ def phase(name, **details):
         row.update(wall_ns=end - wall, cpu_ns=used - cpu)
 
 
-def collect(operation, *args):
+@contextmanager
+def collect(rows):
     """Do not append to an inherited snapshot of the coordinator's measurements."""
-    rows = []
     token = _active.set(rows)
     try:
-        operation(*args)
-        return rows
+        yield
     finally:
         _active.reset(token)
 

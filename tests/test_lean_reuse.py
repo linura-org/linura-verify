@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 from tools import benchmark, lean_reuse as reuse, native  # noqa: E402
 
 
+@unittest.skipUnless(sys.platform == "linux", "Linux diagnostic compiler workspaces")
 class DiagnosticCompilation(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()

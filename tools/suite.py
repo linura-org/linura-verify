@@ -1,19 +1,48 @@
 """Schedule the full suite's independent diagnostic builds on Linux."""
 
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from contextlib import contextmanager
 import multiprocessing
 import os
+from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic_ns
 
 from tools import benchmark, lean_reuse, native
 from tools.repository import require
 
+RESPONSIBILITIES = {
+    1: "Repository consistency, documentation and Python tests",
+    2: "Lean foundational proofs",
+    3: "Rust compilation, formatting, linting and tests",
+    4: "Source correspondence and extraction",
+    5: "Compiler lowering and composition",
+    6: "Admission, policy and trust verification",
+    7: "Parser, buffer, concurrency and persistence experiments",
+    8: "Independent replay, recovery and integration checks",
+}
+
+
+@contextmanager
+def track(number, job):
+    start = monotonic_ns()
+    label = f"Group {number} [{job}] {RESPONSIBILITIES[number]}"
+    print(f"{label} started", flush=True)
+    outcome = "failed"
+    try:
+        yield
+        outcome = "completed"
+    finally:
+        print(f"{label} {outcome} in {(monotonic_ns() - start) / 1e9:.3f}s", flush=True)
+
+
 # Declaration order is measurement order. Only these chains share outputs.
-GROUPS = (
-    "queue", "fifo", "progress", "i4", "i6", "admission", "release", "a1",
-    "ownership", "buffer", "parser", "sequences", "borrow", "allocation", "grid",
-    "f4", "f5", "stream", "meter", "monitor", "prefix",
-)
+JOBS = {
+    "queue": 7, "fifo": 7, "progress": 7, "i4": 6, "i6": 4, "admission": 6,
+    "release": 6, "a1": 4, "ownership": 7, "buffer": 7, "parser": 7, "sequences": 7,
+    "borrow": 7, "allocation": 7, "grid": 7, "f4": 5, "f5": 5, "stream": 7,
+    "meter": 7, "monitor": 7, "prefix": 7, "rust": 3, "foundations": 2,
+}
 AFTER = {"release": ("admission",), "f4": ("a1",), "f5": ("f4",)}
 
 
@@ -24,8 +53,10 @@ def workers():
     return min(int(value), len(os.sched_getaffinity(0)))
 
 
-def schedule(groups, after, capacity, submit):
+def schedule(groups, after, capacity, submit, completed):
     """Prioritize longer chains. Never unlock a successor on failure."""
+    require(not completed, "stale diagnostic results")
+    groups = tuple(groups)
     pending = set(groups)
     require(capacity > 0 and len(pending) == len(groups) and set(after) <= pending,
             "invalid diagnostic schedule")
@@ -39,7 +70,6 @@ def schedule(groups, after, capacity, submit):
         pending -= leaves
     queue = sorted(groups, key=depth.get, reverse=True)
     running = {}
-    completed = {}
     while queue or running:
         for group in queue.copy():
             if len(running) >= capacity:
@@ -53,10 +83,11 @@ def schedule(groups, after, capacity, submit):
         done, _ = wait(running, return_when=FIRST_COMPLETED)
         for future in done:
             group = running.pop(future)
-            name, rows = future.result()
+            name, rows, value, error = future.result()
             require(name == group, "mismatched diagnostic result")
-            completed[group] = rows
-    return [completed[group] for group in groups]
+            completed[group] = rows, value
+            if error is not None:
+                raise error
 
 
 def _exercise(name, compiler, root, out, env):
@@ -80,6 +111,16 @@ def _exercise(name, compiler, root, out, env):
         with benchmark.phase("s4.coverage"):
             release_checks.exercise(compiler, root, out / "assurance")
 
+    def rust():
+        run("cargo", "fmt", "--all", "--", "--check")
+        run("cargo", "clippy", "--frozen", "--workspace", "--all-targets", "--", "-D", "warnings")
+        for profile in ("debug", "release"):
+            flags = ["--release"] if profile == "release" else []
+            run("cargo", "test", "--workspace", "--frozen", *flags)
+            run("cargo", "build", "--workspace", "--frozen", *flags)
+            binary = Path(env["CARGO_TARGET_DIR"]) / profile / native.PACKAGE
+            native.check_corpus(f"Rust {profile}", run(binary, limit=native.CORPUS_BYTES))
+
     actions = {
         "queue": lambda: queue_schedule.exercise(compiler, root, out / "observed-queue", run),
         "fifo": lambda: fifo_checks.exercise(compiler, root, out / "fifo-history"),
@@ -100,25 +141,45 @@ def _exercise(name, compiler, root, out, env):
         "meter": lambda: meter.exercise(root, out / "meter", run),
         "monitor": lambda: meter_monitor.exercise(root, out / "meter-monitor", run),
         "prefix": lambda: prefix_log.exercise(compiler, root, out / "prefix-log"),
+        "rust": rust,
+        "foundations": lambda: native.proof_commands(compiler, root / "lean", out, "check"),
     }
-    require(tuple(actions) == GROUPS, "diagnostic inventory drift")
-    actions[name]()
+    require(tuple(actions) == tuple(JOBS), "diagnostic inventory drift")
+    return actions[name]()
 
 
 def _worker(group, compiler, root, out, env):
-    with TemporaryDirectory(dir=out) as home:
-        local = dict(env, HOME=home, TMPDIR=home, CARGO_HOME=home + "/cargo",
-                     CARGO_TARGET_DIR=home + "/target")
-        return group, benchmark.collect(_exercise, group, compiler, root, out, local)
+    rows = []
+    try:
+        with benchmark.collect(rows), track(JOBS[group], group), TemporaryDirectory(dir=out) as home:
+            local = dict(env, HOME=home, TMPDIR=home, CARGO_HOME=home + "/cargo",
+                         CARGO_TARGET_DIR=home + "/target")
+            # Producer and replay are outside the diagnostic reuse scope.
+            if group == "foundations":
+                with lean_reuse.activate(None):
+                    data = _exercise(group, compiler, root, out, local)
+            else:
+                _exercise(group, compiler, root, out, local)
+                data = None
+        return group, rows, data, None
+    except BaseException as error:
+        return group, rows, None, error
 
 
 def exercise(compiler, root, out, env):
     slots = workers()
     snapshot = lean_reuse.prepare(compiler, root, out)
-    # The single-threaded coordinator forks before any worker runs. No object
-    # paths or build results are accepted back from the jobs for reuse.
-    with lean_reuse.activate(snapshot), ProcessPoolExecutor(
-            max_workers=slots, mp_context=multiprocessing.get_context("fork")) as pool:
-        groups = schedule(GROUPS, AFTER, slots,
-                          lambda group: pool.submit(_worker, group, compiler, root, out, env))
-    benchmark.append_groups(groups)
+    completed = {}
+    # Only the trusted single-threaded coordinator forks. The foundation
+    # worker returns the original packet bytes after separate fresh replay.
+    try:
+        with lean_reuse.activate(snapshot), ProcessPoolExecutor(
+                max_workers=slots, mp_context=multiprocessing.get_context("fork")) as pool:
+            schedule(JOBS, AFTER, slots,
+                     lambda group: pool.submit(_worker, group, compiler, root, out, env), completed)
+    finally:
+        benchmark.append_groups(completed[name][0] for name in JOBS if name in completed)
+    require(completed.keys() == JOBS.keys(), "missing diagnostic result")
+    data = completed["foundations"][1]
+    require(type(data) is bytes and 0 < len(data) <= native.MAX_PACKET, "missing foundational packet")
+    return data
