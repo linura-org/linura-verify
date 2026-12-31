@@ -249,6 +249,8 @@ def validate_run(record):
     prefix_log.validate(observed)
     from tools import log_retry
     log_retry.validate(observed)
+    from tools import replicated_retry
+    replicated_retry.validate(observed)
     scaling.validate(observed)
     from tools import d3
     d3.validate(observed)

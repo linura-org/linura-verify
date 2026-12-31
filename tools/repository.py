@@ -122,6 +122,8 @@ def doctor(*, replay_only=False):
                  "lean/A4Check.lean", "lean/GraphReplay.lean", "tools/graph_replay.py", "tools/graph_checks.py",
                  "tests/test_graph_replay.py", "profiles/relay/lib.rs", "profiles/relay/common.rs",
                  "profiles/relay/correction.rs", "profiles/relay/charge.rs", "profiles/relay/refund.rs",
+                 "tools/replicated_retry.py", "lean/ReplicatedRetry.lean", "lean/ReplicatedRetryTests.lean",
+                 "tests/test_replicated_retry.py",
                  "tools/log_retry.py", "lean/LogRetry.lean", "lean/LogRetryTests.lean", "tests/test_log_retry.py",
                  "tools/prefix_log.py", "lean/PrefixLog.lean", "lean/PrefixLogTests.lean", "tests/test_prefix_log.py",
                  "tools/storage.py", "tests/test_storage.py", "tools/q14.py", "tools/incremental.py", "tests/test_q14.py",
