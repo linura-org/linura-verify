@@ -475,6 +475,8 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
         if tests:
             from tools import meter
             meter.prove(stage, build, checked, work, packet)
+            from tools import meter_monitor
+            meter_monitor.prove(stage, build, checked, work, packet)
             build("ReplayTests")
         if bridges is not None:
             for name in ENTRIES:
@@ -824,6 +826,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         meter_stream.exercise(root, out / "meter-stream", run)
         from tools import meter
         meter.exercise(root, out / "meter", run)
+        from tools import meter_monitor
+        meter_monitor.exercise(root, out / "meter-monitor", run)
         from tools import prefix_log
         prefix_log.exercise(compiler, root, out / "prefix-log")
         run("cargo", "fmt", "--all", "--", "--check")

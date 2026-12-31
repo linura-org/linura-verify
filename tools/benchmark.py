@@ -213,6 +213,8 @@ def validate_run(record):
     meter_stream.validate(observed)
     from tools.construction_checks import validate_measurement
     validate_measurement(observed)
+    from tools import meter_monitor
+    meter_monitor.validate(observed)
     from tools import decoder_checks
     decoder_checks.validate_measurement(observed)
     from tools import image_imports
