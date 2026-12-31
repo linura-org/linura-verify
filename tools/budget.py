@@ -15,6 +15,7 @@ from tools.repository import require  # noqa: E402
 
 FORMAT = "linura-verify.budget/v1"
 JOINT = "linura-verify.budget/v2"
+SCOPED = "linura-verify.budget/v3"
 RSS = "max_process_rss_kib"
 MAX_BYTES = 65536
 
@@ -28,14 +29,16 @@ def read_budget(path):
     except ValueError:
         raise ValueError("invalid budget JSON") from None
     fields = {"format", "runs", "environment", "phases"}
-    require(type(limits) is dict and limits.get("format") in (FORMAT, JOINT), "unknown budget")
-    if limits["format"] == JOINT:
+    require(type(limits) is dict and limits.get("format") in (FORMAT, JOINT, SCOPED), "unknown budget")
+    joint = limits["format"] in (JOINT, SCOPED)
+    if joint:
         fields.add("max_misses")
+    if limits["format"] == SCOPED:
+        fields.add("expected_details")
     require(fields <= limits.keys() <= fields | {RSS},
             "invalid budget fields or version")
     benchmark.validate_count(limits["runs"])
 
-    joint = limits["format"] == JOINT
     if joint:
         require(type(limits["max_misses"]) is int and 0 <= limits["max_misses"] < limits["runs"],
                 "invalid joint allowance")
@@ -47,6 +50,13 @@ def read_budget(path):
         ceiling(limits[RSS])
     phases = limits["phases"]
     require(type(phases) is dict and phases, "missing phase budgets")
+    if limits["format"] == SCOPED:
+        # Pin the whole run even for a ceiling on just one child phase.
+        # Other phases can be required as controls without their own timing limits.
+        details = limits["expected_details"]
+        require(type(details) is dict and {"suite", *phases} <= details.keys()
+                and all(name.strip() and type(values) is dict for name, values in details.items()),
+                "expected complete details for suite and every budgeted phase")
     has_limit = False
     for name, metrics in phases.items():
         require(name and type(metrics) is dict and metrics and metrics.keys() <= {"wall_ns", "cpu_ns"},
@@ -68,7 +78,8 @@ def read_budget(path):
 def measure(path):
     limits, digest = read_budget(path)
     summary, samples = benchmark.validated_series(limits["runs"], expected_environment=limits["environment"],
-                                                  required_phases=limits["phases"])
+                                                  required_phases=limits["phases"],
+                                                  expected_details=limits.get("expected_details"))
     # Preserve run identity across all phases. Independent percentiles lose
     # the distinction between coincident and disjoint spikes.
     rows = [{row["phase"]: row for row in sample["measurements"]} for sample in samples]
@@ -104,9 +115,12 @@ def measure(path):
         exceeded |= peak > limits[RSS]
     report = dict(format=limits["format"], diagnostic_only=True, budget_sha256=digest,
                   environment=summary["environment"], runs=summary["runs"], results=results, exceeded=exceeded)
-    if limits["format"] == JOINT:
+    if limits["format"] in (JOINT, SCOPED):
         report.update(missed_runs=sorted(missed), max_misses=limits["max_misses"],
                       exceeded=exceeded or len(missed) > limits["max_misses"])
+    if limits["format"] == SCOPED:
+        # The series checks all runs before returning. Report the observed projection.
+        report["observed_details"] = {name: rows[0][name]["details"] for name in limits["expected_details"]}
     return report
 
 

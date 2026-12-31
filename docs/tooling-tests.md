@@ -8,7 +8,8 @@ class fixtures. Larger groups by case count enter the queue first. The
 coordinator prints the reports in discovery order. Output a test writes
 directly to the console can interleave with other tests.
 
-Linux uses at most three workers and respects CPU affinity. Set
+Linux uses at most three workers, subject to the same CPU affinity and
+CPU and memory limits as the [native scheduler](offline-schedule.md). Set
 `LINURA_VERIFY_JOBS=1` for serial execution or choose `2` or `3`.
 Other platforms use the serial path. Each Linux worker inherits a snapshot
 of discovery and can execute multiple groups. Tests must clean up process

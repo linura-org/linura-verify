@@ -6,11 +6,12 @@ import io
 import os
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools import tooling_tests as tooling  # noqa: E402
+from tools import suite, tooling_tests as tooling  # noqa: E402
 
 
 def group():
@@ -200,8 +201,22 @@ class SchedulingTests(unittest.TestCase):
             with patch.object(sys, "platform", "win32"):
                 self.assertEqual(tooling.capacity(), 1)
             with patch.object(sys, "platform", "linux"), patch.object(
-                    os, "sched_getaffinity", create=True, return_value={1, 2}):
+                    os, "sched_getaffinity", create=True, return_value={1, 2}), patch.object(
+                    os, "sysconf", create=True, return_value=131072), patch.object(
+                    suite, "capacity", side_effect=lambda cpus, *_: cpus):
                 self.assertEqual(tooling.capacity(), 2)
+
+    def test_linux_worker_limits(self):
+        with TemporaryDirectory() as directory, patch.object(sys, "platform", "linux"), \
+                patch.dict(os.environ, LINURA_VERIFY_JOBS="3"), \
+                patch.object(os, "sched_getaffinity", create=True, return_value=set(range(8))), \
+                patch.object(os, "sysconf", create=True, return_value=131072), \
+                patch.object(suite, "Path", return_value=Path(directory)):
+            self.assertEqual(tooling.capacity(), 3)
+            (Path(directory) / "cpu.max").write_text("200000 100000", encoding="ascii")
+            self.assertEqual(tooling.capacity(), 2)
+            (Path(directory) / "memory.max").write_text(str(4 << 30), encoding="ascii")
+            self.assertEqual(tooling.capacity(), 1)
 
 
 if __name__ == "__main__":

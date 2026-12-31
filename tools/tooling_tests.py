@@ -14,11 +14,13 @@ from tools.repository import require
 
 
 def capacity():
+    if sys.platform.startswith("linux") and hasattr(os, "sched_getaffinity"):
+        from tools.suite import workers
+
+        return workers()
     raw = os.environ.get("LINURA_VERIFY_JOBS", "3")
     require(raw in ("1", "2", "3"), "LINURA_VERIFY_JOBS must be 1, 2 or 3")
-    if not sys.platform.startswith("linux") or not hasattr(os, "sched_getaffinity"):
-        return 1
-    return min(int(raw), len(os.sched_getaffinity(0)))
+    return 1
 
 
 def _cases(suite):
