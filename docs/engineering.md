@@ -59,6 +59,8 @@ Each run reports the transitive axioms for each root. The two claim records cove
 
 [STATUS.md](../STATUS.md) reports the design inventory, including experimental replay coverage and outstanding qualification work. It is reproducible from the registry and design tables. The CI badge links to the workflow on `main`. A branch's check results belong to its PR. A missing workflow result carries no assurance.
 
+Use the [queue overlap scan](queue-overlap.md) to review shared paths, stacked changes and competing decision numbers across open PRs. Refresh it after every change to the queue or main.
+
 The registry records the dependencies among proposed claims. The trust entries identify assumptions to audit. They grant no authority. Its design-only format rejects proof or release promotions. The evidence format in S0 must bind a claim to the exact artifact, configuration, semantics, dependencies, checker, policy and reviewed proof before any such promotion.
 
 ## Replay measurements
