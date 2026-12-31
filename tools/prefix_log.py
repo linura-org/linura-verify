@@ -96,4 +96,6 @@ def exercise(compiler, root, work):
         controls()
     from tools import log_retry
     log_retry.exercise(work, stage, build, execute)
+    from tools import replicated_retry
+    replicated_retry.exercise(work, stage, build, execute)
     print(f"Log recovery matched {count} crash schedules.", flush=True)
