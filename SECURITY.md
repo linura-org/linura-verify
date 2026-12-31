@@ -48,6 +48,8 @@ Treat [historical trust paths](docs/decisions/0068-trust-paths.md) as diagnostic
 
 The [ownership experiment](docs/decisions/0049-owned-buffer.md) runs only the reviewed safe buffer, local driver and deliberate transfer and cleanup faults. Keep the sources under checkout control. Assume normal return and nonpanicking destructors. Drop logs cannot authorize an arbitrary destructor or establish safety on unwind.
 
+The [partial construction experiment](docs/decisions/0069-partial-buffer.md) injects a typed unwind only in its reviewed Rust client. It assumes nonpanicking destructors and models abort without terminating a process. Reject a missing or repeated release even when the ordinary result agrees. Unknown exits and abort supply no cleanup guarantee.
+
 The [buffer checks](docs/decisions/0041-fixed-buffer.md) run only the reviewed pair of Rust files and two local fault variants. Keep the fixture directory and build inputs under consumer control. The model, corpus and address observations give no authority to run another implementation or certify unsafe code.
 
 The [binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.

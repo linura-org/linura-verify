@@ -172,6 +172,8 @@ def validate_run(record):
                 "q14.interrupted", "q14.revoked", "q14.false_result", "s4.coverage"}
     required.update(("f4.lower", "f4.controls", "f4.replay"))
     require(required <= observed.keys(), "missing baseline phase")
+    from tools import partial_buffer
+    partial_buffer.validate(observed)
     from tools import owned_buffer
     owned_buffer.validate(observed)
     from tools import fixed_buffer
