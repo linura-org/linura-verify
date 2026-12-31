@@ -1,4 +1,4 @@
-# 0086 - Compare compiled and restored artifacts by bytes
+# 0087 - Compare compiled and restored artifacts by bytes
 
 A restored build object cannot be treated as equivalent because its manifest or identity matches a compiled object. The comparison must inspect the materialized files produced by the two independent paths.
 
