@@ -33,7 +33,7 @@ def _digest(data: bytes) -> str:
 
 
 def _hex_digest(value: Any, label: str) -> str:
-    if type(value) is not str or len(value) != 64:
+    if type(value) is not str or len(value) != 64 or value != value.lower():
         _fail(f"invalid {label} digest")
     try:
         int(value, 16)
@@ -147,12 +147,24 @@ def _check_manifest(obj: dict[str, Any]) -> None:
             _fail("relocation proof is stale or its target changed")
 
 
+def manifest_root(objects, *, entry: str, startup=(), load_base: int = LOAD_ALIGNMENT) -> str:
+    """Return a consumer-owned commitment before linking the candidate."""
+    if type(objects) is not tuple or type(startup) is not tuple:
+        _fail("invalid manifest commitment inputs")
+    if type(entry) is not str or not entry:
+        _fail("invalid entry")
+    if type(load_base) is not int:
+        _fail("invalid load address")
+    return _manifest_root(objects, entry, load_base, startup)
+
+
 def link(objects, *, entry: str, startup=(), load_base: int = LOAD_ALIGNMENT):
     """Link reviewed objects into a deterministic image, without executing it."""
-    objects = tuple(objects)
-    if not 0 < len(objects) <= MAX_OBJECTS:
+    if type(objects) is not tuple or not 0 < len(objects) <= MAX_OBJECTS:
         _fail("invalid object count")
-    startup = _text_tuple(tuple(startup), "requested startup dependencies")
+    if type(startup) is not tuple:
+        _fail("invalid requested startup dependencies")
+    startup = _text_tuple(startup, "requested startup dependencies")
     if type(entry) is not str or not entry:
         _fail("invalid entry")
     if type(load_base) is not int or load_base < MIN_LOAD or load_base >= MAX_LOAD or load_base % LOAD_ALIGNMENT:
@@ -295,12 +307,14 @@ def main(argv=None):
     data = _read_bounded_regular_file(args.path)
     relation = _digest(data)
     obj = object_manifest(args.path.name, data, relation, exports=(args.path.name,))
+    expected_manifest_root = manifest_root(
+        (obj,), entry=obj["name"], startup=(), load_base=LOAD_ALIGNMENT)
     linked = link((obj,), entry=obj["name"], startup=())
     print(json.dumps(load(
         linked,
         expected_roots=(obj["object_sha256"],),
         expected_relations=(obj["relation"],),
-        expected_manifest_root=linked["manifest_root"],
+        expected_manifest_root=expected_manifest_root,
     ), sort_keys=True))
 
 if __name__ == "__main__":

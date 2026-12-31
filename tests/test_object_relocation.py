@@ -16,6 +16,15 @@ LEAF_ROOT = sha256(b"\0" * 16).hexdigest()
 CALLEE_ROOT = sha256(b"ret").hexdigest()
 
 
+def independent_pins(obj, *, entry, startup, load_base):
+    return dict(
+        expected_roots=(obj["object_sha256"],),
+        expected_relations=(obj["relation"],),
+        expected_manifest_root=object_relocation.manifest_root(
+            (obj,), entry=entry, startup=startup, load_base=load_base),
+    )
+
+
 def sample():
     return object_relocation.object_manifest(
         "leaf", b"\0" * 16, RELATION, exports=("entry",),
@@ -28,7 +37,7 @@ class RelocationTests(unittest.TestCase):
     def test_link_and_load_preserve_exact_roots(self):
         obj = sample()
         linked = object_relocation.link((obj,), entry="entry", startup=("crt0",), load_base=0x4000)
-        result = object_relocation.load(linked, expected_roots=(obj["object_sha256"],), expected_relations=(RELATION,), expected_manifest_root=linked["manifest_root"])
+        result = object_relocation.load(linked, expected_roots=(obj["object_sha256"],), expected_relations=(RELATION,), expected_manifest_root=object_relocation.manifest_root((obj,), entry="entry", startup=("crt0",), load_base=0x4000))
         self.assertEqual(result["entry"], "entry")
         self.assertEqual(int.from_bytes(linked["image"][:8], "little"), 0x4000)
 
@@ -66,7 +75,7 @@ class RelocationTests(unittest.TestCase):
         linked = object_relocation.link((obj,), entry="entry", startup=("crt0",))
         with self.assertRaisesRegex(ValueError, "identity"):
             object_relocation.load(linked, expected_roots=("0" * 64,), expected_relations=(RELATION,),
-                                   expected_manifest_root=linked["manifest_root"])
+                                   expected_manifest_root=object_relocation.manifest_root((obj,), entry="entry", startup=("crt0",), load_base=0x1000))
 
     def test_load_requires_independent_nonempty_pins(self):
         obj = sample()
@@ -83,8 +92,7 @@ class RelocationTests(unittest.TestCase):
             startup=("crt0",),
         )
         linked = object_relocation.link((obj,), entry="entry", startup=("crt0",), load_base=0x4000)
-        pins = dict(expected_roots=linked["object_roots"], expected_relations=linked["relations"],
-                    expected_manifest_root=linked["manifest_root"])
+        pins = dict(**independent_pins(obj, entry="entry", startup=("crt0",), load_base=0x4000))
         variants = [
             object_relocation.link((obj,), entry="alternate", startup=("crt0",), load_base=0x4000),
             object_relocation.link((obj,), entry="entry", startup=("crt0",), load_base=0x5000),
