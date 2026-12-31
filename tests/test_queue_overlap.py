@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -71,8 +72,9 @@ class History(unittest.TestCase):
         self.git("update-ref", "refs/remotes/origin/" + branch, oid)
         return oid
 
-    def cli(self, rows, base=None):
-        return subprocess.run([sys.executable, "-I", "-B", scan.__file__, REPO, base or self.base],
+    def cli(self, rows, base=None, prepare=False):
+        options = ["--prepare"] if prepare else []
+        return subprocess.run([sys.executable, "-I", "-B", scan.__file__, *options, REPO, base or self.base],
                               input=json.dumps(rows), cwd=self.root, capture_output=True,
                               text=True, timeout=20)
 
@@ -149,3 +151,237 @@ class History(unittest.TestCase):
         a = self.commit("one", {"one": "x"}, self.base)
         with patch.object(scan, "MAX_COMMITS", 0), self.assertRaisesRegex(ValueError, "too many"):
             scan.scan(self.root, REPO, self.base, [row(1, "one", a)])
+
+    def future(self, count):
+        if sys.platform != "linux" or not shutil.which("timeout", path=os.defpath):
+            self.skipTest("requires Linux with GNU timeout")
+        if b"--write-tree" not in subprocess.run(
+                ["git", "merge-tree", "-h"], env=scan.ENV, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, timeout=10).stdout:
+            self.skipTest("requires Linux Git with merge-tree --write-tree")
+        rows = []
+        for n in range(1, count + 1):
+            name = f"branch-{n}"
+            program = f"from pathlib import Path\nPath({str(self.root / 'ran')!r}).touch()"
+            rows.append(row(n, name, self.commit(name, {name + ".py": program}, self.base)))
+        return rows
+
+    def test_two_parallel_workers_check_disjoint_squashes_in_fifo_order(self):
+        rows = self.future(7)
+        main = self.commit("main", {"landed.py": "x = 0"}, self.base)
+        before = self.git("show-ref"), self.git("count-objects", "-v"), self.git("write-tree")
+        pair = threading.Barrier(2, timeout=10)
+        compare = scan.preflight
+
+        def simultaneous(*args):
+            pair.wait()
+            return compare(*args)
+
+        with patch.object(scan, "preflight", side_effect=simultaneous) as calls:
+            report = scan.scan(self.root, REPO, main, rows, test_later=True)
+        self.assertEqual(calls.call_count, 4)
+        cli = self.cli(rows, main, prepare=True)
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout), report)
+        self.assertTrue(report["advisory_only"])
+        self.assertEqual(report["queue"], rows)
+        self.assertEqual(before, (self.git("show-ref"), self.git("count-objects", "-v"), self.git("write-tree")))
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        outcomes = [item["preparation"] for item in report["candidates"]]
+        self.assertEqual(outcomes[:2], [dict(status="deferred", reason="fifo_forecast")] * 2)
+        self.assertEqual(outcomes[-1], dict(status="deferred", reason="batch_limit"))
+        for candidate, result in zip(rows[2:6], outcomes[2:6], strict=True):
+            self.assertEqual(result["status"], "checked")
+            self.assertEqual(result["tree"], self.git("merge-tree", "--write-tree", main, candidate[3]))
+            self.assertEqual(result["checks"], dict(python_files=2, decision_numbers=1, diff_check="clean"))
+        self.assertFalse((self.root / "ran").exists())
+
+    def test_turn_reaches_late_workers_through_cli(self):
+        rows = self.future(8)
+        with patch.dict(os.environ, LINURA_QUEUE_TURN="6"):
+            result = self.cli(rows, self.base, prepare=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["preparation_turn"], 6)
+        self.assertEqual([x.get("wave") for x in report["candidates"]],
+                         [None, None, 1, 2, 2, None, None, 1])
+        self.assertEqual(report["candidates"][-1]["preparation"]["status"], "checked")
+        with patch.dict(os.environ, LINURA_QUEUE_TURN="0"):
+            invalid = self.cli(rows, self.base, prepare=True)
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertEqual(invalid.stdout, "")
+
+    def test_overlaps_stacks_and_numeric_collisions_defer_before_work(self):
+        rows = self.future(2)
+        head = self.commit("late", {"second": "x"}, self.base)
+        rows.extend([
+            row(3, "early", self.commit("early", {"third": "y"}, head)),
+            row(4, "late", head),
+            row(5, "forward", self.commit("forward", {"fourth": "z"}, rows[0][3])),
+            row(6, "overlap", self.commit("overlap", {"branch-2.py": "shared"}, self.base)),
+            row(7, "adr", self.commit("adr", {"docs/decisions/02-change.md": "one"}, self.base)),
+            row(8, "other", self.commit("other", {"docs/decisions/2-other.md": "two"}, self.base)),
+            row(9, "free", self.commit("free", {"available": "free"}, self.base)),
+        ])
+        with patch.object(scan, "preflight", wraps=scan.preflight) as worker:
+            report = scan.scan(self.root, REPO, self.base, rows, test_later=True)
+        worker.assert_called_once_with(self.root, self.base, rows[-1], self.base)
+        outcomes = [item["preparation"] for item in report["candidates"]]
+        self.assertEqual([x["reason"] for x in outcomes[2:-1]],
+                         ["stack", "stack", "stack", "shared_path", "decision_collision", "decision_collision"])
+        self.assertEqual(outcomes[-1]["status"], "checked")
+
+    def test_bad_candidates_block_locally_without_hiding_disjoint_work(self):
+        rows = self.future(2)
+        main = self.commit("main", {"common": "landed"}, self.base)
+        for n, files in enumerate([{"common": "conflict"}, {"bad.py": "def syntax("},
+                                   {"too_big": "x" * (1 << 20)}, {"clean.py": "x = 1"}], 3):
+            rows.append(row(n, str(n), self.commit(str(n), files, self.base)))
+        cli = self.cli(rows, main, prepare=True)
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertNotIn("def syntax(", cli.stdout + cli.stderr)
+        results = [item["preparation"] for item in json.loads(cli.stdout)["candidates"][2:]]
+        self.assertEqual(results[:3], [dict(status="blocked", reason=reason)
+                                       for reason in ("conflict", "python_syntax", "blob_limit")])
+        self.assertEqual(results[3]["status"], "checked")
+
+    def test_combined_blob_exceeds_limit_even_when_both_inputs_fit(self):
+        rows = self.future(2)
+        ancestor = self.commit("shared", {"file": "first\ncenter\nlast"}, self.base)
+        half = "x" * (1 << 19)
+        main = self.commit("main", {"file": half + "\ncenter\nlast"}, ancestor)
+        head = self.commit("other", {"file": "first\ncenter\n" + half}, ancestor)
+        rows.append(row(3, "other", head))
+        report = scan.scan(self.root, REPO, main, rows, test_later=True)
+        self.assertEqual(report["candidates"][2]["preparation"], dict(status="blocked", reason="blob_limit"))
+
+    def test_stale_pin_anywhere_stops_second_pair_and_discards_first(self):
+        rows = self.future(7)
+        compare = scan.preflight
+        for branch in ("main", "branch-1", "branch-3", "branch-7"):
+            ref = "refs/remotes/origin/" + branch
+            previous = self.git("rev-parse", ref)
+
+            def race(repo, base, item, ancestor):
+                answer = compare(repo, base, item, ancestor)
+                if item[0] == 3:
+                    self.git("update-ref", ref, rows[1][3])
+                return answer
+
+            with self.subTest(branch=branch), patch.object(scan, "preflight", side_effect=race) as work:
+                with self.assertRaisesRegex(ValueError, "stale queue"):
+                    scan.scan(self.root, REPO, self.base, rows, test_later=True)
+                self.assertEqual(work.call_count, 2)
+            self.git("update-ref", ref, previous)
+
+    def test_worker_timeout_or_failure_never_returns_a_partial_report(self):
+        rows = self.future(5)
+        for error in (subprocess.TimeoutExpired("worker", 60), subprocess.CalledProcessError(1, "worker")):
+            with patch.object(scan, "preflight", side_effect=error) as work:
+                with self.assertRaises(type(error)):
+                    scan.scan(self.root, REPO, self.base, rows, test_later=True)
+                self.assertLessEqual(work.call_count, 2)
+
+    @unittest.skipUnless(all(shutil.which(x) for x in ("bash", "jq", "timeout")), "Linux workflow tools")
+    def test_workflow_discards_remote_changes_even_with_unchanged_local_refs(self):
+        rows = self.future(3)
+        self.git("checkout", "-q", "--detach", self.base)
+        tools = Path(scan.__file__).resolve().parent
+        (self.root / "tools").symlink_to(tools, target_is_directory=True)
+        workflow = (tools.parent / ".github/workflows/queue-overlap.yml").read_text(encoding="utf-8")
+        script = workflow.split("run: |\n", 1)[1]
+        api = r"""
+        gh() {
+          case "$2" in
+            */git/ref/heads/main)
+              if test -f "$RUNNER_TEMP/report"; then echo "$AFTER_BASE"; else git rev-parse HEAD; fi ;;
+            */pulls\?*)
+              if test -f "$RUNNER_TEMP/report"; then cat remote-after; else cat remote-before; fi ;;
+            *) return 1 ;;
+          esac
+        }
+        """
+
+        def snapshot(name, items):
+            (self.root / name).write_text("".join(json.dumps(item) + "\n" for item in items))
+
+        snapshot("remote-before", rows)
+        for base, after in ((self.base, rows), (self.base, rows[1:]), (rows[1][3], rows)):
+            snapshot("remote-after", after)
+            with tempfile.TemporaryDirectory() as temp:
+                result = subprocess.run(["bash", "-c", api + script], cwd=self.root, timeout=30,
+                                        env=dict(scan.ENV, RUNNER_TEMP=temp, GITHUB_REPOSITORY=REPO,
+                                                 AFTER_BASE=base), capture_output=True, text=True)
+                self.assertTrue((Path(temp) / "report").exists())
+            if base == self.base and rows == after:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = json.loads(result.stdout.splitlines()[1])
+                self.assertEqual(report["candidates"][2]["preparation"]["status"], "checked")
+            else:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+
+
+class Scheduling(unittest.TestCase):
+    def plan(self, changes, turn=1):
+        changed = dict(enumerate(({"front"}, {"next"}, *changes), start=1))
+        rows = [row(n, f"pr-{n}", f"{n:040x}") for n in changed]
+        answers = [dict(number=n, contains_heads=[], reversed_dependencies=[],
+                        shared_with_earlier=[[i, len(files & changed[i])] for i in range(1, n)
+                                             if files & changed[i]]) for n, files in changed.items()]
+        scan.annotate_dependencies(answers, changed)
+        batches = scan.schedule(rows, answers, [], turn)
+        return [[item["number"] for _, item in batch] for batch in batches], answers
+
+    def test_related_implementations_tests_and_generated_outputs_are_not_independent(self):
+        for first, later, reason in (
+                ("tools/benchmark.py", "tools/budget.py", "semantic_dependency"),
+                ("tools/replay.py", "tests/test_trust.py", "semantic_dependency"),
+                ("lean/HelperLifetime.lean", "tools/helper_lifetime.py", "semantic_dependency"),
+                ("tools/new_profile.py", "tests/test_new_profile.py", "semantic_dependency"),
+                ("tools/predict_build.py", ".github/workflows/forecast.yml", "semantic_dependency"),
+                ("contracts/claims.json", "docs/badges/stage.svg", "generated_output"),
+                ("docs/qualification.md", "STATUS.md", "generated_output"),
+                ("crates/arithmetic-fixtures/Cargo.toml", "Cargo.lock", "generated_output"),
+                ("lean/SliceBounds.lean", "tools/incremental_build.py", "generated_output")):
+            with self.subTest(first=first):
+                batches, answers = self.plan([{first}, {later}, {"free"}])
+                self.assertEqual(batches, [[3, 5]])
+                self.assertEqual(answers[3]["preparation"], dict(status="deferred", reason=reason))
+                self.assertEqual(answers[2]["chain_length"], 2)
+
+    def test_critical_chain_ranks_before_independent_work_without_reordering_queue(self):
+        changes = [{"old"}, {"single"}, {"extra"}, {"parent"}, {"parent", "child"}, {"child"}]
+        batches, answers = self.plan(changes)
+        self.assertEqual(batches, [[3, 6], [4, 5]])
+        self.assertEqual([x["number"] for x in answers], list(range(1, 9)))
+        self.assertEqual([x["chain_length"] for x in answers[5:]], [3, 2, 1])
+        self.assertEqual(answers[5]["wave"], 1)
+        self.assertEqual(answers[6]["preparation"]["reason"], "shared_path")
+
+    def test_exclusive_resources_cannot_share_a_wave_or_starve(self):
+        changes = [{f"lean/X{i}.lean"} for i in range(96)] + [{"profiles/z/mod.rs"}, {"crates/y/a.rs"}]
+        seen = set()
+        for turn in range(1, 99):
+            batches, answers = self.plan(changes, turn)
+            self.assertEqual(batches[0][0], turn + 2)
+            self.assertEqual(len(batches), 2)
+            for batch in batches:
+                self.assertEqual(len(batch), 2)
+                self.assertEqual({tuple(answers[n-1]["resources"]) for n in batch}, {("rust",), ("lean",)})
+                seen.update(batch)
+        self.assertEqual(seen, set(range(3, 101)))
+        jobs, items = self.plan(changes[:3])
+        self.assertEqual(jobs, [[3], [4]])
+        self.assertEqual(items[4]["preparation"]["reason"], "resource_limit")
+        for bad in (False, 0, -1, 2**53):
+            with self.assertRaises(ValueError):
+                self.plan(changes[:1], bad)
+
+    def test_stacked_dependency_counts_only_in_the_permitted_direction(self):
+        _, answers = self.plan([{"a"}, {"b"}, {"c"}])
+        answers[2]["contains_heads"] = [5]
+        answers[2]["reversed_dependencies"] = [5]
+        answers[3]["contains_heads"] = [3]
+        scan.annotate_dependencies(answers, {row["number"]: set() for row in answers})
+        self.assertEqual([x["chain_length"] for x in answers[2:]], [2, 1, 1])

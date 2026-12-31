@@ -97,8 +97,13 @@ def rejection(status, raw, expected):
 
 
 def check_controls(work, env):
+    compile_controls(work, env, CONTROLS)
+
+
+def compile_controls(work, env, controls):
+    require(list(controls) == list(CONTROLS), "incomplete lifetime controls")
     path = work / "control.rs"
-    for label, code in CONTROLS.items():
+    for label, code in controls.items():
         path.write_text(code, encoding="ascii")
         output = work / (label + ".rmeta")
         args = ["rustc", "--edition=2024", "--target", native.HOST, "--error-format=json",

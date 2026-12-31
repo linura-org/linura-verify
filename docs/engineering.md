@@ -14,6 +14,7 @@ The [decision on independent replay](decisions/0001-replay.md) explains why proo
 | VS Code and recommended extensions | Optional local editing | Keep settings portable. No task runs when a folder opens. |
 | Rust 1.101.0 | Rust 2024 fixtures, Cargo, standard library, rustfmt and Clippy | [Toolchain pin](../rust-toolchain.toml), [workspace](../Cargo.toml), [lockfile](../Cargo.lock) and [upstream licensing](https://github.com/rust-lang/rust/tree/1.101.0). No external crates. |
 | Lean 4.37.1 | M0 semantics, model proofs and fixture checks | [Release pin](../lean-toolchain), [Linux archive digest](../tools/lean-linux.sha256) and [upstream licensing](https://github.com/leanprover/lean4/tree/v4.37.1). No Lake packages or plugins. |
+| Clang and LLD 23.1.3 | [Buffer ABI](decisions/0078-buffer-abi.md) build only | Both ship in the pinned Linux Lean archive. Verify [individual digests](../tools/buffer_abi.py) and review the archive’s `LICENSES` file (Apache 2.0 with LLVM exceptions) on upgrades. The GNU host provides startup objects, glibc and `libgcc_s`. |
 | Replay isolation | Linux Landlock ABI 3 or newer and the host `libseccomp.so.2` with clone3 support | [Worker controls](decisions/0005-model-replay.md#isolation-and-disagreements). Use the distribution security updates for the kernel and libseccomp. No fallback to unrestricted replay. |
 | Host tools | Linux x86-64, glibc, system linker and C toolchain. Setup also uses rustup, curl, GNU tar and zstd. | Hosted checks use Ubuntu 24.04. Record the runner image and compiler versions. Local installations must supply the host tools. |
 
@@ -59,7 +60,7 @@ Each run reports the transitive axioms for each root. The two claim records cove
 
 [STATUS.md](../STATUS.md) reports the design inventory, including experimental replay coverage and outstanding qualification work. It is reproducible from the registry and design tables. The CI badge links to the workflow on `main`. A branch's check results belong to its PR. A missing workflow result carries no assurance.
 
-Use the [queue overlap scan](queue-overlap.md) to review shared paths, stacked changes and competing decision numbers across open PRs. Refresh it after every change to the queue or main.
+Use the [queue overlap scan](queue-overlap.md) to review shared paths, stacked changes and competing decision numbers across open PRs. Its parallel preparation mode checks independent later heads against the same main. Refresh it after every change to the queue or main.
 
 The registry records the dependencies among proposed claims. The trust entries identify assumptions to audit. They grant no authority. Its design-only format rejects proof or release promotions. The evidence format in S0 must bind a claim to the exact artifact, configuration, semantics, dependencies, checker, policy and reviewed proof before any such promotion.
 
