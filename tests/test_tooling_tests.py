@@ -104,6 +104,68 @@ class SchedulingTests(unittest.TestCase):
         self.assertEqual(tooling.check(expected, [report], io.StringIO()), 1)
         self.assertIn("fixture platform", report.log)
 
+    def test_partial_worker_report_without_setup_skip_fails(self):
+        suite = group()
+        expected = tooling.inventory([suite])
+        report = tooling.exercise(0, suite)
+        partial = replace(report, started=report.started[:1], finished=report.finished[:1])
+        for bad in (partial, replace(partial, skipped=1)):
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                tooling.check(expected, [bad], io.StringIO())
+
+    def test_class_setup_skip_cannot_hide_a_neighbour_or_partial_class(self):
+        class Optional(unittest.TestCase):
+            @classmethod
+            def setUpClass(cls):
+                raise unittest.SkipTest("optional tool unavailable")
+
+            def test_one(self):
+                self.fail()
+
+            def test_two(self):
+                self.fail()
+
+        left, right = group(), group()
+        suite = unittest.TestSuite([left, unittest.defaultTestLoader.loadTestsFromTestCase(Optional)])
+        # Use another module for the trailing fixture so test ids stay unique.
+        for test in right:
+            type(test).__module__ = "other_module"
+        suite.addTest(right)
+        expected = tooling.inventory([suite])
+        report = tooling.exercise(0, suite)
+        self.assertEqual(tooling.check(expected, [report], io.StringIO()), 1)
+        self.assertEqual(report.started, expected[0][:2] + expected[0][4:])
+        self.assertIn("optional tool unavailable", report.log)
+        ((position, fixture),) = report.setup_skips
+        self.assertEqual(position, 2)
+        for bad in (replace(report, started=report.started[:-1], finished=report.finished[:-1]),
+                    replace(report, skipped=0), replace(report, setup_skips=()),
+                    replace(report, setup_skips=((2, "setUpClass (another.Class)"),)),
+                    replace(report, setup_skips=((2, fixture.replace("setUpClass", "tearDownClass")),)),
+                    replace(report, setup_skips=((2, fixture), (2, fixture)), skipped=2),
+                    replace(report, setup_skips=((3, fixture),),
+                            started=expected[0][:3] + expected[0][4:], finished=expected[0][:3] + expected[0][4:])):
+            with self.assertRaises(ValueError):
+                tooling.check(expected, [bad], io.StringIO())
+
+    def test_module_setup_skip_accounts_for_each_class_without_inventing_runs(self):
+        module = MagicMock()
+        module.setUpModule.side_effect = unittest.SkipTest("optional platform")
+        first, second = group(), group()
+        for test in (*first, *second):
+            type(test).__module__ = "optional_module"
+        for test in second:
+            type(test).__qualname__ = "OtherFixture"
+        optional = unittest.TestSuite([first, second])
+        suite = unittest.TestSuite([unittest.TestSuite([optional, group()])])
+        stream = io.StringIO()
+        with patch.dict(sys.modules, optional_module=module):
+            tooling.run(suite, stream)
+        module.setUpModule.assert_called_once()
+        self.assertIn("optional platform", stream.getvalue())
+        self.assertIn("Ran 2 tests in", stream.getvalue())
+        self.assertIn("discovered=6, skipped=1", stream.getvalue())
+
     def test_serial_and_parallel_exercise_the_same_groups(self):
         # Exercise the submission protocol without nesting a second pool
         # inside a worker or overriding the caller's serial resource limit.

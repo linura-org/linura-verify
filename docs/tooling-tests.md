@@ -19,10 +19,16 @@ The coordinator checks each started and finished test against the ordered
 inventory and requires a successful unittest result for every group.
 Duplicate names, split module fixtures, missing or reordered observations,
 fixture errors, test failures and lost workers fail the run. Normal unittest
-skips remain visible in the report. The design examples start only after
-all reports pass. Native verification, replay and trust audits retain their
-own gates. The tooling timings exclude these later stages and cannot
-establish release qualification or end-to-end throughput.
+skips remain visible in the report. A skipped class or module setup
+accounts only for the contiguous cases in that fixture at its position in
+discovery. The summary distinguishes discovered cases from the number
+that started. The skipped count follows unittest and includes one skip
+per skipped setup.
+
+The design examples start only after all reports pass. Native verification,
+replay and trust audits retain their own gates. The tooling timings exclude
+these later stages and cannot establish release qualification or end-to-end
+throughput.
 
 To compare both modes on the same checkout, run
 

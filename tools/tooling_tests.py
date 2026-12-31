@@ -29,19 +29,33 @@ def _cases(suite):
         yield suite
 
 
+@dataclass(frozen=True)
+class Case:
+    name: str
+    module: str
+    owner: str
+
+    def covered_by(self, fixture):
+        return fixture in (f"setUpModule ({self.module})", f"setUpClass ({self.module}.{self.owner})")
+
+
+def describe(test):
+    return Case(test.id(), type(test).__module__, type(test).__qualname__)
+
+
 def inventory(groups):
     """Keep classes, module fixtures and custom load_tests suites together."""
     seen, modules, expected = set(), set(), []
     for group in groups:
-        cases = tuple(_cases(group))
-        names = tuple(test.id() for test in cases)
-        owners = {type(test).__module__ for test in cases}
+        cases = tuple(describe(test) for test in _cases(group))
+        owners = {case.module for case in cases}
         require(not modules.intersection(owners), "split test module")
         modules.update(owners)
-        for name in names:
+        for case in cases:
+            name = case.name
             require(type(name) is str and name and name not in seen, "duplicate or invalid test identifier")
             seen.add(name)
-        expected.append(names)
+        expected.append(cases)
     require(seen, "No tooling tests discovered")
     return tuple(expected)
 
@@ -51,14 +65,22 @@ class _Result(unittest.TextTestResult):
         super().__init__(*args, **kwargs)
         self.started = []
         self.finished = []
+        self.setup_skips = []
 
     def startTest(self, test):
-        self.started.append(test.id())
+        self.started.append(describe(test))
         super().startTest(test)
 
     def stopTest(self, test):
-        self.finished.append(test.id())
+        self.finished.append(describe(test))
         super().stopTest(test)
+
+    def addSkip(self, test, reason):
+        # A skipped setup has a zero-case placeholder instead of start/stop
+        # events. Individual, subtest and teardown skips cannot fill gaps.
+        if test.countTestCases() == 0 and test.id().startswith(("setUpClass (", "setUpModule (")):
+            self.setup_skips.append((len(self.started), test.id()))
+        super().addSkip(test, reason)
 
 
 @dataclass(frozen=True)
@@ -69,6 +91,7 @@ class Report:
     passed: bool
     skipped: int
     log: str
+    setup_skips: tuple
 
 
 def exercise(index, group):
@@ -79,7 +102,23 @@ def exercise(index, group):
     log = re.sub(r"^Ran (\d+) tests? in ", rf"Group {index} ran \1 cases in ",
                  output.getvalue(), flags=re.MULTILINE)
     return Report(index, tuple(result.started), tuple(result.finished), result.wasSuccessful(),
-                  len(result.skipped), log)
+                  len(result.skipped), log, tuple(result.setup_skips))
+
+
+def expected_run(cases, setup_skips):
+    """Only a setup skip at its exact boundary can cover a whole fixture."""
+    ran = []
+    index = 0
+    for position, fixture in setup_skips:
+        pending = position - len(ran)
+        require(0 <= pending and index + pending < len(cases), "wrong setup skip position")
+        ran.extend(cases[index:index + pending])
+        index += pending
+        require(cases[index].covered_by(fixture) and (index == 0 or not cases[index - 1].covered_by(fixture)),
+                "wrong skipped fixture")
+        while index < len(cases) and cases[index].covered_by(fixture):
+            index += 1
+    return tuple(ran) + cases[index:]
 
 
 def check(expected, reports, stream):
@@ -87,10 +126,12 @@ def check(expected, reports, stream):
     for report in reports:
         stream.write(report.log)
     skipped = 0
-    for index, (names, report) in enumerate(zip(expected, reports)):
+    for index, (cases, report) in enumerate(zip(expected, reports)):
         require(report.index == index, "wrong discovery group")
         require(report.passed is True, "Tooling tests failed")
-        require(report.started == names and report.finished == names, "incomplete or reordered tooling tests")
+        require(len(report.setup_skips) <= report.skipped, "missing setup skip report")
+        ran = expected_run(cases, report.setup_skips)
+        require(report.started == ran and report.finished == ran, "incomplete or reordered tooling tests")
         skipped += report.skipped
     return skipped
 
@@ -123,5 +164,6 @@ def run(suite, stream):
             futures = {i: pool.submit(_worker, i) for i in order}
             reports = [futures[i].result() for i in range(len(groups))]
     skipped = check(expected, reports, stream)
-    print(f"Ran {count} tests in {time.monotonic() - start:.3f}s", file=stream)
-    print(f"OK (workers={workers}, skipped={skipped})", file=stream, flush=True)
+    ran = sum(len(report.started) for report in reports)
+    print(f"Ran {ran} tests in {time.monotonic() - start:.3f}s", file=stream)
+    print(f"OK (workers={workers}, discovered={count}, skipped={skipped})", file=stream, flush=True)
