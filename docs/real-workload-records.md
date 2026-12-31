@@ -6,6 +6,8 @@ Run [the offline benchmark](decisions/0013-replay-measurements.md) on a stable, 
 
 The [reader](../tools/real_workload.py) uses the current I1 workload fingerprint and single-run validator. The argument names the measured checkout. The checkout running the reader must have the same I1 inputs. Use the same reviewed revision for both. The reader checks the toolchain pins, cold replay scope and ten successful Q14 trials, including each selective callback and its full counterpart. It also checks the reason and actual kernel calls for all four negative controls and compares the plan digest and graph size across repetitions of the same request. Read the [decision record](decisions/0086-real-workload-records.md) for exact scope and limits.
 
+Both trace rows must match the sample’s recorded host and pinned toolchain. The reader can run on a different host. Live workers must also match the current host. H5 calibration still runs when reading a saved sample. Only the live benchmark prints a separate calibration line.
+
 On success the command prints one `real-workload` line with sorted JSON keys. It retains the environment, run number, phase measurements and each phase's details as a sorted JSON string. CPU and elapsed nanoseconds come from the enclosing suite. Peak RSS is the largest individual process observation in KiB. Nested and concurrent phases overlap. A nonzero exit means discard the output.
 
 These are consistency checks on reported observations. A copied or fabricated sample can pass them. Verify collection, exit status, host identity and tool provenance independently. No performance, proof or release decision follows from one record.

@@ -26,7 +26,7 @@ class BuildTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             source = Path(tmp) / "checkout"
             (source / fixture).parent.mkdir(parents=True)
-            for name in ("Cargo.toml", "Cargo.lock"):
+            for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
                 (source / name).touch()
             with patch.object(native, "ROOT", source):
                 (source / fixture).write_bytes(original)

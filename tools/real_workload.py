@@ -121,7 +121,7 @@ def summarize(record, root):
     require(type(rows) is list and all(type(row) is dict and type(row.get("details")) is dict
             for row in rows), "invalid phase scope")
     try:
-        benchmark.validate_run(record)
+        benchmark.validate_run(record, live=False)
         validate_replay({row["phase"]: row["details"] for row in rows})
     except (KeyError, TypeError, IndexError, AttributeError) as exc:
         raise ValueError("malformed benchmark sample") from exc

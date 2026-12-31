@@ -69,9 +69,13 @@ class RealWorkload(unittest.TestCase):
             append("q14." + label, plans=plan, packet=packet, facts=12, edges=12, control=control, calls=calls)
         # Isolate the workload checks from unrelated I1 fixtures, retaining
         # real row validation. Exercise the complete I1 gate separately below.
+        def historical(record, *, live):
+            self.assertIs(live, False)
+            return benchmark.summarize([record])
+
         self.validate = benchmark.validate_run
         for context in (patch.object(benchmark, "ROOT", self.root),
-                        patch.object(benchmark, "validate_run", side_effect=lambda r: benchmark.summarize([r]))):
+                        patch.object(benchmark, "validate_run", side_effect=historical)):
             context.start()
             self.addCleanup(context.stop)
 

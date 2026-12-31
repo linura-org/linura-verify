@@ -30,6 +30,11 @@ Without Make, use `python3 -I -B tools/repository.py bootstrap` and `python3 -I 
 | `make verify-source` | `verify-source` | Replay the saved terms and report an experimental decision for each exact R0 source unit. |
 | `make status` | `status` | Refresh the status page and local badges. Inspect and commit the diff. |
 
+The [offline schedule](docs/offline-schedule.md) covers all eight groups. Use
+`LINURA_VERIFY_JOBS=1 make check` to limit compilation to one scheduled job.
+Use the [FIFO forecast](docs/predictive-integration.md) to investigate integration
+conflicts while required checks run.
+
 Use the [local evidence guide](docs/decisions/0009-local-evidence.md) to retain a checked packet, repeat a run without its producer or share one proof attempt across restarts.
 
 VS Code offers the same commands under **Tasks → Run Task**. The default build task runs `check`. Use a trusted checkout before running any task. In WSL, open the folder inside WSL. Extension recommendations are optional.

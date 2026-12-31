@@ -56,12 +56,37 @@ def phase(name, **details):
         row.update(wall_ns=end - wall, cpu_ns=used - cpu)
 
 
+@contextmanager
+def collect(rows):
+    """Do not append to an inherited snapshot of the coordinator's measurements."""
+    token = _active.set(rows)
+    try:
+        yield
+    finally:
+        _active.reset(token)
+
+
+def compilation(mode):
+    rows = _active.get()
+    if rows is not None:
+        require(rows and rows[0]["phase"] == "suite" and "diagnostic_build" not in rows[0]["details"],
+                "unexpected diagnostic build measurement")
+        rows[0]["details"]["diagnostic_build"] = mode
+
+
+def append_groups(groups):
+    rows = _active.get()
+    if rows is not None:
+        for group in groups:
+            rows.extend(group)
+
+
 def workload(root):
     """Include producer, checker, workload and harness changes even with identical proof bytes."""
     paths = [root / name for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "lean-toolchain",
                                       "ARCHITECTURE.md", "ROADMAP.md", "docs/qualification.md")]
     for folder, suffixes in (("tools", {".py", ".sha256"}), ("lean", {".lean", ".toml", ".rs"}), ("contracts", {".json"}),
-                             ("crates", {".rs", ".toml", ".lean"}), ("profiles", {".rs"}), ("examples", {".py"})):
+                             ("crates", {".rs", ".toml", ".lean"}), ("profiles", {".rs", ".c"}), ("examples", {".py"})):
         paths.extend(p for p in (root / folder).rglob("*") if p.suffix in suffixes)
     inputs = {}
     for path in paths:
@@ -76,7 +101,10 @@ def workload(root):
 
 def environment(lean, rust):
     # No machine names, absolute paths, credentials or producer output.
-    return dict(workload=workload(ROOT), lean=lean[0], lean_archive=lean[1], rust=rust,
+    from tools.suite import workers
+
+    return dict(suite_workers=workers(), object_cache_enabled=bool(os.environ.get("LINURA_VERIFY_OBJECTS")),
+                workload=workload(ROOT), lean=lean[0], lean_archive=lean[1], rust=rust,
                 python=platform.python_version(), kernel=platform.release(), arch=platform.machine(),
                 available_cpus=len(os.sched_getaffinity(0)), page_size=os.sysconf("SC_PAGE_SIZE"),
                 physical_pages=os.sysconf("SC_PHYS_PAGES"), parallel_runs=1, archive="cache_required",
@@ -158,9 +186,9 @@ def validate_parser(observed):
             "inconsistent field parser measurements")
 
 
-def validate_run(record):
-    """The live suite must cover the baseline even if every repetition misses the same step."""
-    from tools import h1, scaling
+def validate_run(record, *, live=True):
+    """Validate a recorded baseline. Fresh workers must also match this host."""
+    from tools import cargo_offline, h1, scaling
 
     summarize([record])
     observed = {row["phase"]: row["details"] for row in record["measurements"]}
@@ -172,17 +200,31 @@ def validate_run(record):
                 "q14.interrupted", "q14.revoked", "q14.false_result", "s4.coverage"}
     required.update(("f4.lower", "f4.controls", "f4.replay"))
     require(required <= observed.keys(), "missing baseline phase")
+    from tools import partial_buffer
+    partial_buffer.validate(observed)
+    cargo = [row for row in record["measurements"] if row["phase"].startswith("cargo.")]
+    cargo_offline.validate_records(cargo, cargo_offline.input_fingerprint(ROOT))
     from tools import owned_buffer
     owned_buffer.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
     from tools import spec_mutations
     spec_mutations.validate(observed)
+    from tools import buffer_abi
+    buffer_abi.validate(observed)
     validate_parser(observed)
+    from tools import sequence_frames
+    sequence_frames.validate(observed)
     from tools import field_sequence
     field_sequence.validate(observed)
+    from tools import helper_lifetime
+    helper_lifetime.validate(observed)
+    from tools import mutable_checks
+    mutable_checks.validate(observed)
     from tools import shared_views
     shared_views.validate(observed)
+    from tools import span_reborrow
+    span_reborrow.validate(observed)
     from tools import buffer_allocation
     buffer_allocation.validate(observed)
     for case in ("baseline", "shared", "private", "unchanged"):
@@ -190,6 +232,10 @@ def validate_run(record):
                 "missing differential measurement")
     from tools import f5
     f5.validate(observed)
+    from tools import f6
+    f6.validate(observed)
+    from tools import proof_coverage
+    proof_coverage.validate(observed)
     validate_conformance(observed)
     from tools import i7
     i7.validate(observed)
@@ -201,11 +247,15 @@ def validate_run(record):
             "inconsistent Q01 comparison")
     from tools import flow_coverage
     flow_coverage.validate(observed)
+    from tools import portable_checks
+    portable_checks.validate(observed)
     require("a7.proofs" in observed and "a7.rust" in observed
             and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
     from tools import fifo_cancellation
     fifo_cancellation.validate(observed)
+    from tools import queue_publication
+    queue_publication.validate(observed)
     from tools import queue_schedule
     queue_schedule.validate(observed)
     from tools import fifo_checks
@@ -215,6 +265,8 @@ def validate_run(record):
     for name in ("r0.cold", "r0.stored", "r0.migrate", "r0.evaluate"):
         require(all(observed[name][key] == context[key] for key in ("plan", "packet", "proof_bytes")),
                 "inconsistent R0 measurement")
+    from tools import trust_path_checks
+    trust_path_checks.validate(observed)
     from tools import meter_stream
     meter_stream.validate(observed)
     from tools.construction_checks import validate_measurement
@@ -225,26 +277,35 @@ def validate_run(record):
     decoder_checks.validate_measurement(observed)
     from tools import image_imports
     image_imports.validate(observed)
+    from tools import trust_refinement
+    trust_refinement.validate(observed)
     require(observed["r0.plan"]["plan"] == context["plan"]
             and observed["m0.cold"]["packet"] == context["packet"]
             and observed["r0.stored"]["manifest_bytes"] == context["manifest_bytes"],
             "baseline inputs changed")
+    from tools import gather_numerics
+    gather_numerics.validate(observed)
     from tools import workgroup
     workgroup.validate(observed)
+    from tools import platform_checks
+    platform_checks.validate(observed)
     from tools import graph_checks
     graph_checks.validate(observed)
     from tools import prefix_log
     prefix_log.validate(observed)
     from tools import log_retry
     log_retry.validate(observed)
+    from tools import replicated_retry
+    replicated_retry.validate(observed)
     scaling.validate(observed)
     from tools import d3
     d3.validate(observed)
     from tools import d4
     d4.validate(observed)
     validate_resources(observed)
-    from tools import scalar_pairs
+    from tools import execution_traces, scalar_pairs
     scalar_pairs.validate(observed)
+    execution_traces.validate(observed, record["environment"], live=live)
     from tools import relay_contracts
     relay_contracts.validate(observed)
     h1.validate(observed)
@@ -252,6 +313,16 @@ def validate_run(record):
     h2.validate(observed)
     from tools import measurement_scope
     measurement_scope.validate(observed)
+    validate_calibration(record, live=live)
+
+
+def validate_calibration(record, *, live):
+    """Keep calibration validation mandatory and offline CLI output machine-readable."""
+    from tools import h5_calibration
+
+    calibration = json.dumps(h5_calibration.report(record), sort_keys=True)
+    if live:
+        print("H5 calibration " + calibration, flush=True)
 
 
 def validate_resources(observed):
