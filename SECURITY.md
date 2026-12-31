@@ -18,9 +18,13 @@ Repository scripts and editor tasks execute code from the checkout. Review them 
 
 The [append retry experiment](docs/decisions/0052-log-retry.md) assumes the application retains its request position. The position provides no caller authentication or protection against store rollback.
 
+The [replica experiment](docs/decisions/0074-replicated-retries.md) assumes one authentic slot assignment and intact initial prefixes. A receiver cannot detect a forged first write from its local state alone. Ordered repair cannot replace an already committed conflicting prefix.
+
 The [prefix recovery model](docs/decisions/0047-prefix-recovery.md) assumes ordered record writes and an atomic commit marker. Do not rely on it to restore trusted state or establish disk durability.
 
 ## Experimental proof packets
+
+The [cancellation check](docs/decisions/0064-fifo-cancellation.md) relies on a complete trace of actual turns. Erasing both a turn and its response can disguise execution as withdrawal.
 
 The [queue observation driver](docs/decisions/0063-observed-queue.md) trusts the scheduler and the request timestamps it reconstructs. Its controlled operation turns cannot establish safety under contention.
 
@@ -29,6 +33,8 @@ The [C1 FIFO diagnostic](docs/decisions/0046-fifo-histories.md) uses complete sy
 The [C2 FIFO theorem](docs/decisions/0057-bounded-service.md) assumes atomic ticks and an explicit upper bound on the gap between service attempts. Verify scheduling premises independently. A finite trace cannot establish future service or a host deadline.
 
 The [H1 experiment](docs/decisions/0032-frozen-goals.md) accepts only reviewed local adapters. Keep producer declarations in the restricted build directory. Never load a third-party Python worker, use a diagnostic as an admission result or retry outside the restrictions.
+
+For [H2](docs/decisions/0059-loop-repair.md), keep the loop provider and caller contract under consumer control. Limit the isolated script to one writable packet and accept only a pair of proposed parameters. A checked failure concerns one candidate invariant and rank. Never infer a program defect or a proved goal from a search log. Require fresh kernel replay within the shared deadline.
 
 Use `make verify` and `make verify-source` only with [development packets](docs/decisions/0005-model-replay.md) from a reviewed checkout. The [restricted worker](docs/decisions/0005-model-replay.md#isolation-and-disagreements) requires Landlock and libseccomp. The rest of the checkout still executes as the caller. Protect the local quarantine from deletion. Keep the checkout, local model definitions, compiler archive digest and axiom policy under consumer control. Do not install producer modules, plugins or scripts in the consumer environment. Source replay runs the Rust front end outside the restricted Lean worker. Use only the two reviewed R0 files. Keep the registry, schema and [additional required results](docs/decisions/0007-source-decisions.md) under consumer control. Source planning and replay logs include identifiers, byte offsets and case values. Never import a logged decision as evidence. The [offline interface](docs/decisions/0008-offline-interface.md) accepts an explicit packet path under the same trust assumptions. Keep saved reports separate from packets. An internally consistent report can be forged. Keep the [local store and attempt markers](docs/decisions/0009-local-evidence.md) under consumer control. A stored replay must pass a fresh check against current inputs. Keep the quarantine and any active job reservations when cleaning build outputs.
 
@@ -42,7 +48,11 @@ The [J15 experiment](docs/decisions/0075-trust-refinement.md) treats the propose
 
 For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the active policy directory, operator-selected identities and clock separately from stored evidence. Keep the checkout and toolchain stable during evaluation. Only the consumer may activate policy. Never restore trust from a candidate bundle. Loss or rollback of the trusted host requires independent recovery.
 
+Treat [historical trust paths](docs/decisions/0068-trust-paths.md) as diagnostic. Matching plan and checker references cannot authenticate a supplied policy or establish that its validity window is current. The Q14 byte-bound replacement runs only on disposable clients. It leaves the approved registry and public replay requirements intact.
+
 The [ownership experiment](docs/decisions/0049-owned-buffer.md) runs only the reviewed safe buffer, local driver and deliberate transfer and cleanup faults. Keep the sources under checkout control. Assume normal return and nonpanicking destructors. Drop logs cannot authorize an arbitrary destructor or establish safety on unwind.
+
+The [partial construction experiment](docs/decisions/0069-partial-buffer.md) injects a typed unwind only in its reviewed Rust client. It assumes nonpanicking destructors and models abort without terminating a process. Reject a missing or repeated release even when the ordinary result agrees. Unknown exits and abort supply no cleanup guarantee.
 
 The [buffer checks](docs/decisions/0041-fixed-buffer.md) run only the reviewed pair of Rust files and two local fault variants. Keep the fixture directory and build inputs under consumer control. The model, corpus and address observations give no authority to run another implementation or certify unsafe code.
 
@@ -52,9 +62,15 @@ The [sequence parser](docs/decisions/0055-field-sequences.md) confines each nest
 
 The [shared view experiment](docs/decisions/0044-shared-views.md) executes two reviewed Rust units and compiles local lifetime controls. Review the owner identity and non-reuse assumptions separately from the native compiler diagnostics. Loan serials have no authorization role.
 
+The [allocation harness](docs/decisions/0060-buffer-allocation.md) uses an unsafe Rust allocator wrapper only in its diagnostic process. Review delegation to the system allocator, the caller unwind and the safe control edits before running it. Keep third-party code out of the process. A zero count cannot establish safety, allocation freedom on other builds or admission.
+
+The [helper lifetime comparison](docs/decisions/0070-helper-lifetime.md) runs only the reviewed caller and loan implementation with three local controls. Validate schedule completeness and interference assumptions separately. A prior acquisition cannot authorize use after a call. No diagnostic result enforces a lock, credential or reservation.
+
 The [A1 experiment](docs/decisions/0012-entry-inventory.md) runs only in the full build. Review the typed inventory and every Rust file under `profiles/a1` before running it. The generated Rust harness runs as the caller. The Lean proof producer and replay worker retain separate directories and restricted output files. Never supply third-party source or proof modules to this experiment.
 
 The [A2 experiment](docs/decisions/0015-shared-contracts.md) uses the same isolation and axiom policy. Review the caller and provider files in `profiles/a2`, the versioned interface, and the driver’s Rust import binding. Only reviewed files may enter the native harness. The caller proofs depend on this binding and the source interpretation.
+
+The [proof coverage reports](docs/decisions/0067-proof-coverage.md) depend on trusted local projection rules. Check each observation against its exact role and scope. A matched trust row records the premises of an experimental replay. Never treat it as proof of the host assumptions or a current policy decision.
 
 The [A3 worker](docs/decisions/0016-component-composition.md) additionally checks a top-level source and two model terms. Review `profiles/a3`, the import mapping and the direction of each compatibility proof. The worker uses the same restricted outputs as A2. A local finding alone cannot authorize a system result. The [integration comparison](docs/decisions/0034-incompatible-components.md) binds both exact images. Check that the candidate violation uses a reachable call before drawing any conclusion about the external guarantee.
 
@@ -64,17 +80,27 @@ The [F1 worker](docs/decisions/0017-checked-lowering.md) uses the same restricti
 
 The [meter experiment](docs/decisions/0038-meter-traces.md) and [stream receiver](docs/decisions/0050-meter-stream.md) execute reviewed Rust drivers and reset and pending-tag mutations as the caller. Use only the bundled fixtures. Keep separate byte streams isolated and report any pending tag at finalization. The isolated checker accepts proof terms and checks the named device contract. No test report supplies firmware or hardware authority.
 
+The [E3 monitor](docs/decisions/0062-meter-monitor.md) and its previous-tick mutation use synthetic observations in the offline build. Real use would require a trusted monotonic clock, authenticated generation and sequence bindings, and a grant and reply path valid throughout the transition. A caller-supplied tick or flag cannot establish those conditions. The model has no persistence across process restarts.
+
 [Call lowering](docs/decisions/0018-call-lowering.md) runs within the A3 worker. Review the table indices, call frames, argument order and revision binding. Only reviewed arithmetic and direct-call syntax enters the typed execution model. The worker reads the staged module as data and checks its exact rendering.
 
 The [F4 worker](docs/decisions/0036-register-machine.md) rechecks the original A1 terms, source and F1 rendering before accepting the exact register image. Review the register limit, skipped instructions, flag lifetimes and trap ordering. The separate Python reader is diagnostic. The theorem covers an abstract machine and provides no loaded image guarantee.
 
 The [F5 worker](docs/decisions/0045-binary-images.md) checks a literal binary image against the same source, stack and register chain. Review byte quotation, endianness, reserved fields, exact consumption and targets in skipped code. Treat the Python encoder as a candidate producer. Only the abstract F4 instructions are modeled. No file is loaded as native code.
 
+The [F6 experiment](docs/decisions/0071-native-leaves.md) treats bounded x86-64 fragments as inert bytes. Review the instruction semantics, call preconditions, protected registers and exact F5 and target bindings. The isolated checker can only write the two existing replay outputs. A result under the modeled convention grants no permission to load or execute a fragment.
+
 The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedicated module directory. Keep the resulting graph private when source names are sensitive. The full build executes only the reviewed A4 fixture. Review the resolver, table decoder, fixed proof constructors, ordered export mapping and staged inputs. The new restricted worker can only write the existing replay outputs.
+
+The [control-flow comparison](docs/decisions/0066-control-flow.md) trusts the Rust extractor and the shared graph renderer. Its typed path theorem alone cannot establish source correspondence or safe ownership.
 
 The [call graph experiment](docs/decisions/0035-call-graph-replay.md) runs rustc only on the reviewed `profiles/relay` files and prescribed edits. Keep the table projection and worker selection under consumer control. The isolated worker has the two existing replay outputs. Never reuse its images or observations as authority for another request.
 
+The [specification mutation report](docs/decisions/0065-specification-mutations.md) is diagnostic. Surviving examples and partial searches grant no authority to replace reviewed requirements.
+
 The [paired scalar check](docs/decisions/0048-scalar-pairs.md) compiles only fixed templates from the reviewed checkout. Do not feed generated drivers unreviewed sources.
+
+The [trace experiment](docs/decisions/0072-comparable-execution-traces.md) records digests of the reviewed host executables. They identify the files during the run and say nothing about later loading or other hosts. Treat a caught panic as an undifferentiated fault. Keep observations diagnostic even after a full match. Q09 must reject the substituted trace without publishing evidence.
 
 The [A5 scalar worker](docs/decisions/0020-scalar-signatures.md) uses the existing restricted replay outputs and axiom policy. Review the scalar bounds, signed literal handling, frame construction and signature mapping. Only the reviewed fixture enters the differential Rust harness. Never interpret an extracted signature as proof of safety.
 
@@ -109,6 +135,8 @@ The [Q01 comparator](docs/decisions/0043-reproduction.md) cannot authenticate ho
 For [S4 comparisons](docs/decisions/0028-release-coverage.md) retain the reviewed plan pin outside the submitted evidence and protect the checkout and observation files against concurrent edits. Treat all observations as untrusted data. A submitter can copy expected results without running a test. Keep raw records private, independently verify each result and never authorize a release from coverage.
 
 The [G1 workgroup model](docs/decisions/0054-workgroup.md) runs only synthetic launch schedules on the CPU. Keep the memory model, disjoint storage and launch limits explicit. A successful schedule gives no authority to load code, allocate device memory or dispatch a hardware kernel.
+
+The [G1 use guard](docs/decisions/0073-platform-premise-withdrawal.md) assumes consumer-owned observations and time. Only the supplied simulation is modeled. The separate offline worker writes one answer file. Its observations and benchmark results have no release authority.
 
 ## Build threat model
 
