@@ -189,6 +189,8 @@ def validate_run(record):
     field_sequence.validate(observed)
     from tools import helper_lifetime
     helper_lifetime.validate(observed)
+    from tools import mutable_checks
+    mutable_checks.validate(observed)
     from tools import shared_views
     shared_views.validate(observed)
     from tools import span_reborrow

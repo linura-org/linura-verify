@@ -833,6 +833,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         field_sequence.exercise(compiler, root, out / "sequences", run)
         from tools import helper_lifetime
         helper_lifetime.exercise(compiler, root, out / "lifetime", run)
+        from tools import mutable_checks
+        mutable_checks.exercise(compiler, root, out / "mutable-views", run, env)
         from tools import shared_views
         shared_views.exercise(compiler, root, out / "borrow", run, env)
         from tools import span_reborrow
