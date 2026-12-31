@@ -49,6 +49,33 @@ def closure(changed, *indexes):
     return seen
 
 
+def batches(inputs, links):
+    """Contract mutually importing source files before building a strict Fact DAG.
+
+    An import cycle is one indivisible input, never a cycle between proofs.
+    Keep the complete internal edge list and every external edge in its value.
+    """
+    import json
+
+    require(0 < len(inputs) <= MAX_FACTS and links.keys() == inputs.keys(), "invalid import inventory")
+    for key, parents in links.items():
+        require(type(key) is str and key and type(inputs[key]) is bytes and type(parents) is tuple
+                and len(parents) <= MAX_PREMISES and all(p in inputs for p in parents), "invalid imports")
+    reachable = {k: closure([k], links) for k in inputs}
+    owner = {k: min(p for p in reachable[k] if k in reachable[p]) for k in inputs}
+    groups = {}
+    for key in sorted(inputs):
+        groups.setdefault(owner[key], []).append(key)
+    graph = {}
+    for root, members in groups.items():
+        rows = [(k, sha256(inputs[k]).hexdigest(), links[k]) for k in members]
+        parents = sorted({owner[p] for k in members for p in links[k]} - {root})
+        graph[root] = Fact(json.dumps(rows, separators=(",", ":")).encode(),
+                           tuple((f"import/{i}", p) for i, p in enumerate(parents)))
+    dependencies(graph)
+    return graph, groups
+
+
 class Refusal(Exception):
     """A definite negative control, distinct from worker failure or missing output."""
 
@@ -67,7 +94,7 @@ class Trial:
         self.disabled = False
         self.disagreement = None
 
-    def compare(self, graph, roots, evaluate, *, revoked=frozenset()):
+    def compare(self, graph, roots, evaluate, *, revoked=frozenset(), changing_roots=False):
         """evaluate runs the selected kernels and rebuilds the entire observation.
 
         The oracle receives no previous results and all mandatory roots. Only
@@ -97,9 +124,10 @@ class Trial:
         dirty = set(graph)
         if previous:
             _, old = dependencies(previous)
-            if hint == old and saved.keys() == roots:
+            complete = changing_roots is True and saved.keys() == previous.keys() and roots == graph.keys()
+            if hint == old and (saved.keys() == roots or complete):
                 changed = {key for key in graph.keys() | previous.keys() if graph.get(key) != previous.get(key)}
-                dirty = closure(changed, old, index)
+                dirty = closure(changed, old, index) | (roots - saved.keys())
         pending = tuple(key for key in ordered if key in dirty)
         reused = {key: saved[key] for key in ordered if key not in dirty}
 

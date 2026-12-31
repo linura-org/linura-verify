@@ -10,8 +10,8 @@ On a supported Linux host with the [pinned tools](../../CONTRIBUTING.md#local-ch
 python3 -I -B examples/history.py history-demo
 python3 -I -B tools/verify.py diff history-demo/before.json history-demo/after.json \
   --objects history-demo/objects \
-  --expect-before 169990a7a01c0f1f924e65f3ee407b76e494e32d73a87b923d5683fdf2b75791 \
-  --expect-after 44acd95aa26c69bd378f51f2eac574ab60ffd46fbd4856adb8e8027ce1adb983 \
+  --expect-before b06b845321b9ab854ebb668f30813fc37195b37720a4fc4f4f947d65dff277cd \
+  --expect-after bde051ea91822fd969384ce4680037e5fa32b6b54eb3cfac17b884f419b5f810 \
   --check-implication --json
 ```
 

@@ -52,6 +52,8 @@ For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the a
 
 Treat [historical trust paths](docs/decisions/0068-trust-paths.md) as diagnostic. Matching plan and checker references cannot authenticate a supplied policy or establish that its validity window is current. The Q14 byte-bound replacement runs only on disposable clients. It leaves the approved registry and public replay requirements intact.
 
+The [invalidation experiment](docs/decisions/0092-incremental-invalidation.md) reads pinned Git objects as data. Use a trusted installation, local object database and private state directory. The worker compiles source under resource limits without loading candidate bytecode. A disagreement quarantines this diagnostic and cannot override full verification.
+
 Treat [portable envelopes](docs/decisions/0076-portable-bundle-evolution.md) as untrusted metadata. Retain the original bytes and verify the exact migration against an independently replayed bundle. Never interpret annotation data as a checker selection, payload path, trust snapshot or decision. A transport comparison alone cannot establish proof validity.
 
 The [ownership experiment](docs/decisions/0049-owned-buffer.md) runs only the reviewed safe buffer, local driver and deliberate transfer and cleanup faults. Keep the sources under checkout control. Assume normal return and nonpanicking destructors. Drop logs cannot authorize an arbitrary destructor or establish safety on unwind.
