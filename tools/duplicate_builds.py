@@ -1,68 +1,102 @@
-"""Measure two completed fresh benchmark runs without claiming independence."""
+"""Compare two complete fresh I1 builds from the installed checkout."""
 
+from hashlib import sha256
 import json
 from pathlib import Path
 import sys
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools import benchmark, native, repository, storage  # noqa: E402
+from tools.repository import require  # noqa: E402
+
 FORMAT = "linura-verify.duplicate-builds/v1"
+MAX_SAMPLE = 1 << 20
+# The measurement host can differ from this reader. The two measured
+# environments must still match each other in full, including these fields.
+HOST_FIELDS = {"python", "kernel", "available_cpus", "physical_pages", "page_size",
+               "suite_workers", "object_cache_enabled"}
 
 
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
+def read_sample(path):
+    data = storage.read_regular(Path(path).absolute(), MAX_SAMPLE, "benchmark sample")
+    require(len(data) <= MAX_SAMPLE, "oversized benchmark sample")
+    repository.scan_json(data, max_depth=32, max_string=65536, ascii_only=False)
+    return repository.parse_json(data.decode("utf-8"), "benchmark sample", integer_only=True)
 
 
-def canonical(value):
-    return json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":"))
+def check_environment(host, template, suite):
+    require(type(host) is dict and host.keys() == template.keys(), "wrong I1 environment fields")
+    for key, expected in template.items():
+        value = host[key]
+        require(type(value) is type(expected) and (key in HOST_FIELDS or value == expected),
+                "different toolchain, workload or build configuration")
+        if type(value) is int:
+            require(0 < value < 2**63, "invalid environment count")
+        elif type(value) is str:
+            require(value.strip() and len(value) <= 1024, "invalid environment text")
+    # parallel_runs describes enclosing suites, not jobs inside one suite.
+    # An enabled object cache cannot tell us whether this run hit the cache.
+    if "suite_workers" in host:
+        require(host["suite_workers"] <= min(3, host["available_cpus"])
+                and suite in ({"diagnostic_build": "compiled"}, {"diagnostic_build": "individual"}),
+                "expected fresh diagnostic compilation")
+    else:
+        require(suite == {}, "unexpected build mode")
 
 
-def checked(record):
-    require(type(record) is dict and record.get("format") == "linura-verify.benchmark/v1",
-            "expected one benchmark sample")
-    environment = record.get("environment")
-    require(type(environment) is dict and environment.get("workspace") == "fresh"
-            and environment.get("parallel_runs") == 1, "run is not a fresh single worker")
-    rows = record.get("measurements")
-    require(type(rows) is list and rows and rows[0].get("phase") == "suite",
-            "missing benchmark phases")
-    seen = set()
-    normalized = []
-    for row in rows:
-        require(type(row) is dict and type(row.get("phase")) is str
-                and row["phase"] not in seen and row.get("outcome") == "completed",
-                "duplicate or incomplete benchmark phase")
-        seen.add(row["phase"])
-        for key in ("cpu_ns", "wall_ns"):
-            require(type(row.get(key)) is int and row[key] >= 0, "invalid benchmark resource")
-        require(type(row.get("details")) is dict, "missing benchmark scope")
-        normalized.append((row["phase"], row["details"], row["cpu_ns"], row["wall_ns"]))
-    rss = record.get("max_process_rss_kib")
-    require(type(rss) is int and rss > 0, "invalid peak RSS")
-    return environment, normalized, rss
+def check_record(record, template):
+    require(type(record) is dict and set(record) == {"format", "run", "environment",
+            "max_process_rss_kib", "measurements"}, "expected one complete I1 sample")
+    benchmark.validate_count(record["run"])
+    rows = record["measurements"]
+    require(type(rows) is list and rows and all(
+        type(row) is dict and set(row) == {"phase", "outcome", "details", "cpu_ns", "wall_ns"}
+        and type(row["details"]) is dict for row in rows), "invalid phase record")
+    check_environment(record["environment"], template, rows[0]["details"])
+    rss = record["max_process_rss_kib"]
+    require(type(rss) is int and 0 < rss < 2**63, "invalid peak RSS")
+    for metric in ("cpu_ns", "wall_ns"):
+        total = rows[0][metric]
+        require(type(total) is int and 0 < total < 2**63
+                and all(type(row[metric]) is int and 0 <= row[metric] <= total for row in rows),
+                "invalid or out-of-suite duration")
 
 
 def pair(first, second, *, first_label="first", second_label="second"):
     require(type(first_label) is str and type(second_label) is str
-            and first_label and second_label and first_label != second_label,
+            and first_label.strip() and second_label.strip() and first_label != second_label,
             "duplicate run labels")
-    env_a, rows_a, rss_a = checked(first)
-    env_b, rows_b, rss_b = checked(second)
-    require(canonical(env_a) == canonical(env_b), "benchmark environments differ")
-    require([row[0] for row in rows_a] == [row[0] for row in rows_b],
-            "benchmark phase inventory differs")
+    samples = [first, second]
+    template = benchmark.environment(native.lean_pin(), native.rust_pin())
+    for record in samples:
+        check_record(record, template)
+    # Reject drift before asking either sample to pass the entire I1 gate.
+    benchmark.summarize(samples)
+    try:
+        for record in samples:
+            benchmark.validate_run(record)
+    except (AttributeError, IndexError, KeyError, TypeError, OverflowError) as exc:
+        raise ValueError("malformed benchmark sample") from exc
+    require(benchmark.workload(benchmark.ROOT) == template["workload"], "checkout changed")
+    digests = [sha256(benchmark.comparable(record).encode("ascii")).hexdigest() for record in samples]
+    require(digests[0] != digests[1], "repeated sample")
     phases = {}
-    for left, right in zip(rows_a, rows_b):
-        require(canonical(left[1]) == canonical(right[1]), "benchmark phase scope differs")
-        phases[left[0]] = {
-            "first_cpu_ns": left[2], "second_cpu_ns": right[2],
-            "cpu_delta_ns": right[2] - left[2],
-            "first_wall_ns": left[3], "second_wall_ns": right[3],
-            "wall_delta_ns": right[3] - left[3],
+    for left, right in zip(first["measurements"], second["measurements"], strict=True):
+        phases[left["phase"]] = {
+            "first_cpu_ns": left["cpu_ns"], "second_cpu_ns": right["cpu_ns"],
+            "cpu_delta_ns": right["cpu_ns"] - left["cpu_ns"],
+            "first_wall_ns": left["wall_ns"], "second_wall_ns": right["wall_ns"],
+            "wall_delta_ns": right["wall_ns"] - left["wall_ns"],
         }
+    rss_a, rss_b = first["max_process_rss_kib"], second["max_process_rss_kib"]
     return {
         "format": FORMAT,
         "run_labels": [first_label, second_label],
-        "environment": env_a,
+        "runs": [first["run"], second["run"]],
+        "sample_sha256": digests,
+        "environment": first["environment"],
         "phases": phases,
         "resources": {
             "first_peak_process_rss_kib": rss_a,
@@ -78,9 +112,7 @@ def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 2:
         raise ValueError("usage: duplicate_builds.py FIRST_JSON SECOND_JSON")
-    first = json.loads(Path(args[0]).read_text(encoding="utf-8"))
-    second = json.loads(Path(args[1]).read_text(encoding="utf-8"))
-    result = pair(first, second, first_label=args[0], second_label=args[1])
+    result = pair(*(read_sample(path) for path in args))
     print("duplicate-builds " + json.dumps(result, sort_keys=True))
     return result
 
@@ -88,5 +120,5 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
-        raise SystemExit(f"invalid duplicate builds: {exc}")
+    except (OSError, ValueError, RuntimeError):
+        sys.exit("Invalid or incomparable duplicate builds.")
