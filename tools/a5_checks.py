@@ -238,7 +238,9 @@ def exercise(work, stage, build, isolated, execute, run, parent):
     finish(confirm)
     print("A6 guarded returns " + json.dumps(guarded, sort_keys=True), flush=True)
     from tools import a7
-    a7.exercise(work, stage, build, execute, run, checker)
+    loops = a7.exercise(work, stage, build, execute, run, checker)
+    from tools import flow_coverage
+    flow_coverage.exercise(work, stage, build, execute, plan, subject, loops)
     from tools import scalar_pairs
     scalar_pairs.exercise(work, stage, isolated, execute, run, checker)
     return result, dict(lowered, cases=result["cases"], corpus=result["corpus"])

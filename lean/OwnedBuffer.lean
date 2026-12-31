@@ -151,7 +151,7 @@ theorem conservation {b : Store α cap} {xs : List α} (h : Represents b xs)
         exact (List.Perm.cons x (ih after)).trans List.perm_middle.symm
 
 -- Keep the audit independent of quotient-based multiset reasoning.
-private theorem distinct {xs ys : List α} (p : xs.Perm ys) : xs.Nodup → ys.Nodup := by
+theorem distinct {xs ys : List α} (p : xs.Perm ys) : xs.Nodup → ys.Nodup := by
   induction p with
   | nil => exact id
   | cons x p ih =>
