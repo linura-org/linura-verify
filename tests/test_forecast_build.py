@@ -38,8 +38,9 @@ class Build(unittest.TestCase):
         workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
         limits = [int(line.split(":")[1]) for line in workflow.splitlines()
                   if line.strip().startswith("timeout-minutes:")]
-        self.assertEqual(limits, [35])
+        self.assertEqual(limits, [35, 10])
         self.assertEqual(limits[0] * 60 - build.CHECK_TIMEOUT_SECONDS, 10 * 60)
+        self.assertEqual(limits[1], 10)
 
     def test_conflict_and_single_candidate_never_execute(self):
         with patch.object(build, "sandbox") as sandbox:
@@ -91,3 +92,25 @@ class Build(unittest.TestCase):
         self.assertIn("--new-session", args)
         self.assertEqual(args[args.index("--cap-drop") + 1], "ALL")
         self.assertEqual(args[-2:], ["/usr/bin/make", "check"])
+
+
+    def test_bubblewrap_provisioning_probe_and_concurrency_are_pinned(self):
+        workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
+        self.assertIn("BUBBLEWRAP_PROVISION_SCRIPT: &bubblewrap_provision |", workflow)
+        self.assertEqual(workflow.count("*bubblewrap_provision"), 2)
+        self.assertIn("BUBBLEWRAP_VERSION=0.9.0-1ubuntu0.3", workflow)
+        self.assertIn('grep -Fxq "Origin: Ubuntu"', workflow)
+        self.assertNotIn("AllowInsecure", workflow)
+        self.assertNotIn("allow-insecure", workflow.lower())
+        self.assertIn("--ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64", workflow)
+        self.assertIn("--proc /proc --dev /dev -- /usr/bin/true", workflow)
+        self.assertIn("group: ${{ github.event_name == 'pull_request' && format('fifo-forecast-pr-{0}', github.event.pull_request.number) || 'fifo-forecast-main' }}", workflow)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)
+        self.assertIn("  forecast:", workflow)
+        self.assertIn("if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push'", workflow)
+        self.assertIn("  pr-probe:", workflow)
+        probe = workflow.split("  pr-probe:", 1)[1]
+        self.assertNotIn("actions/checkout", probe)
+        self.assertNotIn("make bootstrap", probe)
+        self.assertIn("if: github.event_name == 'pull_request'", probe)
+        self.assertEqual(workflow.count("timeout-minutes:"), 2)

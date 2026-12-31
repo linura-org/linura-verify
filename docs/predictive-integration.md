@@ -121,7 +121,7 @@ and the final freshness check. Timing out at either level invalidates the
 forecast. The separate [required checks](../.github/workflows/ci.yml)
 keep their own deadlines.
 
-Only main provisions the pinned toolchains. The [build driver](../tools/forecast_build.py)
+Only main provisions the pinned toolchains. Before running the isolated build, the workflow verifies Ubuntu Noble and refreshes the runner's signed apt metadata, requires the exact `bubblewrap=0.9.0-1ubuntu0.3` candidate with package metadata `Origin: Ubuntu`, verifies the installed package version, and fails closed if any prerequisite is absent. There is no fallback package or alternate sandbox. A single anchored provisioning script is reused by the trusted main probe and a separate `pull_request`-only probe; the latter performs no checkout and executes no pull-request code. Per-PR concurrency cannot cancel a main forecast. The probe is advisory infrastructure validation and cannot qualify main or any PR. The [build driver](../tools/forecast_build.py)
 requires Linux namespaces and Bubblewrap at `/usr/bin/bwrap`. It runs with
 a read-only source tree, isolated scratch storage, no network, no credentials,
 no host checkout and no inherited environment. It discards process output
