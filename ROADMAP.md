@@ -274,7 +274,7 @@ The [controlled queue experiment](docs/decisions/0063-observed-queue.md) connect
 
 ### Performance and tool comparisons
 
-For public CI runs, [measure runner occupancy](docs/decisions/0090-runner-capacity.md) and separate time before job creation, time until start and time in service. Keep these operational measurements separate from the offline replay timings.
+For public CI runs, [measure runner occupancy](docs/decisions/0090-runner-capacity.md) and separate time before job creation, time until start and time in service. [Compare one and two standard runners](docs/decisions/0090-runner-capacity.md#opt-in-scheduling-comparison) on fixed Python tests. Keep these operational measurements separate from offline replay timings.
 
 Use [joint ceilings](docs/decisions/0061-joint-budget.md) to count distinct runs with a latency or CPU miss. Hold each distribution fixed while moving one slow observation to a different run. Require the report to distinguish coincident spikes from separate violations.
 

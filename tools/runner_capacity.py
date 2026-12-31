@@ -32,7 +32,7 @@ def positive(value):
 
 def matches(row, **expected):
     # JSON booleans and integers compare equal in Python.
-    return type(row) is dict and all(type(row.get(k)) is type(v) and row[k] == v for k, v in expected.items())
+    return type(row) is dict and all(k in row and type(row[k]) is type(v) and row[k] == v for k, v in expected.items())
 
 
 def instant(value):
@@ -45,8 +45,8 @@ def seconds(start, end):
     return int((end - start).total_seconds())
 
 
-def check_steps(steps, start, end):
-    require(type(steps) is list and len(STEPS) <= len(steps) <= 32, "invalid CI step inventory")
+def check_steps(steps, start, end, *, names=STEPS):
+    require(type(steps) is list and len(names) <= len(steps) <= 32, "invalid CI step inventory")
     required = []
     number = 0
     previous = start
@@ -54,7 +54,7 @@ def check_steps(steps, start, end):
         require(matches(step, status="completed") and positive(step.get("number")) and number < step["number"]
                 and type(step.get("name")) is str and step["name"], "invalid CI step")
         number = step["number"]
-        if step["name"] in STEPS:
+        if step["name"] in names:
             required.append(step["name"])
         elif step.get("conclusion") == "skipped":
             continue  # Conditional auxiliary steps are outside the measured gate.
@@ -62,7 +62,20 @@ def check_steps(steps, start, end):
         begin, finish = instant(step.get("started_at")), instant(step.get("completed_at"))
         require(previous <= begin <= finish <= end, "inconsistent CI step times")
         previous = finish
-    require(tuple(required) == STEPS, "missing or reordered CI steps")
+    require(tuple(required) == names, "missing or reordered CI steps")
+
+
+def check_repository(run):
+    for key in ("repository", "head_repository"):
+        require(matches(run.get(key), id=1514908880, full_name=REPO, private=False), "wrong CI repository")
+
+
+def check_runner(job, pin, branch, workflow):
+    require(matches(job, run_id=pin["id"], run_attempt=pin["attempt"], run_url=f"{API}/runs/{pin['id']}",
+                    workflow_name=workflow, head_sha=pin["sha"], head_branch=branch, labels=["ubuntu-24.04"],
+                    runner_group_name="GitHub Actions", runner_group_id=0)
+            and positive(job.get("id")) and positive(job.get("runner_id"))
+            and job.get("url") == f"{API}/jobs/{job['id']}", "unexpected CI job")
 
 
 def check_run(item):
@@ -78,8 +91,7 @@ def check_run(item):
                     name="CI", workflow_id=471413012, path=".github/workflows/ci.yml", url=url,
                     status="completed", conclusion="success") and positive(run.get("run_number"))
             and matches(run.get("head_commit"), id=pin["sha"]), "unexpected CI run")
-    for key in ("repository", "head_repository"):
-        require(matches(run.get(key), id=1514908880, full_name=REPO, private=False), "wrong CI repository")
+    check_repository(run)
     branch = run.get("head_branch")
     require(type(branch) is str and branch and (branch == "main") == (pin["event"] == "push"),
             "unexpected CI branch")
@@ -92,11 +104,8 @@ def check_run(item):
             and len(page["jobs"]) == len(roles), "incomplete CI job export")
     rows = []
     for job in page["jobs"]:
-        require(matches(job, run_id=pin["id"], run_attempt=pin["attempt"], run_url=url, workflow_name="CI",
-                        head_sha=pin["sha"], head_branch=branch, status="completed", conclusion="success",
-                        labels=["ubuntu-24.04"], runner_group_name="GitHub Actions", runner_group_id=0)
-                and positive(job.get("id")) and positive(job.get("runner_id"))
-                and job.get("url") == f"{API}/jobs/{job['id']}", "unexpected CI job")
+        check_runner(job, pin, branch, "CI")
+        require(matches(job, status="completed", conclusion="success"), "unsuccessful CI job")
         role = next((role for role in roles if job.get("name") == f"Repository checks ({role})"), None)
         require(role and all(row["role"] != role for row in rows), "wrong or duplicate CI job")
         queued, start, end = (instant(job.get(k)) for k in ("created_at", "started_at", "completed_at"))
@@ -152,16 +161,19 @@ def summarize(capture):
                 runs=runs, by_role=by_role, observed=occupancy(runs[0]["origin"], jobs))
 
 
+def read_export(path):
+    data = storage.read_regular(Path(path).absolute(), MAX_BYTES, "runner capture")
+    require(len(data) <= MAX_BYTES, "oversized runner capture")
+    repository.scan_json(data, max_depth=24, max_string=65536, ascii_only=False)
+    return repository.parse_json(data.decode("utf-8"), "runner capture", integer_only=True)
+
+
 def main(argv):
     if len(argv) != 1:
         print("usage: runner_capacity.py EXPORT.json", file=sys.stderr)
         return 2
     try:
-        data = storage.read_regular(Path(argv[0]).absolute(), MAX_BYTES, "runner capture")
-        require(len(data) <= MAX_BYTES, "oversized runner capture")
-        repository.scan_json(data, max_depth=24, max_string=65536, ascii_only=False)
-        capture = repository.parse_json(data.decode("utf-8"), "runner capture", integer_only=True)
-        result = summarize(capture)
+        result = summarize(read_export(argv[0]))
     except (ValueError, OSError, RuntimeError):
         # Paths, keys and REST metadata can contain private or untrusted strings.
         print("Invalid or incomplete CI runner capture", file=sys.stderr)

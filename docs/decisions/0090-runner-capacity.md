@@ -75,3 +75,26 @@ The first two intervals can include scheduling, workflow concurrency policy, pro
 The eight jobs spent 16 job-seconds between creation and start, with individual waits of 1–3 seconds. Run 367 spent another 16 seconds before either job existed. Together the jobs occupied 5,294 job-seconds over a 1,692-second window, with 1,689 busy seconds. Five jobs were active together for 359 seconds. Concurrent jobs occupy slots that other work might need. This sample cannot show whether another job was delayed or how much time a different schedule would save.
 
 This is a selected successful sample across different revisions. Omitted runs, failures, cancellations and other repositories could consume capacity too. The data cannot establish a quota, billing, spare capacity, general latency distribution or a speedup. Trust the collector for selection, freshness and accurate timestamps. Consistency checks cannot detect a jointly fabricated export or a newer head after collection. These diagnostics cannot substitute for fresh checks on the exact revision, offline replay measurements or qualification.
+
+## Opt-in scheduling comparison
+
+Use the [standard runner trial](../../.github/workflows/runner-trial.yml) to ask a narrower question. Does allowing a second standard job finish the same two independent groups of tests sooner on one main revision? It never runs on pull requests, pushes or a schedule. It does not change the required CI matrix or use larger runners.
+
+After the workflow lands, an authorized maintainer can select **Standard runner trial** in Actions, choose `main`, supply its independently checked full current commit SHA as `revision` and enable `confirm`. Leave confirmation off to schedule no work. Use a fresh dispatch for another observation. Only attempt one is eligible. A dispatch can use four work jobs and one reporting job, each capped at five minutes. Separate dispatches share one concurrency group. Coordinate with maintainers to avoid competing with required CI.
+
+The workflow accepts the public upstream repository on main. Before checkout each job compares the requested SHA, workflow SHA, event SHA and current main tip. Checkout pins both the action and the revision, discards credentials and checks the actual checkout. The report checks main again immediately before printing. These are point-in-time checks. A later push makes the observation historical. No run output grants merge or qualification authority.
+
+Each round runs the same [fixed Python test groups](../../tools/runner_trial.py) on fresh `ubuntu-24.04` runners. The first round caps concurrency at one and the second at two. Each test process has a two-minute limit and an empty starting environment with only a temporary home and fixed search path. It receives no token, submitted code, user-selected test path or external artifact.
+
+| Group | Included modules | Tests per pass |
+| --- | --- | ---: |
+| models | Interface, dependency scaling, workgroup | 41 |
+| policy | Storage, trust, trust paths | 45 |
+
+Each group runs twice in its job to reduce the effect of one-second timestamp resolution. Each round therefore requires 172 test executions. Reject a zero-length test interval. Review count changes together with the selected tests before updating this inventory. A missing, skipped or failed test invalidates the run. The trial does not bootstrap compilers or repeat native verification.
+
+Use the final `linura-verify.runner-trial/v1` log line only if the workflow finished successfully. The reporting job reads the current run and its attempt-specific job list directly from Actions. Expect exactly the four successful jobs with their ordered steps, plus the active reporter. Fail on missing or contradictory data, including job overlap in the serial round or starting a parallel job before the serial jobs finish. The reporter consumes no output produced by the work jobs.
+
+Compare `window_s` from workflow start through the last serial completion against the interval from that boundary through the last parallel completion. Each window includes dispatch delays. `wait_job_s` sums creation-to-start intervals. `eligible_wait_job_s` starts each wait at the later of job creation and round eligibility, so an early job record cannot charge a previous round to the next round's eligible wait. Both can include the workflow's own concurrency restrictions. `service_job_s` includes runner setup and cleanup. `test_overlap_s` counts only simultaneous test-step seconds, including their checkout checks. A second runner may overlap only during setup or never become available.
+
+A negative `parallel_minus_serial_s` means the second round finished in less elapsed time. Inspect `parallel_minus_serial_job_s` alongside it to see the service cost. Report both outcomes even if the second round was slower. Sequential order, resource contention, host variation and timing resolution can affect the difference. Compare repeated complete observations on one revision before making a scheduling decision. [Local controls](../../tests/test_runner_trial.py) exercise the arithmetic and rejection paths. A dispatch is required for a hosted result. This comparison cannot predict full verification throughput, prove a speedup or identify the account limit.

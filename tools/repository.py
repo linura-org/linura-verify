@@ -174,6 +174,7 @@ def doctor(*, replay_only=False):
                  "tools/benchmark.py", "tools/budget.py", "tests/test_benchmark.py",
                  "tools/measurement_scope.py", "tests/test_measurement_scope.py",
                  "tools/runner_capacity.py", "tests/test_runner_capacity.py",
+                 "tools/runner_trial.py", "tests/test_runner_trial.py", ".github/workflows/runner-trial.yml",
                  "tools/d1.py", "tests/test_d1.py", "lean/D1.lean", "lean/D1Replay.lean", "lean/D1Tests.lean",
                  "lean/PartialBuffer.lean", "lean/PartialBufferTests.lean", "tools/partial_buffer.py",
                  "tests/test_partial_buffer.py", "profiles/cleanup/guard.rs", "profiles/cleanup/corpus.rs",
