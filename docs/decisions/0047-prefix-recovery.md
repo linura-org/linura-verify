@@ -12,6 +12,8 @@ The [model](../../lean/PrefixLog.lean) admits arbitrary element types and finite
 
 For example, start at `[9]`, write `[4,5,6]` and lose power before publication. Trim one record and crash twice. The durable array is now `[9,4]`. Returning that array would expose 4. Correct reads and complete recovery both return `[9]`. The [control](../../lean/PrefixLogTests.lean) checks this difference and excludes a watermark ahead of durable data.
 
+The [retry protocol](0052-log-retry.md) applies this recovery theorem to a client that can lose the publication reply.
+
 ## Reproduction and limits
 
 Run `make check`. The [driver](../../tools/prefix_log.py) independently pops individual records and compares six ordered observations per schedule with Lean. It covers empty lists, repeated bytes, every write cut, publication, zero work, repeated crashes and excess recovery capacity. The 1,302 schedules include three old prefixes and four batches. Keep the `log.proof`, `log.cuts` and `log.controls` samples together. The first builds the model. The second runs the axiom audit and all traces. The last challenges the comparison with incorrect recovery observations. Run `make design` for the [Python regressions](../../tests/test_prefix_log.py).

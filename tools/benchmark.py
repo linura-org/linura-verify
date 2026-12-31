@@ -177,14 +177,20 @@ def validate_run(record):
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
     validate_parser(observed)
+    from tools import field_sequence
+    field_sequence.validate(observed)
     from tools import shared_views
     shared_views.validate(observed)
+    from tools import buffer_allocation
+    buffer_allocation.validate(observed)
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
     from tools import f5
     f5.validate(observed)
     validate_conformance(observed)
+    from tools import i7
+    i7.validate(observed)
     context = observed["r0.direct_store"]
     from tools import trust
     comparison = observed.get("s4.reproduction")
@@ -198,6 +204,8 @@ def validate_run(record):
     queue_schedule.validate(observed)
     from tools import fifo_checks
     fifo_checks.validate_measurement(observed)
+    from tools import fifo_progress
+    fifo_progress.validate_measurement(observed)
     for name in ("r0.cold", "r0.stored", "r0.migrate", "r0.evaluate"):
         require(all(observed[name][key] == context[key] for key in ("plan", "packet", "proof_bytes")),
                 "inconsistent R0 measurement")
@@ -209,14 +217,20 @@ def validate_run(record):
     meter_monitor.validate(observed)
     from tools import decoder_checks
     decoder_checks.validate_measurement(observed)
+    from tools import image_imports
+    image_imports.validate(observed)
     require(observed["r0.plan"]["plan"] == context["plan"]
             and observed["m0.cold"]["packet"] == context["packet"]
             and observed["r0.stored"]["manifest_bytes"] == context["manifest_bytes"],
             "baseline inputs changed")
+    from tools import workgroup
+    workgroup.validate(observed)
     from tools import graph_checks
     graph_checks.validate(observed)
     from tools import prefix_log
     prefix_log.validate(observed)
+    from tools import log_retry
+    log_retry.validate(observed)
     scaling.validate(observed)
     from tools import d3
     d3.validate(observed)
@@ -225,7 +239,11 @@ def validate_run(record):
     validate_resources(observed)
     from tools import scalar_pairs
     scalar_pairs.validate(observed)
+    from tools import relay_contracts
+    relay_contracts.validate(observed)
     h1.validate(observed)
+    from tools import h2
+    h2.validate(observed)
     from tools import measurement_scope
     measurement_scope.validate(observed)
 
@@ -265,7 +283,7 @@ def validate_conformance(observed):
             "missing or incomplete I6 measurement")
 
 
-def series(count, *, expected_environment=None, required_phases=()):
+def validated_series(count, *, expected_environment=None, required_phases=()):
     """Fresh process per native suite, including the single pass in make check."""
     validate_count(count)
     required = frozenset(required_phases)
@@ -289,4 +307,9 @@ def series(count, *, expected_environment=None, required_phases=()):
             summarize([samples[0], record])
     summary = summarize(samples)
     print("I1 summary " + json.dumps(summary, sort_keys=True), flush=True)
+    return summary, samples
+
+
+def series(count, *, expected_environment=None, required_phases=()):
+    summary, samples = validated_series(count, expected_environment=expected_environment, required_phases=required_phases)
     return summary, max(row["max_process_rss_kib"] for row in samples)
