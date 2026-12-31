@@ -55,8 +55,21 @@ def observe(root, expected, pin=None):
     return pin if main == expected else "discarded"
 
 
+def reports(root, report_pin, build_pin):
+    """Return only the exact bytes committed by the two producing steps."""
+    data = []
+    for path, digest in (("report", report_pin), ("build", build_pin)):
+        raw = (root / path).read_bytes()
+        require(raw.endswith(b"\n") and b"\0" not in raw and sha256(raw).hexdigest() == digest)
+        data.append(raw)
+    return b"".join(data)
+
+
 if __name__ == "__main__":
     try:
-        print(observe(Path(sys.argv[1]), *sys.argv[2:]))
+        if sys.argv[1] == "--reports":
+            sys.stdout.buffer.write(reports(Path(sys.argv[2]), *sys.argv[3:]))
+        else:
+            print(observe(Path(sys.argv[1]), *sys.argv[2:]))
     except (OSError, ValueError, RecursionError):
         sys.exit("Invalid or unavailable FIFO capture. No forecast published.")

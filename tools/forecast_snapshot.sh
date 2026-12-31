@@ -24,17 +24,19 @@ case "$1" in
     [[ "$pin" =~ ^[0-9a-f]{64}$ ]]
     env -i PATH=/usr/bin:/bin python3 -I -B tools/forecast_queue.py \
       "$EXPECTED" "$GITHUB_REPOSITORY" < "$RUNNER_TEMP/before" > "$RUNNER_TEMP/report"
+    test -s "$RUNNER_TEMP/report"
+    digest="$(sha256sum < "$RUNNER_TEMP/report")"
     after="$(capture "$pin")"
     if [[ "$after" == discarded ]]; then discard; fi
     test "$after" = "$pin"
     echo "pin=$pin" >> "$GITHUB_OUTPUT"
+    echo "report_pin=${digest%% *}" >> "$GITHUB_OUTPUT"
     ;;
   publish)
     [[ "$PIN" =~ ^[0-9a-f]{64}$ ]]
     # Read both files before publishing either one or classifying a stale capture.
-    test -s "$RUNNER_TEMP/report"
-    test -s "$RUNNER_TEMP/build"
-    reports="$(cat "$RUNNER_TEMP/report" "$RUNNER_TEMP/build")"
+    reports="$(env -i PATH=/usr/bin:/bin python3 -I -B tools/forecast_freshness.py \
+      --reports "$RUNNER_TEMP" "$REPORT_PIN" "$BUILD_PIN")"
     final="$(capture "$PIN")"
     if [[ "$final" == discarded ]]; then discard; fi
     test "$final" = "$PIN"

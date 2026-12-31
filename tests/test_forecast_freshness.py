@@ -1,5 +1,6 @@
 """Run the trusted workflow boundary with local API responses and a real predictor."""
 
+from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
@@ -48,6 +49,9 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("steps.prepare.outputs.pin != ''", build)
         self.assertIn("if: steps.prepare.outputs.pin != ''", publish)
         self.assertIn("PIN: ${{ steps.prepare.outputs.pin }}", publish)
+        self.assertIn("REPORT_PIN: ${{ steps.prepare.outputs.report_pin }}", publish)
+        self.assertIn("BUILD_PIN: ${{ steps.combined.outputs.build_pin }}", publish)
+        self.assertIn("id: combined", build)
         self.assertIn("run: bash tools/forecast_snapshot.sh publish", publish)
         self.assertIn('> "$RUNNER_TEMP/build"', build)
         for escape in ("GH_TOKEN", "continue-on-error", "always()", "|| true"):
@@ -99,10 +103,13 @@ class WorkflowTests(unittest.TestCase):
         result = self.invoke("prepare")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "")
-        record = self.output.read_text().strip()
+        record, digest = self.output.read_text().splitlines()
         self.assertRegex(record, "^pin=[a-f0-9]{64}$")
+        self.assertEqual(digest, "report_pin=" + sha256((self.work / "report").read_bytes()).hexdigest())
         self.env["PIN"] = record[4:]
+        self.env["REPORT_PIN"] = digest.split("=")[1]
         (self.work / "build").write_text('{"advisory_only":true,"status":"blocked"}\n')
+        self.env["BUILD_PIN"] = sha256((self.work / "build").read_bytes()).hexdigest()
 
     def discarded(self, result):
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -133,7 +140,9 @@ class WorkflowTests(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "")
-        result = self.invoke("publish", PIN=self.output.read_text().strip()[4:])
+        pins = dict(line.split("=") for line in self.output.read_text().splitlines())
+        self.assertEqual(set(pins), {"pin", "report_pin", "build_pin"})
+        result = self.invoke("publish", **{k.upper(): v for k, v in pins.items()})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([json.loads(line) for line in result.stdout.splitlines()],
                          [dict(advisory_only=True, status=status) for status in ("empty", "no_pair")])
@@ -203,3 +212,15 @@ class WorkflowTests(unittest.TestCase):
         self.live("final", [], MOVED)
         (self.work / "build").write_bytes(b"")
         self.failed(self.invoke("publish"))
+
+    def test_replaced_reports_fail_before_publish_or_discard(self):
+        self.build()
+        for name in ("report", "build"):
+            path = self.work / name
+            original = path.read_bytes()
+            path.write_bytes(b'{"advisory_only":true,"status":"empty"}\n')
+            for main in (MAIN, MOVED):
+                with self.subTest(name=name, main=main):
+                    self.live("final", main=main)
+                    self.failed(self.invoke("publish"))
+            path.write_bytes(original)

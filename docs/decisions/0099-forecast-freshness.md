@@ -22,7 +22,9 @@ reuse a still-matching prefix of a changed queue.
    steps. A discard emits only a notice, so no build begins.
 3. Build the first pair with the original sandbox and timeout. A failure
    ends the job. Do not run the release step on failure.
-4. Check the trusted checkout and both report files. Read fresh queue
+4. Check the trusted checkout and the exact bytes of both report files
+   against SHA-256 digests passed independently through the producing
+   steps' outputs. Keep the verified bytes in memory. Read fresh queue
    and main identities. Check the initial local input against its digest
    before classifying drift. Publish both reports only on an exact match.
 

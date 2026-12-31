@@ -82,6 +82,7 @@ jobs:
           EXPECTED: ${{ github.event.workflow_run.head_sha }}
         run: bash tools/forecast_snapshot.sh prepare
       - name: Provision and test the trusted main forecast
+        id: combined
         if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && steps.prepare.outputs.pin != ''
         env:
           BUBBLEWRAP_PROVISION: *bubblewrap_provision
@@ -94,12 +95,16 @@ jobs:
           fi
           python3 -I -B tools/forecast_build.py "$EXPECTED" "$GITHUB_REPOSITORY" \
             < "$RUNNER_TEMP/before" > "$RUNNER_TEMP/build"
+          digest="$(sha256sum < "$RUNNER_TEMP/build")"
+          echo "build_pin=${digest%% *}" >> "$GITHUB_OUTPUT"
       - name: Publish both forecasts only for an unchanged queue
         if: steps.prepare.outputs.pin != ''
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED: ${{ github.event.workflow_run.head_sha }}
           PIN: ${{ steps.prepare.outputs.pin }}
+          REPORT_PIN: ${{ steps.prepare.outputs.report_pin }}
+          BUILD_PIN: ${{ steps.combined.outputs.build_pin }}
         run: bash tools/forecast_snapshot.sh publish
 
   pr-probe:
