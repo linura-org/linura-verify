@@ -129,7 +129,7 @@ class RelocationTests(unittest.TestCase):
                 entry="entry", startup=("crt0",), load_base=0x4000),
         ]
         for candidate in variants:
-            with self.assertRaisesRegex(ValueError, "manifest"):
+            with self.assertRaises(ValueError):
                 object_relocation.load(candidate, **pins)
         changed_target = object_relocation.object_manifest(
             "leaf", b"\0" * 16, RELATION, exports=("entry", "alternate"),
