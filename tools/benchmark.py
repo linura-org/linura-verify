@@ -253,8 +253,9 @@ def validate_run(record):
     from tools import d4
     d4.validate(observed)
     validate_resources(observed)
-    from tools import scalar_pairs
+    from tools import execution_traces, scalar_pairs
     scalar_pairs.validate(observed)
+    execution_traces.validate(observed)
     from tools import relay_contracts
     relay_contracts.validate(observed)
     h1.validate(observed)

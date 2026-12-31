@@ -397,6 +397,8 @@ The [append log model](docs/decisions/0047-prefix-recovery.md) checks recovery u
 
 Extend the [paired scalar experiment](docs/decisions/0048-scalar-pairs.md) through the applicable representations, from the reference model and extracted program to intermediate code, instruction simulation and physical execution. Freeze the input corpus and observation relation first. For example, the scalar harness observes a panic for both overflow and underflow. Compare the fault direction only where both representations distinguish it. For nondeterministic behavior, check membership in the allowed observations for the recorded conditions.
 
+The [scalar trace check](docs/decisions/0072-comparable-execution-traces.md) records each actual argument frame and compares ordered calls across A5, A6, linked F3 blocks and four Rust builds. It reproduces a deliberately misreported panic in a separate single-call harness. A fault direction is observable only in the model.
+
 Use the existing [experiment record](docs/research.md#experiment-record) for each target. Pin the image, tool versions, optimization flags, processor features, execution environment and harness. Separate simulated and physical runs. Record missing runs, shared dependencies and the first comparable divergence. Preserve and minimize the failing case, then reproduce it independently. Withhold qualification for the affected configuration while a disagreement is unexplained. A finite match supplies diagnostics only. Collect device observations outside offline replay.
 
 ## Runtime assumptions
