@@ -279,6 +279,8 @@ Check that every permitted transition appears in the graph before using dominanc
 
 ### Reusing evidence across changes
 
+[Selective compilation](docs/decisions/0092-incremental-invalidation.md) contracts cycles in the static import graph of a repository revision before computing its reverse dependencies. One generation of Python compilation artifacts remains private to a differential experiment. Neither those artifacts nor the diagnostic report enter the replay consumer.
+
 The [local store](docs/decisions/0009-local-evidence.md#invalidation) shares proof bytes. Each statement binds the complete request, so either R0 file can invalidate both graphs. Public replay always checks both roots. The [Q14 experiment](ROADMAP.md#selective-replay) separates the identity of a checked fact from its use in a request inside one consumer process. It cannot publish a decision or import a stored result. Persistent reuse requires a versioned profile with a checked connection to the new request.
 
 1. Reconstruct the requested graph from current inputs. For each fact bind the typed proposition, source, definitions, semantics, target configuration, assumptions, proof rules, checker and typed premise identities. The consumer derives this dependency set. Keep proof identity separate so an alternative proof must itself be checked.

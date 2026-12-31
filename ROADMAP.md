@@ -141,6 +141,8 @@ Publish candidate bundles with instructions for independent replay. Run the chec
 
 ### Selective replay
 
+The [repository compilation experiment](docs/decisions/0092-incremental-invalidation.md) applies the selector to changing Python source inventories and compares every reused artifact with clean compilation. Extending this check to other artifact classes and independently qualifying any substitution for full CI remain open.
+
 Run `make check` and inspect the `Q14` lines for expected and observed work. The [experiment](tools/q14.py) calls the [dependency algorithm](tools/incremental.py) on disposable inputs. Each R0 root imports its own ordered clauses. Both share a checked context and may depend on the same byte pair. The M0 packet check is independent of those clauses.
 
 | Change | Kernel work on the selective path |

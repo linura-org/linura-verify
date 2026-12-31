@@ -1,8 +1,10 @@
 """Repository-wide compile-only invalidation experiment. Never skips mandatory CI."""
 
+from base64 import b64decode
 from hashlib import sha256
 import io
 import json
+import marshal
 import os
 from pathlib import Path
 import platform
@@ -34,8 +36,10 @@ def inventory(root, revision):
     """Read immutable blobs, never a worktree, checkout filter or candidate program."""
     require(re.fullmatch("[0-9a-f]{40}", revision), "expected full commit ID")
     git = ["git", "-c", "core.hooksPath=" + os.devnull]
+
     def read(*args):
         return native.run_tool([*git, *args], env=ENV, cwd=root, limit=1 << 20, timeout=15, capture_errors=True)
+
     require(read("cat-file", "-t", revision) == b"commit\n", "expected commit")
     raw = read("ls-tree", "-rlz", revision)
     paths = raw.split(b"\0")
@@ -68,9 +72,15 @@ def inventory(root, revision):
 def runtime():
     files = {path: (ROOT / path).read_bytes() for path in GLOBAL if path.endswith(".py")}
     files["compiler"] = Path(sys.executable).read_bytes()
+    # Include the observed Python build configuration, including shared builds.
+    import sysconfig
+    config = sysconfig.get_config_vars()
+    library = Path(config.get("LIBDIR") or "") / (config.get("LDLIBRARY") or "")
+    if library.is_absolute() and library.is_file():
+        files["compiler-library"] = library.read_bytes()
     return replay.identity(dict(files, configuration=canonical(
         [FORMAT, FLAGS, sys.version, sys.implementation.cache_tag, sys.platform, platform.machine(),
-         native.HOST, sys.byteorder, "exec", 0, "marshal-v2"])))
+         native.HOST, sys.byteorder, config.get("CFLAGS"), config.get("SOABI"), "exec", 0, marshal.version])))
 
 
 def process(sources, selected, context):
@@ -84,15 +94,24 @@ def process(sources, selected, context):
     require(type(result) is dict and set(result) == {"imports", "rows"} and type(result["imports"]) is dict
             and result["imports"].keys() == sources.keys() and type(result["rows"]) is dict
             and set(result["rows"]) == set(selected), "incomplete compiler output")
+    for edges in result["imports"].values():
+        require(edges is None or (type(edges) is list and all(type(k) is str and k in sources for k in edges)),
+                "invalid import inventory")
+    for row in result["rows"].values():
+        require(type(row) is list and len(row) == 2 and type(row[0]) is str and re.fullmatch("[0-9a-f]{64}", row[0])
+                and type(row[1]) is str and b64decode(row[1], validate=True), "invalid compiler artifact")
     return result
 
 
 def compare(trial, files, runtime_id):
+    # Withhold the index even while preparing the graph. An interrupted scan
+    # must force a complete retry just like an interrupted compiler.
+    index, trial.index = trial.index, None
     inputs = {path: mode.encode() + b"\0" + data for path, (mode, data) in files.items()}
-    sources = {path: data.decode("utf-8") for path, (_, data) in files.items() if path.endswith(".py")}
+    sources = {path: (mode, data.decode("utf-8")) for path, (mode, data) in files.items() if path.endswith(".py")}
     require(sources, "missing Python inventory")
     fixed = {path: data for path, data in inputs.items() if path not in sources or path in GLOBAL}
-    context = replay.identity(dict(fixed, **{"@runtime": runtime_id.encode()}))
+    context = replay.identity({**fixed, "@runtime": runtime_id.encode()})
     links = process(sources, [], context)["imports"]
     fallback = any(links[k] is None or not re.fullmatch(r"(?:tests|tools|examples)/[A-Za-z_]\w*\.py", k)
                    or k.endswith("/__init__.py") for k in sources)
@@ -105,7 +124,6 @@ def compare(trial, files, runtime_id):
             fallback = True
     if fallback:
         # Unknown imports or a selector limit cannot justify selective reuse.
-        trial.index = None
         graph = {"all": incremental.Fact(canonical([context, replay.identity(inputs)]))}
         groups = {"all": sorted(sources)}
 
@@ -121,6 +139,8 @@ def compare(trial, files, runtime_id):
         calls.append(dict(compiled=names, elapsed_ns=monotonic_ns() - start))
         return prior, replay.identity(prior).encode()
 
+    if not fallback:
+        trial.index = index
     result = trial.compare(graph, frozenset(graph), evaluate, changing_roots=True)
     if fallback:
         trial.index = None
@@ -136,7 +156,8 @@ def experiment(root, base, target, state):
     state = storage.directory(state, create=True)
     marker = state / "quarantine"
     trial = incremental.Trial()
-    with (state / "lock").open("a") as lock:
+    lock = os.open(state, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         require(not marker.exists() and not marker.is_symlink(), "invalidator quarantined")
         host = runtime()
@@ -150,17 +171,27 @@ def experiment(root, base, target, state):
             require(runtime() == host, "compiler or checker changed")
         except ValueError:
             if trial.disabled:
-                marker.mkdir()
+                marker.mkdir(mode=0o700)
                 storage.sync_directory(state)
                 (left, _), (right, _) = trial.disagreement
-                affected = {k: [sha256(left[k]).hexdigest(), sha256(right[k]).hexdigest()]
-                            for k in left if left[k] != right[k]}
+                affected = {}
+                for key in left:
+                    if left[key] != right[key]:
+                        a, b = json.loads(left[key]), json.loads(right[key])
+                        for name in a:
+                            if a[name] != b[name]:
+                                affected[name] = dict(selector=key, binding_changed=a[name][0] != b[name][0],
+                                                      artifact_changed=a[name][1] != b[name][1],
+                                                      observations=[sha256(canonical(row[name])).hexdigest()
+                                                                    for row in (a, b)])
                 storage.publish(marker / "incident.json", canonical(dict(report, differences=affected)))
             raise
         report.update(previous=previous["inventory"], added=sorted(after.keys() - before.keys()),
                       deleted=sorted(before.keys() - after.keys()),
                       changed=sorted(k for k in before.keys() & after.keys() if before[k] != after[k]))
         return dict(report, **current)
+    finally:
+        os.close(lock)
 
 
 def main(argv):

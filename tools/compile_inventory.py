@@ -11,6 +11,9 @@ import sys
 import warnings
 
 
+DYNAMIC = {"__import__", "import_module", "exec", "eval", "run_module", "run_path", "load_module"}
+
+
 def imports(source, modules):
     result = []
     for node in ast.walk(ast.parse(source)):
@@ -23,24 +26,31 @@ def imports(source, modules):
                 names = [node.module + "." + alias.name for alias in node.names]
             else:
                 names = [node.module]
-        elif isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) in (
-                "__import__", "import_module", "exec", "eval"):
+        elif ((isinstance(node, ast.Name) and node.id in DYNAMIC)
+              or (isinstance(node, ast.Attribute) and node.attr in DYNAMIC)
+              or (isinstance(node, ast.alias) and node.name in DYNAMIC)):
+            # Taking a reference is enough to escape a call-only check.
             return None
         else:
             continue
         for name in names:
             if name in modules:
+                if modules[name] is None:
+                    return None
                 result.append(modules[name])
-            elif name.split(".")[0] in ("tools", "tests", "examples") or name.startswith("test_"):
+            elif name.split(".")[0] not in sys.stdlib_module_names:
                 return None
     return result
 
 
 def build(sources, selected, context):
     modules = {name[:-3].replace("/", "."): name for name in sources}
-    modules.update({name[6:-3]: name for name in sources if name.startswith("tests/")})
-    links = {name: imports(text, modules) for name, text in sources.items()}
-    digests = {name: sha256(text.encode()).hexdigest() for name, text in sources.items()}
+    for path in sources:
+        short = Path(path).stem
+        # A local bare name with multiple possible search roots is ambiguous.
+        modules[short] = path if short not in modules else None
+    links = {name: imports(text, modules) for name, (_, text) in sources.items()}
+    digests = {name: (mode, sha256(text.encode()).hexdigest()) for name, (mode, text) in sources.items()}
     rows = {}
     for name in selected:
         # Derive the exact forward read set without the selector, its reverse
@@ -56,10 +66,9 @@ def build(sources, selected, context):
                     break
                 pending.extend(parents)
         inputs = [(key, digests[key]) for key in sorted(seen)]
-        code = compile(sources[name], name, "exec", dont_inherit=True, optimize=0)
-        # Compare actual compiler output. Marshal v2 excludes object sharing
-        # that depends on which other modules ran in this interpreter.
-        artifact = b64encode(marshal.dumps(code, 2)).decode("ascii")
+        code = compile(sources[name][1], name, "exec", dont_inherit=True, optimize=0)
+        # Use the runtime-bound format, including constant slices on Python 3.14.
+        artifact = b64encode(marshal.dumps(code, marshal.version)).decode("ascii")
         rows[name] = [sha256(json.dumps([context, inputs]).encode()).hexdigest(), artifact]
     return dict(imports=links, rows=rows)
 
