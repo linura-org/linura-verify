@@ -16,7 +16,7 @@ Consider a meter that stops counting at 255. Adding 10 to 250 should give 255. T
 
 The first release will check that the arithmetic model satisfies the rule for every input and that the Rust function implements that model. If that connection is missing, the result for the source is `INCONCLUSIVE`. A claim about the compiled binary [requires further evidence](ARCHITECTURE.md#compilation-and-composition).
 
-Inspect the [Rust call graph](docs/decisions/0019-rust-extraction.md) of a multi-module byte program with `python3 -I -B tools/extract.py profiles/a4 --entry twice`. The command reads source without building it.
+Inspect the [Rust call graph](docs/decisions/0019-rust-extraction.md) of a multi-module byte program with `python3 -I -B tools/extract.py profiles/a4 --entry twice`. The command reads source without building it. Add [`--diagnostics editor`](docs/decisions/0083-editor-diagnostics.md) for a crate-relative file and UTF-16 position when available.
 
 Use `--profile a5` to inspect [mixed scalar signatures](docs/decisions/0020-scalar-signatures.md), including signed and unsigned integers through 128 bits. With `--profile a6`, inspect [early returns and fallthrough](docs/decisions/0026-guarded-returns.md) in the same scalar language.
 
