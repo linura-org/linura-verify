@@ -827,6 +827,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         buffer_abi.exercise(compiler, root, out / "buffer-abi", run)
         from tools import length_field
         length_field.exercise(compiler, root, out / "parser", run)
+        from tools import sequence_frames
+        sequence_frames.exercise(compiler, root, out / "sequence-frames", run)
         from tools import field_sequence
         field_sequence.exercise(compiler, root, out / "sequences", run)
         from tools import helper_lifetime

@@ -183,6 +183,8 @@ def validate_run(record):
     from tools import buffer_abi
     buffer_abi.validate(observed)
     validate_parser(observed)
+    from tools import sequence_frames
+    sequence_frames.validate(observed)
     from tools import field_sequence
     field_sequence.validate(observed)
     from tools import helper_lifetime

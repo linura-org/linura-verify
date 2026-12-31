@@ -191,6 +191,8 @@ def doctor(*, replay_only=False):
                  "lean/SliceBounds.lean", "lean/LengthField.lean", "lean/LengthFieldTests.lean",
                  "tools/length_field.py", "tests/test_length_field.py",
                  "profiles/parser/field.rs", "profiles/parser/corpus.rs",
+                 "profiles/frames/bounded.rs", "profiles/frames/replay.rs", "lean/SequenceFrames.lean",
+                 "lean/SequenceFramesTests.lean", "tools/sequence_frames.py", "tests/test_sequence_frames.py",
                  "lean/FieldSequence.lean", "lean/FieldSequenceTests.lean", "tools/field_sequence.py",
                  "profiles/parser/sequence.rs", "profiles/parser/repeated.rs", "tests/test_field_sequence.py",
                  "lean/HelperLifetime.lean", "lean/HelperResources.lean", "lean/HelperLifetimeTests.lean",
