@@ -1,15 +1,25 @@
 """Q14 differential experiment on disposable R0 inputs, run only by make check."""
 
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
+import multiprocessing
+from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
 
-from tools import native, replay, scaling, source_decision
+from tools import benchmark, native, replay, scaling, source_decision
 from tools.benchmark import phase
 from tools.evidence import canonical
 from tools.incremental import Fact, Refusal, Trial
 from tools.repository import require
 
 ROOTS = frozenset(("M0", *native.ENTRIES))
+INPUTS = ("proofs.json", *native.SOURCE_CONTRACTS, *(f"{name}.rs" for name in native.ENTRIES),
+          *(f"{module}.lean" for module in (*native.CONSUMER, *native.SOURCE_MODULES)),
+          *(f"{module}.olean" for module in (*native.CONSUMER[:-1], *native.SOURCE_MODULES[:-1])))
 
 
 def premises(inputs, packet, plans):
@@ -48,62 +58,39 @@ def exercise(root, work, packet, policy, build, checked):
     checker = native.source_checker(root, policy)
     trial = Trial()
     entries = native.ENTRIES
+    require(checked.source == root / "lean" and checked.work == work and checked.packet == packet,
+            "wrong Q14 checker context")
 
     def step(label, cases, expected, *, revoke=(), reason=None, interrupt=False):
         raw = canonical(dict(revision=1, **cases))
         for directory in (work, root / "contracts"):
             (directory / "source-cases.json").write_bytes(raw)
         inputs = native.source_inputs(root, work, work, work, policy, build)
-        plans = source_decision.plan(root, build, replay.identity(inputs), checker, native.HOST, entries)
+        identity = replay.identity(inputs)
+        plans = source_decision.plan(root, build, identity, checker, native.HOST, entries)
         graph = premises(inputs, packet, plans)
-
+        run = Replay(checked, policy, build, checker, plans, identity, interrupt)
         calls = []
-
-        def replay_roots(pending, rows):
-            calls.append([])
-            if "M0" in pending:
-                calls[-1].append("M0")
-                checked("CheckPacket")
-                rows["M0"] = canonical(replay.read_inventory(work))
-            model = json.loads(rows["M0"])
-            safety = replay.reconcile(model, packet, policy, native.ROOT / "target/quarantine")
-            if interrupt:
-                raise TimeoutError("Q14 interrupted before source replay")
-            selected = tuple(entry for entry in entries if entry in pending)
-            if selected:
-                calls[-1].extend(selected)
-                try:
-                    checked("SourceReplay", selected)
-                except ValueError as exc:
-                    if "unproved remaining clause at (6, 2)" in str(exc):
-                        raise Refusal("remaining", "UNPROVED_CLAUSE") from exc
-                    raise
-                inventory = replay.read_inventory(work)
-                require(type(inventory) is list and len(inventory) == len(selected), "partial Q14 inventory")
-                for entry, row in zip(selected, inventory, strict=True):
-                    rows[entry] = canonical(row)
-            report = native.bind_source_rows(work, packet, policy, build, [json.loads(rows[e]) for e in entries])
-            results = source_decision.complete(root, plans, packet, report, checker, native.HOST, entries)
-            return rows, canonical(dict(model=model, safety=safety, plans=plans, report=report, results=results))
-
         case = "q14." + label.replace(" ", "_")
         subject = sha256(canonical(plans)).hexdigest()
 
-        def evaluate(pending, rows):
-            # Time the same callback on both paths. Selection and comparison
-            # are included only in the enclosing trial duration.
-            if interrupt or reason:
-                return replay_roots(pending, rows)
-            mode = "full" if calls else "selective"
-            with phase(f"{case}.{mode}", plans=subject, selected=sorted(pending), reused=sorted(rows)):
-                return replay_roots(pending, rows)
+        def control(pending, rows):
+            calls.append([])
+            return run(pending, rows, calls[-1])
 
+        serial = bool(interrupt or reason or revoke)
+        overlap = not serial and parallel()
         with phase(case, plans=subject, facts=len(graph), edges=sum(len(f.edges) for f in graph.values()),
-                   packet=sha256(packet).hexdigest()) as details:
+                   packet=sha256(packet).hexdigest(), workers=2 if overlap else 1) as details:
             try:
-                observed = trial.compare(graph, ROOTS, evaluate, revoked=revoke)
+                if serial:
+                    observed = trial.compare(graph, ROOTS, control, revoked=revoke)
+                else:
+                    observed = paired(trial, graph, run, calls, case, subject, overlap=overlap)
             except TimeoutError as exc:
-                require(interrupt and str(exc) == "Q14 interrupted before source replay"
+                if not interrupt:
+                    raise
+                require(str(exc) == "Q14 interrupted before source replay"
                         and calls == [["M0"]] and trial.index is None, "unexpected interruption")
                 details.update(control="interrupted", calls=calls)
                 print("Q14 interruption after M0 withheld both source decisions.", flush=True)
@@ -154,3 +141,97 @@ def exercise(root, work, packet, policy, build, checked):
     step("false result", cases, {"remaining"}, reason="UNPROVED_CLAUSE")
 
     scaling.exercise(phase)
+
+
+def parallel():
+    """This experiment runs after diagnostic workers join. Never nest another pool."""
+    from tools.suite import workers
+
+    return workers() >= 2 and multiprocessing.parent_process() is None
+
+
+def copy_workspace(staged, work):
+    """Snapshot the already compiled consumer without inheriting mutable results."""
+    for name in INPUTS:
+        path = staged / name
+        require(path.resolve() == path and path.is_file(), "invalid Q14 input")
+        shutil.copyfile(path, work / name)
+
+
+@dataclass(frozen=True)
+class Replay:
+    context: native.PacketCheck
+    policy: str
+    build: dict
+    checker: str
+    plans: dict
+    subject: str
+    interrupt: bool
+
+    def __call__(self, pending, rows, calls):
+        root = self.context.source.parent
+        packet = self.context.packet
+        with TemporaryDirectory(dir=self.context.work.parent) as directory:
+            work = Path(directory)
+            copy_workspace(self.context.work, work)
+            require(native.read_packet(work / "proofs.json") == packet
+                    and native.model_policy(native.ROOT, work) == self.policy
+                    and native.source_identity(root, work, work, work, self.policy, self.build) == self.subject,
+                    "changed Q14 replay inputs")
+            checked = replace(self.context, work=work)
+            if "M0" in pending:
+                calls.append("M0")
+                checked("CheckPacket")
+                rows["M0"] = canonical(replay.read_inventory(work))
+            model = json.loads(rows["M0"])
+            safety = replay.reconcile(model, packet, self.policy, native.ROOT / "target/quarantine")
+            if self.interrupt:
+                raise TimeoutError("Q14 interrupted before source replay")
+            selected = tuple(entry for entry in native.ENTRIES if entry in pending)
+            if selected:
+                calls.extend(selected)
+                try:
+                    checked("SourceReplay", selected)
+                except ValueError as exc:
+                    if "unproved remaining clause at (6, 2)" in str(exc):
+                        raise Refusal("remaining", "UNPROVED_CLAUSE") from exc
+                    raise
+                inventory = replay.read_inventory(work)
+                require(type(inventory) is list and len(inventory) == len(selected), "partial Q14 inventory")
+                for entry, row in zip(selected, inventory, strict=True):
+                    rows[entry] = canonical(row)
+            report = native.bind_source_rows(work, packet, self.policy, self.build,
+                                             [json.loads(rows[e]) for e in native.ENTRIES])
+            results = source_decision.complete(root, self.plans, packet, report,
+                                               self.checker, native.HOST, native.ENTRIES)
+            return rows, canonical(dict(model=model, safety=safety, plans=self.plans, report=report, results=results))
+
+
+def _full(run):
+    calls = []
+    result = run(("M0", *native.ENTRIES), {}, calls)
+    return result, calls
+
+
+def paired(trial, graph, run, calls, case, subject, *, overlap):
+    """Start the clean traversal only after the trial has authorized evaluation."""
+    future = None
+    with (ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"))
+          if overlap else nullcontext()) as pool:
+
+        def evaluate(pending, rows):
+            nonlocal future
+            if future is not None:
+                require(frozenset(pending) == ROOTS and not rows, "wrong Q14 oracle selection")
+                result, trace = benchmark.join_child(case + ".full", future.result())
+                calls.append(trace)
+                return result
+            if pool is not None:
+                details = dict(plans=subject, selected=sorted(ROOTS), reused=[])
+                future = pool.submit(benchmark.measure_child, case + ".full", details, _full, run)
+            mode = "full" if calls else "selective"
+            calls.append([])
+            with phase(f"{case}.{mode}", plans=subject, selected=sorted(pending), reused=sorted(rows)):
+                return run(pending, rows, calls[-1])
+
+        return trial.compare(graph, ROOTS, evaluate)

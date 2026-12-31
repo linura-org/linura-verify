@@ -1,6 +1,7 @@
 """Build the arithmetic fixtures and replay their Lean proofs. Only the explicit bootstrap command may download tools."""
 
 from contextlib import nullcontext
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 import os
@@ -200,7 +201,7 @@ def stage_sources(out):
             if config.exists() or config.is_symlink():
                 raise ValueError(f"Unreviewed Cargo configuration: {config}")
     fixture = Path("contracts/arithmetic-v1.json")
-    paths = [Path("Cargo.toml"), Path("Cargo.lock"), fixture]
+    paths = [Path("Cargo.toml"), Path("Cargo.lock"), Path("rust-toolchain.toml"), fixture]
     for folder in ("crates", "lean"):
         paths.extend(path.relative_to(ROOT) for path in (ROOT / folder).rglob("*")
                      if path.suffix in {".rs", ".toml", ".lean"})
@@ -303,6 +304,14 @@ def check_corpus(name, data):
     print(f"{name} matched 65536 pairs per function. SHA-256 {sha256(data).hexdigest()}", flush=True)
 
 
+def cargo_workspace(root, env, run):
+    from tools import cargo_offline
+
+    cargo = cargo_offline.Inventory(ROOT, root, env, run)
+    check_workspace(json.loads(cargo.execute("metadata")), root)
+    return cargo
+
+
 def check_workspace(metadata, root):
     packages = metadata["packages"]
     if len(packages) != 1:
@@ -394,7 +403,12 @@ def lean_tools(compiler, source, work):
         return path.name
 
     def build(module):
-        run_tool([*flags, "-o", f"{module}.olean", stage(module)], env=env, cwd=work)
+        filename = stage(module)
+        # Standalone consumers never import the full suite's build coordinator.
+        reuse = sys.modules.get("tools.lean_reuse")
+        if reuse is not None and reuse.restore(compiler, source, work, flags, module, env=env):
+            return
+        run_tool([*flags, "-o", f"{module}.olean", filename], env=env, cwd=work)
 
     def isolated(module, *, timeout=120):
         run_tool([sys.executable, "-I", "-B", ROOT / "tools/isolate.py", compiler, module],
@@ -423,11 +437,18 @@ def compile_producer(work, name, stage, isolated):
     compiled.rmdir()
 
 
-def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None, experiment=False):
-    """Only the approved modules and the term packet enter the consumer."""
-    stage, build, isolated, execute = lean_tools(compiler, source, work)
+@dataclass(frozen=True)
+class PacketCheck:
+    """Bind the isolated checker and exact packet to one consumer workspace."""
 
-    def checked(module, entries=()):
+    compiler: Path
+    source: Path
+    work: Path
+    packet: bytes
+
+    def __call__(self, module, entries=()):
+        work = self.work
+        _, _, isolated, _ = lean_tools(self.compiler, self.source, work)
         for name in ("checked.json", "inventory.json"):
             (work / name).write_bytes(b"")
         if module == "SourceReplay":
@@ -442,12 +463,18 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
             reason = next((line for line in failures if line.startswith("SourceReplay.lean:")
                            and "error:" in line), "worker did not complete")
             raise ValueError(f"R0 replay failed: {reason[:240]!r}") from exc
-        if read_packet(work / "checked.json", completed=True) != packet:
+        if read_packet(work / "checked.json", completed=True) != self.packet:
             raise ValueError("Replay output differs from submitted packet")
+
+
+def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None, experiment=False):
+    """Only the approved modules and the term packet enter the consumer."""
+    stage, build, isolated, execute = lean_tools(compiler, source, work)
 
     for module in MODEL_MODULES:
         build(module)
     if packet is not None:
+        checked = PacketCheck(compiler, source, work, packet)
         build("ProofReplay")
         entry = stage("CheckPacket")
         (work / "proofs.json").write_bytes(packet)
@@ -590,10 +617,14 @@ def check_interface(root, env, packet, plans):
             details["manifest_bytes"] = len(checked)
         saved = root / "evidence" / storage.manifest_name(checked)
         repository.require(saved.read_bytes() == checked, "stored manifest differs from replay")
+        from tools import portable_checks
+        transported = portable_checks.prepare(verification.inspect_snapshot(saved), original)
         supplied.unlink()
         with phase("r0.stored", **context, manifest_bytes=len(checked)):
             restored = call("replay", "--from-store", str(saved.relative_to(root)))
             repository.require(restored == checked, "stored and direct cold replay differ")
+        fresh = json.loads(restored, object_pairs_hook=repository.unique_object)
+        portable_checks.check(transported, fresh, original, plans)
         print("Stored and direct cold replay agree without the producer or original packet.", flush=True)
         from tools import reproduction_checks
         reproduction_checks.exercise(checked, restored, original, context)
@@ -646,6 +677,7 @@ def check_interface(root, env, packet, plans):
         revised = root / "revised.json"
         revised.write_bytes(call("replay", "--store", "evidence"))
         changes = verification.diff(saved, revised)["entries"]
+        portable_checks.reject_stale(transported, verification.inspect_snapshot(revised), original)
         for entry in ENTRIES:
             repository.require(set(changes[entry]["invalidated"]) == set(plans[entry]["statements"]),
                                "partial invalidation of shared input")
@@ -789,85 +821,23 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
                           f"for {len(decision['findings'])} obligations.", flush=True)
                 print("R0 evaluations " + json.dumps(results, sort_keys=True), flush=True)
             return plans, results
-        from tools import a1, assurance, i4
-        from tools.benchmark import phase
+        from tools import suite
 
-        from tools import fifo_cancellation
-        fifo_cancellation.exercise(compiler, root, out / "fifo-cancellation")
-        from tools import queue_schedule
-        queue_schedule.exercise(compiler, root, out / "observed-queue", run)
-        from tools import fifo_checks
-        fifo_checks.exercise(compiler, root, out / "fifo-history")
-        from tools import fifo_progress
-        fifo_progress.exercise(compiler, root, out / "fifo-progress")
-        with phase("i4.implication"):
-            i4.exercise(compiler)
-        from tools import i6
-        i6.exercise(compiler, run, out)
-        with phase("j1.admission"):
-            assurance.run(compiler, root, out / "assurance", run_tool)
-        from tools import release_checks
-        with phase("s4.coverage"):
-            release_checks.exercise(compiler, root, out / "assurance")
-        a1.exercise(compiler, root, out, run)
-        from tools import partial_buffer
-        partial_buffer.exercise(compiler, root, out / "cleanup", run)
-        from tools import owned_buffer
-        owned_buffer.exercise(compiler, root, out / "ownership", run)
-        from tools import fixed_buffer
-        fixed_buffer.exercise(compiler, root, out / "buffer", run)
-        from tools import length_field
-        length_field.exercise(compiler, root, out / "parser", run)
-        from tools import field_sequence
-        field_sequence.exercise(compiler, root, out / "sequences", run)
-        from tools import helper_lifetime
-        helper_lifetime.exercise(compiler, root, out / "lifetime", run)
-        from tools import shared_views
-        shared_views.exercise(compiler, root, out / "borrow", run, env)
-        from tools import buffer_allocation
-        buffer_allocation.exercise(out / "allocation", run)
         run("rustc", "-vV")
-        from tools import workgroup
-        workgroup.exercise(compiler, root, out / "grid")
-        from tools import platform_checks
-        platform_checks.exercise(compiler, root, out)
         check_version("cargo", f"cargo {rust} ", env, root)
-        from tools import f4
-        f4.exercise(compiler, root, out / "a1")
-        from tools import f5
-        f5.exercise(compiler, root, out / "a1")
-        from tools import f6
-        f6.exercise(compiler, root, out / "f6")
-        check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
-                                       "--frozen", limit=1024 * 1024)), root)
-        from tools import meter_stream
-        meter_stream.exercise(root, out / "meter-stream", run)
-        from tools import meter
-        meter.exercise(root, out / "meter", run)
-        from tools import meter_monitor
-        meter_monitor.exercise(root, out / "meter-monitor", run)
-        from tools import prefix_log
-        prefix_log.exercise(compiler, root, out / "prefix-log")
-        run("cargo", "fmt", "--all", "--", "--check")
-        run("cargo", "clippy", "--frozen", "--workspace", "--all-targets", "--", "-D", "warnings")
-        for profile in ("debug", "release"):
-            flags = ["--release"] if profile == "release" else []
-            run("cargo", "test", "--workspace", "--frozen", *flags)
-            run("cargo", "build", "--workspace", "--frozen", *flags)
-            binary = out / "target" / profile / PACKAGE
-            check_corpus(f"Rust {profile}", run(binary, limit=CORPUS_BYTES))
-
-        data = proof_commands(compiler, root / "lean", out, command)
-        from tools import h1
-        h1.exercise(compiler, root / "lean", out, data)
-        # Q14 uses disposable contracts and never returns a replay report.
-        trial = out / "trial"
-        copy_inputs(trial, CONSUMER_INPUTS)
-        build = check_units(trial, run, run("rustc", "-vV", limit=4096).decode("utf-8").strip())
-        with TemporaryDirectory(dir=out) as workdir:
-            lean_phase(compiler, trial / "lean", Path(workdir), packet=data, bridges=build, experiment=True)
+        data = suite.exercise(compiler, root, out, env)
+        with suite.track(8, "integration"):
+            from tools import h1
+            h1.exercise(compiler, root / "lean", out, data)
+            # Q14 uses disposable contracts and never returns a replay report.
+            trial = out / "trial"
+            copy_inputs(trial, CONSUMER_INPUTS)
+            build = check_units(trial, run, run("rustc", "-vV", limit=4096).decode("utf-8").strip())
+            with TemporaryDirectory(dir=out) as workdir:
+                lean_phase(compiler, trial / "lean", Path(workdir), packet=data, bridges=build, experiment=True)
     # Release the entire build, including the extracted compiler, before a cold replay.
-    cold_replay(data)
+    with suite.track(8, "cold"):
+        cold_replay(data)
 
 
 if __name__ == "__main__":
