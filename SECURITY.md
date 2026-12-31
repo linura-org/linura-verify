@@ -68,6 +68,8 @@ The [continuation diagnostic](docs/decisions/0081-sequence-frames.md) counts sus
 
 The [sequence parser](docs/decisions/0055-field-sequences.md) confines each nested read to the declared payload. Keep depth, offsets and error ordering under review. A failed parse may include diagnostic views of enclosing fields. Never treat that prefix as a valid message. Native stack, memory and runtime limits require separate checks.
 
+The [scoped reborrow model](docs/decisions/0082-span-reborrow.md) assumes a single path created through checked transitions. Never substitute owner bounds for the current parent bounds or use flat release to bypass child-first returns.
+
 The [shared view experiment](docs/decisions/0044-shared-views.md) executes two reviewed Rust units and compiles local lifetime controls. Review the owner identity and non-reuse assumptions separately from the native compiler diagnostics. Loan serials have no authorization role.
 
 The [allocation harness](docs/decisions/0060-buffer-allocation.md) uses an unsafe Rust allocator wrapper only in its diagnostic process. Review delegation to the system allocator, the caller unwind and the safe control edits before running it. Keep third-party code out of the process. A zero count cannot establish safety, allocation freedom on other builds or admission.

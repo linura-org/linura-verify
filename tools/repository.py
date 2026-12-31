@@ -199,6 +199,8 @@ def doctor(*, replay_only=False):
                  "tools/helper_lifetime.py", "tests/test_helper_lifetime.py", "profiles/lifetime/calls.rs",
                  "lean/SharedViews.lean", "lean/SharedViewsTests.lean", "tools/shared_views.py",
                  "tests/test_shared_views.py", "profiles/borrow/views.rs", "profiles/borrow/corpus.rs",
+                 "profiles/reborrow/corpus.rs", "lean/SpanReborrow.lean", "lean/SpanReborrowTests.lean",
+                 "tools/span_reborrow.py", "tests/test_span_reborrow.py",
                  "tools/buffer_allocation.py", "tests/test_buffer_allocation.py",
                  "profiles/allocation/meter.rs", "profiles/allocation/trial.rs",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",

@@ -835,6 +835,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         helper_lifetime.exercise(compiler, root, out / "lifetime", run)
         from tools import shared_views
         shared_views.exercise(compiler, root, out / "borrow", run, env)
+        from tools import span_reborrow
+        span_reborrow.exercise(compiler, root, out / "subloans", run, env)
         from tools import buffer_allocation
         buffer_allocation.exercise(out / "allocation", run)
         run("rustc", "-vV")
