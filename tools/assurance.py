@@ -1,4 +1,4 @@
-"""J1–J13 development comparisons only. The Lean result cannot authorize a request."""
+"""J1–J14 development comparisons only. The Lean result cannot authorize a request."""
 
 from copy import deepcopy
 from graphlib import TopologicalSorter
@@ -613,14 +613,16 @@ def run(compiler, root, work, run_tool):
     env = dict(LEAN_PATH=str(work), PATH="/usr/bin:/bin", HOME=str(work), TMPDIR=str(work), LANG="C.UTF-8")
     flags = [compiler, "-DwarningAsError=true"]
     modules = ("Admission", "Reference", "RecordBinding", "RequestBinding", "RecordIdentity", "ObjectResolution",
-               "ObjectClosure", "ObjectReader", "ObjectDecoder", "StatementBinding", "StatementConstruction")
-    for name in (*modules, "AdmissionTests", "ObjectDecoderTests", "StatementConstructionTests"):
+               "ObjectClosure", "ObjectReader", "ObjectDecoder", "ImageImports", "StatementBinding", "StatementConstruction")
+    for name in (*modules, "AdmissionTests", "ObjectDecoderTests", "ImageImportsTests", "StatementConstructionTests"):
         filename = f"{name}.lean"
         (work / filename).write_bytes((root / "lean" / filename).read_bytes())
     for name in modules:
         run_tool([*flags, "-o", f"{name}.olean", f"{name}.lean"], env=env, cwd=work)
     planner_bytes = construction_checks.exercise(flags, env, work, run_tool, request_intent)
     package, decoder_bytes = decoder_checks.exercise(flags, env, work, run_tool)
+    from tools import image_imports
+    decoder_bytes += image_imports.exercise(flags, env, work, run_tool)
     samples = list(corpus())
     _, accepted, verdict = next(row for row in samples if row[0] == "roots-63")
     require(verdict["disposition"] == "ACCEPTED", "missing positive reference control")
