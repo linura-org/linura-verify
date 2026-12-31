@@ -58,6 +58,8 @@ The [partial construction experiment](docs/decisions/0069-partial-buffer.md) inj
 
 The [buffer checks](docs/decisions/0041-fixed-buffer.md) run only the reviewed pair of Rust files and two local fault variants. Keep the fixture directory and build inputs under consumer control. The model, corpus and address observations give no authority to run another implementation or certify unsafe code.
 
+The [foreign-call experiment](docs/decisions/0078-buffer-abi.md) relies on a unique unmangled symbol and matching by-value C and Rust declarations. Build only the reviewed pair in fresh directories. Never execute the bad-layout control. Trust the bundled compiler and linker, GNU host startup objects, runtime libraries and loader for this diagnostic.
+
 The [binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.
 
 The [sequence parser](docs/decisions/0055-field-sequences.md) confines each nested read to the declared payload. Keep depth, offsets and error ordering under review. A failed parse may include diagnostic views of enclosing fields. Never treat that prefix as a valid message. Native stack, memory and runtime limits require separate checks.

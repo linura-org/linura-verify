@@ -184,6 +184,8 @@ def doctor(*, replay_only=False):
                  "tests/test_fixed_buffer.py", "profiles/buffer/fixed.rs", "profiles/buffer/corpus.rs",
                  "lean/SpecMutations.lean", "lean/SpecMutationTests.lean",
                  "tools/spec_mutations.py", "tests/test_spec_mutations.py",
+                 "lean/BufferAbi.lean", "lean/BufferAbiTests.lean", "tests/test_buffer_abi.py", "tools/buffer_abi.py",
+                 "profiles/buffer_abi/contract.rs", "profiles/buffer_abi/export.rs", "profiles/buffer_abi/caller.c",
                  "lean/SliceBounds.lean", "lean/LengthField.lean", "lean/LengthFieldTests.lean",
                  "tools/length_field.py", "tests/test_length_field.py",
                  "profiles/parser/field.rs", "profiles/parser/corpus.rs",

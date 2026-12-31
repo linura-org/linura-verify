@@ -61,7 +61,7 @@ def workload(root):
     paths = [root / name for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "lean-toolchain",
                                       "ARCHITECTURE.md", "ROADMAP.md", "docs/qualification.md")]
     for folder, suffixes in (("tools", {".py", ".sha256"}), ("lean", {".lean", ".toml", ".rs"}), ("contracts", {".json"}),
-                             ("crates", {".rs", ".toml", ".lean"}), ("profiles", {".rs"}), ("examples", {".py"})):
+                             ("crates", {".rs", ".toml", ".lean"}), ("profiles", {".rs", ".c"}), ("examples", {".py"})):
         paths.extend(p for p in (root / folder).rglob("*") if p.suffix in suffixes)
     inputs = {}
     for path in paths:
@@ -180,6 +180,8 @@ def validate_run(record):
     fixed_buffer.validate(observed)
     from tools import spec_mutations
     spec_mutations.validate(observed)
+    from tools import buffer_abi
+    buffer_abi.validate(observed)
     validate_parser(observed)
     from tools import field_sequence
     field_sequence.validate(observed)
