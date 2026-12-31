@@ -173,6 +173,7 @@ def doctor(*, replay_only=False):
                  "lean/StatementBinding.lean", "tools/statement_checks.py", "lean/StatementConstruction.lean",
                  "lean/StatementConstructionTests.lean", "tools/construction_checks.py",
                  "tools/benchmark.py", "tools/budget.py", "tests/test_benchmark.py",
+                 "tools/h5.py", "tools/h5_calibration.py", "tests/test_h5.py",
                  "tools/measurement_scope.py", "tests/test_measurement_scope.py",
                  "tools/d1.py", "tests/test_d1.py", "lean/D1.lean", "lean/D1Replay.lean", "lean/D1Tests.lean",
                  "lean/PartialBuffer.lean", "lean/PartialBufferTests.lean", "tools/partial_buffer.py",

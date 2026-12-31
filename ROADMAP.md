@@ -308,6 +308,8 @@ The [H2 repair experiment](docs/decisions/0059-loop-repair.md) changes one A7 pr
 
 At H1, record human and scripted attempts on frozen goals before adding model adapters. At H2, try proof repair on one changed provider while keeping the caller's contract fixed. At H5, compare single and parallel workers on held-out changes with the same checker, specifications and total resource ceilings. Include coordination, retries, review and integration in elapsed time and record human effort separately. Recheck outputs against the frozen goals with all workers disabled. Repeat stochastic searches and report variability. Require the same decision for the same completed replay across producers. Publish no cost or productivity claim without a measured baseline.
 
+The [H5 accounting experiment](docs/decisions/0077-h5-evaluation-records.md) measures the authored export and scripted retries on known H1 inputs. Human authoring time, parallel workers and a held-out study remain open.
+
 ## Layer roadmap
 
 The first release covers [language semantics and functional correctness](ARCHITECTURE.md#verification-layers) for the arithmetic subset. An executable also needs evidence for compilation and linking. Deployment adds the platform assumptions and any other properties the application relies on.

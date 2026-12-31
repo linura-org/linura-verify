@@ -271,6 +271,8 @@ def validate_run(record):
     h2.validate(observed)
     from tools import measurement_scope
     measurement_scope.validate(observed)
+    from tools import h5_calibration
+    print("H5 calibration " + json.dumps(h5_calibration.report(record), sort_keys=True), flush=True)
 
 
 def validate_resources(observed):

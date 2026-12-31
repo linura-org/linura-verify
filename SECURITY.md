@@ -112,7 +112,7 @@ The [A7 loop experiment](docs/decisions/0037-terminating-loops.md) compiles and 
 
 The same worker checks [F3](docs/decisions/0021-scalar-lowering.md) with its original output restrictions. Review the typed operand stack, call linkage, observation relation and canonical image codec. Only the linked typed blocks execute. Keep source and target findings scoped to the same program.
 
-The [measurement checks](docs/decisions/0042-measurement-scope.md) compare local diagnostic fields. Keep the harness trusted and exclude benchmark records from replay inputs.
+The [measurement checks](docs/decisions/0042-measurement-scope.md) compare local diagnostic fields. Keep the harness trusted and exclude benchmark records from replay inputs. For [H5](docs/decisions/0077-h5-evaluation-records.md), independently freeze the study plan and obtain replay observations from the consumer. Neither matching records nor a held-out label authenticate the experiment or its costs.
 
 The [joint budget](docs/decisions/0061-joint-budget.md) can tolerate a measured overrun only on a complete run. Never count an incomplete replay, timeout or missing measurement as an allowed overrun.
 
