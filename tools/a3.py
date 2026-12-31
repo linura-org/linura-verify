@@ -98,7 +98,8 @@ def exercise(work, stage, build, isolated, execute, run, parent, calls, provider
     stage("F2Corpus")
     modules = (*MODULES, "F1", "F1Artifact", "F2Corpus")
     inputs = {f"lean/{module}.lean": (work / f"{module}.lean").read_bytes() for module in modules}
-    for key in ("tools/a3.py", "tools/f1.py", "tools/f2.py"):
+    for key in ("tools/a3.py", "tools/f1.py", "tools/f2.py", "tools/proof_coverage.py",
+                "tools/composition_coverage.py"):
         inputs[key] = (native.ROOT / key).read_bytes()
     checker = replay.identity(dict(inputs, parent=parent.encode("ascii")))
     credit = providers["credit"]
@@ -140,8 +141,10 @@ def exercise(work, stage, build, isolated, execute, run, parent, calls, provider
             return {"distance": canonical(result)}
 
     changes = (*a2.CHANGES[:-1], ("original_v2", "remaining", "v2"), a2.CHANGES[-1])
-    with phase("a3.replay", checker=checker, bindings=4):
+    with phase("a3.replay", checker=checker, bindings=4) as details:
         traces = a2.compare_bindings(ROOTS, providers, plan, check, changes)
+        details["artifacts"] = {key: dict(image=row["image"]["sha256"], packet=row["packet"])
+                                for key, row in targets.items()}
         args = ("remaining", "v1", ROOTS, *providers["remaining"])
         check(*args, finish=b"", rejection="wrong A3 proof count")
         check(*args, finish=providers["remaining"][1], rejection="A3 credit proof failed")
@@ -175,8 +178,9 @@ def exercise(work, stage, build, isolated, execute, run, parent, calls, provider
     require(set(audits) == {f"{name}/{revision}" for _, name, revision in changes}, "missing A3 audit")
     require(set(audits) == set(targets), "incomplete F2 audits")
     require(set(comparisons) == set(audits), "incomplete integration comparisons")
-    from tools import proof_coverage
+    from tools import composition_coverage, proof_coverage
     proof_coverage.exercise_callers(checker, calls, providers, audits)
+    composition_coverage.exercise(checker, calls, providers, artifacts, audits, targets, comparisons)
     return (dict(root="Replay.distance", checker=checker, observations=traces, audits=audits, integration=comparisons),
             dict(profile="F2/v1", checker=checker, corpus=sha256(corpus).hexdigest(),
                  pairs=len(corpus), audits=targets))
