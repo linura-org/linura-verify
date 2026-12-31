@@ -8,22 +8,14 @@ import sys
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools import benchmark, native, repository, storage  # noqa: E402
+from tools import benchmark, native, real_workload  # noqa: E402
 from tools.repository import require  # noqa: E402
 
 FORMAT = "linura-verify.duplicate-builds/v1"
-MAX_SAMPLE = 1 << 20
 # The measurement host can differ from this reader. The two measured
 # environments must still match each other in full, including these fields.
 HOST_FIELDS = {"python", "kernel", "available_cpus", "physical_pages", "page_size",
                "suite_workers", "object_cache_enabled"}
-
-
-def read_sample(path):
-    data = storage.read_regular(Path(path).absolute(), MAX_SAMPLE, "benchmark sample")
-    require(len(data) <= MAX_SAMPLE, "oversized benchmark sample")
-    repository.scan_json(data, max_depth=32, max_string=65536, ascii_only=False)
-    return repository.parse_json(data.decode("utf-8"), "benchmark sample", integer_only=True)
 
 
 def check_environment(host, template, suite):
@@ -76,7 +68,7 @@ def pair(first, second, *, first_label="first", second_label="second"):
     benchmark.summarize(samples)
     try:
         for record in samples:
-            benchmark.validate_run(record)
+            real_workload.summarize(record, benchmark.ROOT)
     except (AttributeError, IndexError, KeyError, TypeError, OverflowError) as exc:
         raise ValueError("malformed benchmark sample") from exc
     require(benchmark.workload(benchmark.ROOT) == template["workload"], "checkout changed")
@@ -112,7 +104,7 @@ def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 2:
         raise ValueError("usage: duplicate_builds.py FIRST_JSON SECOND_JSON")
-    result = pair(*(read_sample(path) for path in args))
+    result = pair(*(real_workload.read_sample(path) for path in args))
     print("duplicate-builds " + json.dumps(result, sort_keys=True))
     return result
 

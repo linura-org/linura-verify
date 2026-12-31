@@ -19,9 +19,10 @@ python3 -I -B tools/duplicate_builds.py "$out/first.json" "$out/second.json"
 ```
 
 The [reader](../tools/duplicate_builds.py) uses the checkout containing
-the command. Use the same Python version, kernel release and architecture
-as the measurements because the scalar trace checks also inspect the
-local platform. Keep both samples on matching measurement environments,
+the command. Both records pass the [real workload reader](real-workload-records.md),
+including cold replay and the Q14 controls. A different reader host is
+allowed when both recorded trace rows agree with the recorded host.
+Keep both samples on matching measurement environments,
 including CPU affinity, physical page count and cache settings. Even a
 one-page difference prevents comparison.
 

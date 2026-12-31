@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools import benchmark, duplicate_builds, native  # noqa: E402
+from tools import benchmark, duplicate_builds, native, real_workload  # noqa: E402
 
 
 def sample(host):
@@ -64,7 +64,7 @@ class DuplicateBuilds(unittest.TestCase):
                         patch.object(benchmark, "workload", return_value=self.host["workload"])):
             context.start()
             self.addCleanup(context.stop)
-        gate = patch.object(benchmark, "validate_run")
+        gate = patch.object(real_workload, "summarize")
         self.validate = gate.start()
         self.addCleanup(gate.stop)
 
@@ -154,7 +154,7 @@ class DuplicateBuilds(unittest.TestCase):
             duplicate_builds.pair(self.base, self.other)
 
     def test_second_run_error_and_changed_checkout_block_comparison(self):
-        with patch.object(benchmark, "validate_run", side_effect=[None, KeyError("missing")]), \
+        with patch.object(real_workload, "summarize", side_effect=[None, KeyError("missing")]), \
                 self.assertRaisesRegex(ValueError, "malformed"):
             duplicate_builds.pair(self.base, self.other)
         with patch.object(benchmark, "workload", return_value="changed"), \
@@ -184,11 +184,11 @@ class DuplicateBuilds(unittest.TestCase):
             path = Path(tmp).resolve() / "sample"
             raw = json.dumps(self.base).encode()
             for data in (raw[:-1] + b', "run": 2}', raw.replace(b'"cpu_ns":', b'"cpu_ns": 1, "cpu_ns":', 1),
-                         raw.replace(b'"run": 1', b'"run": 1.0'), raw + b" " * duplicate_builds.MAX_SAMPLE,
+                         raw.replace(b'"run": 1', b'"run": 1.0'), raw + b" " * real_workload.MAX_SAMPLE,
                          b"[" * 33 + b"]" * 33, b'{"a":NaN}', b"\xff"):
                 path.write_bytes(data)
                 with self.assertRaises(ValueError):
-                    duplicate_builds.read_sample(path)
+                    real_workload.read_sample(path)
 
     @unittest.skipUnless(os.name == "posix", "requires links and FIFOs")
     def test_input_must_be_a_regular_file(self):
@@ -198,11 +198,11 @@ class DuplicateBuilds(unittest.TestCase):
             (root / "source").write_bytes(b"{}")
             path.symlink_to(root / "source")
             with self.assertRaisesRegex(ValueError, "regular"):
-                duplicate_builds.read_sample(path)
+                real_workload.read_sample(path)
             path.unlink()
             os.mkfifo(path)
             with self.assertRaisesRegex(ValueError, "regular"):
-                duplicate_builds.read_sample(path)
+                real_workload.read_sample(path)
 
 
 if __name__ == "__main__":
