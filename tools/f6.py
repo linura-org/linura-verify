@@ -11,8 +11,10 @@ from tools.repository import require
 ABI = "F6/x86-64/byte-pair/v1"
 ENTRIES = ("add", "sub", "wrap")
 MODULES = (*native.MODEL_MODULES, "R0", "SourceUnits", "SourceClaims", "F1", "F1Artifact", "F4", "F4Artifact",
-           "F5", "ProofReplay", "F6", "F6Bridge")
-DRIVERS = (*native.DRIVER_INPUTS, "tools/a1.py", "tools/f4.py", "tools/f5.py", "tools/f6.py")
+           "F5", "ProofReplay", "F6", "F6Bridge", "F6Use")
+DRIVERS = (*native.DRIVER_INPUTS, "tools/a1.py", "tools/f4.py", "tools/f5.py", "tools/f6.py",
+           "tools/f6_use.py", "tools/object_relocation.py", "tools/release_coverage.py",
+           "tools/verification.py", "tools/trust.py", "tools/evidence.py")
 PHASES = ("f6.replay", "f6.compare", "f6.controls")
 CHECK, REFUTE = b'"F6/check"', b'"F6/refute"'
 PAIRS = len(ENTRIES) * a1.PAIRS
@@ -136,12 +138,18 @@ def validate(observed):
             "inconsistent F6 measurements")
 
 
-def exercise(compiler, root, work):
-    work.mkdir()
-    stage, build, isolated, execute = native.lean_tools(compiler, root / "lean", work)
+def checker_inputs(root):
     inputs = {f"lean/{m}.lean": (root / f"lean/{m}.lean").read_bytes()
               for m in (*MODULES, "F6Corpus", "F6Replay")}
     inputs.update({p: (native.ROOT / p).read_bytes() for p in DRIVERS})
+    return inputs
+
+
+def exercise(compiler, root, work):
+    work.mkdir()
+    stage, build, isolated, execute = native.lean_tools(compiler, root / "lean", work)
+    from tools import f6_use
+    inputs = checker_inputs(root)
     parents = {name: f5.encode(leaf(name)) for name in ENTRIES}
     images = {name: lower(leaf(name)) for name in ENTRIES}
     changed = {name: clobber(image) for name, image in images.items()}
@@ -166,6 +174,7 @@ def exercise(compiler, root, work):
         compare(images, before, changed=False)
         verify_files(images, ".x64")
     with phase("f6.controls", **scope):
+        windows = f6_use.campaign(images, scope["checker"])
         # Alter the final parent so even a late failure must publish no partial roots.
         old = work / "wrap.f5"
         old.write_bytes(parents["add"])
@@ -187,6 +196,7 @@ def exercise(compiler, root, work):
     verify_files(parents, ".f5")
     require(all(storage.read_regular(native.ROOT / key, len(data), "F6 checker") == data
                 for key, data in inputs.items()), "F6 checker changed")
+    print("F6 windows " + json.dumps(windows, sort_keys=True), flush=True)
     print("F6 leaves " + json.dumps(dict(scope, original=good, substituted=bad,
                                         original_trace=sha256(before).hexdigest(),
                                         changed_trace=sha256(after).hexdigest()), sort_keys=True), flush=True)
