@@ -53,7 +53,9 @@ composition, wrong images and incomplete proofs. The
 artifact identities, change the witness and substitute checker identities.
 
 The `j.coverage.a3` measurement requires all four scopes and distinct
-reports. The coverage mapping, decoder and rendering remain trusted
+reports. It checks the recorded work against four A3 bindings, three
+integration controls and six F2 export runs across the two providers.
+The coverage mapping, decoder and rendering remain trusted
 interpretations. No view supplies admission, native execution or release
 qualification. Updated checker identities require the existing
 [policy migration procedure](0010-local-trust.md#migration-and-evaluation).

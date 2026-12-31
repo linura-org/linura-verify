@@ -83,6 +83,9 @@ class Composed(unittest.TestCase):
         checker = self.args["checker"]
         rows = {name: dict(checker=checker)
                 for name in ("j.coverage.a2", "a3.replay", "a3.integration", "f2.lower", "f2.mutations")}
+        rows["a3.replay"]["bindings"] = 4
+        rows["a3.integration"]["controls"] = 3
+        rows["f2.lower"]["entries"] = 6
         cases = {}
         for provider, revision in system.BINDINGS:
             cases[provider + "/" + revision] = {
@@ -92,6 +95,12 @@ class Composed(unittest.TestCase):
                                   views=list(coverage.VIEWS), reports=cases)
         rows["a3.replay"]["artifacts"] = {k: dict(image=r["image"], packet=r["packet"]) for k, r in cases.items()}
         system.validate(rows)
+        for phase, field in (("a3.replay", "bindings"), ("a3.integration", "controls"), ("f2.lower", "entries")):
+            for value in (0, None, float(rows[phase][field])):
+                altered = deepcopy(rows)
+                altered[phase][field] = value
+                with self.subTest(phase=phase, value=value), self.assertRaisesRegex(ValueError, "coverage work"):
+                    system.validate(altered)
         swapped = deepcopy(rows)
         artifacts = swapped["a3.replay"]["artifacts"]
         artifacts["strict/v1"], artifacts["strict/v2"] = artifacts["strict/v2"], artifacts["strict/v1"]

@@ -132,6 +132,12 @@ def validate(observed):
     for label in ("j.coverage.a2", "a3.replay", "a3.integration", "f2.lower", "f2.mutations"):
         parent = observed.get(label)
         require(type(parent) is dict and parent.get("checker") == row["checker"], "changed coverage checker")
+    # F2 runs the three exports once per provider. A3 replays both revisions.
+    for label, field, count in (("a3.replay", "bindings", len(BINDINGS)),
+                                ("a3.integration", "controls", 3),
+                                ("f2.lower", "entries", len(ENTRIES) * len(f2.PROVIDERS))):
+        actual = observed[label].get(field)
+        require(type(actual) is int and actual == count, "incomplete A3 coverage work")
     cases = row["reports"]
     require(type(cases) is dict and set(cases) == {"/".join(pair) for pair in BINDINGS}
             and all(type(r) is dict and set(r) == {"scope", "report", "image", "packet"}
