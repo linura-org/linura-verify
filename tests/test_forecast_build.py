@@ -108,6 +108,11 @@ class Build(unittest.TestCase):
         self.assertNotIn("systemctl reload apparmor", workflow)
         self.assertNotIn("profile $POLICY_NAME /**", workflow)
 
+    def test_bubblewrap_profile_writer_uses_real_newlines(self):
+        workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
+        self.assertIn("printf '%s\\n'", workflow)
+        self.assertNotIn("printf '%s\\\\n'", workflow)
+
     def test_bubblewrap_policy_load_and_cleanup_are_fail_closed(self):
         workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
         self.assertIn('[[ "$POLICY_NAME" =~ ^[a-zA-Z0-9_-]+$ ]]', workflow)
