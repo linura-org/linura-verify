@@ -187,7 +187,7 @@ These priorities order work within the [existing tracks](#expansion-tracks). Sta
 | --- | --- | --- |
 | A | Derive [per-body control flow](ARCHITECTURE.md#checking-control-flow-across-a-crate) from the A4 inventory and A6 guards. Use A7 for modeled loops. State where source correspondence ends. | Reject a missing fault edge and a redirected loop exit. Require a disconnected body in the crate inventory even when outside the selected entry. Omit a required root (Q02) and leave a call unresolved (Q06) in separate runs. |
 | J | Generate [coverage views](ARCHITECTURE.md#auditing-proof-coverage) from the plan and replay results. Start with R0 and a multi-entry caller. | Keep all names present while moving the required conclusion into a hypothesis. Expose the missing guarantee. Remove a bridge and split evidence across targets. Check Q03, Q10 and Q17 separately. |
-| I | Run [specification mutations](ARCHITECTURE.md#testing-specification-adequacy) against the existing arithmetic and parser requirements. | Show that a range-only contract admits a wrong constant and a success-only implication permits universal failure. Restore the requirements and distinguish both errors. Include a proved equivalent change and an unresolved one. Reuse Q04 and Q21 for domain and behavior checks. |
+| I | Run the [P0 experiment](docs/decisions/0065-specification-mutations.md) on [specification mutations](ARCHITECTURE.md#testing-specification-adequacy) against the existing arithmetic and parser requirements. | Show that a range-only contract admits a wrong constant and a success-only implication permits universal failure. Restore the requirements and distinguish both errors. Include a proved equivalent change and an unresolved one. Reuse Q04 and Q21 for domain and behavior checks. |
 | J, I | Extend the existing explanations and comparisons with [transitive trust paths](ARCHITECTURE.md#auditing-trust-across-revisions). | Discharge one of two uses of a shared premise. Change its meaning under the same name, then revoke it in a separate run. Require clean and selective replay to agree on affected roots and reasons under Q12 and Q14. |
 
 #### P1 · Check paths and target behavior
@@ -259,6 +259,8 @@ Start with the parser and develop the buffer against shared bounds and borrowing
 | Embedded state machine | E1–E4 | Start with reset and repeated-input traces from the [device case study](#embedded-system-case-study). Remove a reset transition and require the trace check to fail. |
 | Third-party Rust crate | A, I | Pin a redistributable upstream revision, features, dependencies and target. Check the selected public API from a clean checkout. Report any rewrite as a separate subject. Substitute a faulty dependency and reject the stale proof. Publish excluded and unresolved paths. |
 
+[C4](docs/decisions/0064-fifo-cancellation.md) checks cancellation against supplied FIFO turns. Connecting withdrawals and late replies to a concurrent implementation remains open.
+
 The [controlled queue experiment](docs/decisions/0063-observed-queue.md) connects actual Rust responses to C1. Vary invocation, execution and return order separately. Contended operations and weak memory remain open.
 
 ### Performance and tool comparisons
@@ -324,7 +326,7 @@ The [E1 experiment](docs/decisions/0038-meter-traces.md) checks the complete rep
 
 - **E1** · Specify a complete device behavior, including invalid inputs, initialization, repeated events and progress. Map every requirement to a statement and every external dependency to an assumption.
 - **E2** · Connect qualified components, state transitions and target compilation through the final image. Check loader, entry state, memory map, runtime calls, interrupt model and I/O mapping. Add only the expansion tracks actually exercised.
-- **E3** · Validate the environmental contract and distinguish proved, monitored and trusted premises. Independently reproduce the full proof graph. Inject a failure at each boundary and confirm the claim is withheld or narrowed.
+- **E3** · Validate the environmental contract and distinguish proved, monitored and trusted premises. Independently reproduce the full proof graph. Inject a failure at each boundary and confirm the claim is withheld or narrowed. Keep the [meter withdrawal and restart checks](docs/decisions/0062-meter-monitor.md) as the abstract per-use regression. Platform evidence remains open.
 - **E4** · Publish one end-to-end theorem for the exact platform, loaded image and observable device traces. Include replayable evidence and known limits. Have an independent reviewer replay offline, trace each internal premise to its proof and identify every residual assumption. Omit one E2 link while keeping local proofs intact and confirm the system guarantee is withheld. Repeat on a second unrelated use case before generalizing any interface.
 
 This milestone remains open while a required link is unproved or the assumptions do not justify the claim. Individual source profiles can continue to ship independently.

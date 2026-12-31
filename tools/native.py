@@ -483,6 +483,8 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
         if tests:
             from tools import meter
             meter.prove(stage, build, checked, work, packet)
+            from tools import meter_monitor
+            meter_monitor.prove(stage, build, checked, work, packet)
             build("ReplayTests")
         if bridges is not None:
             for name in ENTRIES:
@@ -790,6 +792,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         from tools import a1, assurance, i4
         from tools.benchmark import phase
 
+        from tools import fifo_cancellation
+        fifo_cancellation.exercise(compiler, root, out / "fifo-cancellation")
         from tools import queue_schedule
         queue_schedule.exercise(compiler, root, out / "observed-queue", run)
         from tools import fifo_checks
@@ -831,6 +835,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         meter_stream.exercise(root, out / "meter-stream", run)
         from tools import meter
         meter.exercise(root, out / "meter", run)
+        from tools import meter_monitor
+        meter_monitor.exercise(root, out / "meter-monitor", run)
         from tools import prefix_log
         prefix_log.exercise(compiler, root, out / "prefix-log")
         cargo.execute("fmt")

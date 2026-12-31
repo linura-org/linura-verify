@@ -178,6 +178,8 @@ def validate_run(record):
     owned_buffer.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
+    from tools import spec_mutations
+    spec_mutations.validate(observed)
     validate_parser(observed)
     from tools import field_sequence
     field_sequence.validate(observed)
@@ -202,6 +204,8 @@ def validate_run(record):
     require("a7.proofs" in observed and "a7.rust" in observed
             and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
+    from tools import fifo_cancellation
+    fifo_cancellation.validate(observed)
     from tools import queue_schedule
     queue_schedule.validate(observed)
     from tools import fifo_checks
@@ -215,6 +219,8 @@ def validate_run(record):
     meter_stream.validate(observed)
     from tools.construction_checks import validate_measurement
     validate_measurement(observed)
+    from tools import meter_monitor
+    meter_monitor.validate(observed)
     from tools import decoder_checks
     decoder_checks.validate_measurement(observed)
     from tools import image_imports

@@ -47,6 +47,7 @@ OUTPUTS = {
     "M0Tests.lean": (),
     "CheckPacket.lean": ("checked.json", "inventory.json"),
     "MeterReplay.lean": ("checked.json", "inventory.json"),
+    "MeterMonitorReplay.lean": ("checked.json", "inventory.json"),
     "SourceReplay.lean": ("checked.json", "inventory.json"),
 }
 

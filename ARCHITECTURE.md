@@ -142,6 +142,8 @@ Treat contract edits separately from proof repairs. Flag narrowed preconditions,
 
 ### Testing specification adequacy
 
+The [arithmetic and parser experiment](docs/decisions/0065-specification-mutations.md) tests fixed candidates before and after restoring a missing clause.
+
 Derive positive and negative cases from the reviewed requirement wherever possible. For progress properties, specify the required reasoning about complete executions. Where feasible, check that the assumptions admit the example, the clause can apply and the contract excludes the forbidden observation. Include errors, effects and progress when required. An unreachable antecedent can hide a missing guarantee even on a nonempty domain.
 
 Run two experiments separately. Hold the contract fixed and vary the implementation. Then hold the examples fixed and weaken one clause at a time. For example, remove the parser's obligation to succeed on a well-formed field. An implementation that always returns an error may now satisfy every remaining bound. Record the distinguishing input and the missing obligation.
@@ -346,6 +348,8 @@ The [S4 coverage diagnostic](docs/decisions/0028-release-coverage.md) checks eac
 
 ### Measuring verification work
 
+[FIFO cancellation](docs/decisions/0064-fifo-cancellation.md) checks every attempt on one clock before projecting returned calls into C1. A cancellation after a turn preserves the original response, including failure.
+
 [Controlled queue measurements](docs/decisions/0063-observed-queue.md) bind observed replies to the selected execution order as well as an independently checked FIFO history.
 
 The [I3 reports](docs/decisions/0008-offline-interface.md#reviewing-a-guarantee) show [what the theorem requires](#reviewing-the-top-level-theorem) on the current R0 target. The [I4 comparison](docs/decisions/0022-checked-comparisons.md) checks both directions between explicit contract revisions per target, configuration and entry. Its result concerns the declared requirements. [I5](docs/decisions/0023-historical-implementations.md) checks both consumer-pinned source trees and any structured images against the current reviewed definitions. [I6](docs/decisions/0029-implementation-conformance.md) separately checks each eligible scalar range contract on its normalized implementation and transports the result or counterexample to any bound F3 image. Each root keeps its revision, configuration, target and actual domain. Trace each requirement to its root, discharged interfaces, open edges, exclusions and residual trust. Compare revisions against the same approved requirements. Show added, removed and changed premises with their affected roots and justifications. If the scope, bounds or semantics differ, show the change before comparing results. To establish that a replacement preserves the guarantee, check that the new conclusion implies the old one under the original assumptions across the original domain. Report an unproved comparison as open. Claim a strict improvement only if a witness or proof also rules out equivalence.
@@ -388,6 +392,8 @@ Use the existing [experiment record](docs/research.md#experiment-record) for eac
 The [byte meter](docs/decisions/0038-meter-traces.md) demonstrates why delivery assumptions matter. Every complete frame advances the trace once, including a duplicate input. The [stream receiver](docs/decisions/0050-meter-stream.md) accepts arbitrary chunk boundaries, retaining a pending tag without emitting a reply. Ordered, serial byte delivery and an available reply channel remain assumptions.
 
 Classify each environmental assumption as statically discharged, observable with a stated freshness bound, or explicitly trusted and unobservable. Record who enforces it, when and with what response. Where a condition can change between check and use, require an atomic guard, a stable lease or a proof covering the entire interval. A point-in-time observation cannot establish future behavior.
+
+The [E3 meter monitor](docs/decisions/0062-meter-monitor.md) checks an abstract lease at each use. A deadline, generation, sequence, grant or readiness failure suppresses the frame and closes the gate. Restart requires a newer generation and a delivered reset. Lean checks the exact reply positions and E1 values. Authentic observations and atomic delivery remain environmental premises.
 
 A missing monitor, stale observation or environment mismatch suspends deployment eligibility according to local policy. It leaves historical theorems scoped to their original assumptions. Runtime checks can enforce a precondition on each call. They cannot silently fill a missing universal proof.
 
