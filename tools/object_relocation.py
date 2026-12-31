@@ -1,9 +1,9 @@
 """Deterministic object relocation and loading checks for the F6 relation.
 
 This module treats object bytes as data.  It does not invoke a linker, loader,
-or native instruction.  A consumer supplies the expected object roots and
-startup dependencies; the checker rejects a stale or altered relation before
-returning a linked image record.
+or native instruction.  A consumer supplies independent object, relation and
+manifest pins. Loading rejects a stale or altered relation before returning
+an image summary.
 """
 
 from __future__ import annotations
@@ -33,11 +33,8 @@ def _digest(data: bytes) -> str:
 
 
 def _hex_digest(value: Any, label: str) -> str:
-    if type(value) is not str or len(value) != 64 or value != value.lower():
-        _fail(f"invalid {label} digest")
-    try:
-        int(value, 16)
-    except ValueError:
+    if (type(value) is not str or len(value) != 64
+            or any(c not in "0123456789abcdef" for c in value)):
         _fail(f"invalid {label} digest")
     return value
 
@@ -76,7 +73,7 @@ def _manifest_root(objects: tuple[dict[str, Any], ...], entry: str, load_base: i
             "startup": list(obj["startup"]),
         })
     payload = {"objects": records, "entry": entry, "load_base": load_base, "startup": list(startup)}
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return _digest(encoded)
 
 
@@ -93,6 +90,7 @@ def object_manifest(name: str, data: bytes, relation: str, exports=(), relocatio
         _fail("invalid relocations")
     normalized = []
     seen = set()
+    occupied = bytearray(len(data) if relocations else 0)
     for raw in relocations:
         if type(raw) is not dict:
             _fail("invalid relocation")
@@ -107,6 +105,9 @@ def object_manifest(name: str, data: bytes, relation: str, exports=(), relocatio
         if symbol in seen:
             _fail("duplicate relocation")
         seen.add(symbol)
+        if any(occupied[offset:offset + width]):
+            _fail("overlapping relocation fields")
+        occupied[offset:offset + width] = b"\x01" * width
         normalized.append({
             "offset": offset,
             "symbol": symbol,
@@ -147,32 +148,25 @@ def _check_manifest(obj: dict[str, Any]) -> None:
             _fail("relocation proof is stale or its target changed")
 
 
-def manifest_root(objects, *, entry: str, startup=(), load_base: int = LOAD_ALIGNMENT) -> str:
-    """Return a consumer-owned commitment before linking the candidate."""
-    if type(objects) is not tuple or type(startup) is not tuple:
-        _fail("invalid manifest commitment inputs")
+def _check_inputs(objects, entry, startup, load_base) -> None:
+    if type(objects) is not tuple or not 0 < len(objects) <= MAX_OBJECTS:
+        _fail("invalid object count")
+    _text_tuple(startup, "requested startup dependencies")
     if type(entry) is not str or not entry:
         _fail("invalid entry")
-    if type(load_base) is not int:
+    if type(load_base) is not int or load_base < MIN_LOAD or load_base >= MAX_LOAD or load_base % LOAD_ALIGNMENT:
         _fail("invalid load address")
+
+
+def manifest_root(objects, *, entry: str, startup=(), load_base: int = LOAD_ALIGNMENT) -> str:
+    """Commit consumer-reviewed inputs independently of the candidate link."""
+    _check_inputs(objects, entry, startup, load_base)
     return _manifest_root(objects, entry, load_base, startup)
 
 
 def link(objects, *, entry: str, startup=(), load_base: int = LOAD_ALIGNMENT):
     """Link reviewed objects into a deterministic image, without executing it."""
-    if type(objects) is not tuple or not 0 < len(objects) <= MAX_OBJECTS:
-        _fail("invalid object count")
-    if type(startup) is not tuple:
-        _fail("invalid requested startup dependencies")
-    startup = _text_tuple(startup, "requested startup dependencies")
-    if type(entry) is not str or not entry:
-        _fail("invalid entry")
-    if type(load_base) is not int or load_base < MIN_LOAD or load_base >= MAX_LOAD or load_base % LOAD_ALIGNMENT:
-        _fail("invalid load address")
-    for obj in objects:
-        if type(obj) is not dict:
-            _fail("invalid object manifest")
-        _check_manifest(obj)
+    root = manifest_root(objects, entry=entry, startup=startup, load_base=load_base)
     names = [obj["name"] for obj in objects]
     if len(set(names)) != len(names):
         _fail("duplicate object name")
@@ -186,6 +180,9 @@ def link(objects, *, entry: str, startup=(), load_base: int = LOAD_ALIGNMENT):
     starts = []
     for obj in objects:
         offset = (len(image) + 15) & ~15
+        end = offset + len(obj["bytes"])
+        if end > MAX_IMAGE_BYTES or load_base + end > MAX_LOAD:
+            _fail("linked image exceeds limit")
         image.extend(b"\0" * (offset - len(image)))
         start = load_base + offset
         starts.append(start)
@@ -196,8 +193,8 @@ def link(objects, *, entry: str, startup=(), load_base: int = LOAD_ALIGNMENT):
             symbol_roots[symbol] = obj["object_sha256"]
         image.extend(obj["bytes"])
         roots.append(obj["object_sha256"])
-    if len(image) > MAX_IMAGE_BYTES:
-        _fail("linked image exceeds limit")
+    if entry not in symbols:
+        _fail("entry is not an exported symbol")
     for obj, start in zip(objects, starts, strict=True):
         for relocation in obj["relocations"]:
             if relocation["symbol"] not in symbols:
@@ -223,7 +220,7 @@ def link(objects, *, entry: str, startup=(), load_base: int = LOAD_ALIGNMENT):
         "image": raw,
         "image_sha256": _digest(raw),
         "relations": tuple(obj["relation"] for obj in objects),
-        "manifest_root": _manifest_root(tuple(objects), entry, load_base, startup),
+        "manifest_root": root,
     }
 
 
@@ -245,30 +242,35 @@ def load(linked: dict[str, Any], *, expected_roots, expected_relations, expected
         _fail("missing declared identities")
     if declared_roots != roots or declared_relations != relations:
         _fail("linked object identity changed")
-    rebuilt = link(linked["objects"], entry=linked["entry"], startup=linked["startup"],
-                   load_base=linked["load_base"])
+    rebuilt = link(linked.get("objects"), entry=linked.get("entry"), startup=linked.get("startup"),
+                   load_base=linked.get("load_base"))
     if rebuilt["object_roots"] != roots or rebuilt["relations"] != relations:
         _fail("rebuilt object identity changed")
     if rebuilt["manifest_root"] != manifest_root:
         _fail("manifest commitment changed")
     if linked.get("manifest_root") != manifest_root:
         _fail("declared manifest commitment changed")
-    if linked.get("image_sha256") != _digest(linked.get("image", b"")) or rebuilt["image"] != linked.get("image"):
+    if type(linked.get("image")) is not bytes or rebuilt["image"] != linked["image"]:
         _fail("linked image bytes are stale or altered")
     if rebuilt["image_sha256"] != linked.get("image_sha256"):
         _fail("linked image identity mismatch")
-    if linked.get("symbols") != rebuilt["symbols"] or linked.get("entry") not in rebuilt["symbols"]:
-        _fail("entry or symbol table changed")
+    symbols = linked.get("symbols")
+    if (type(symbols) is not dict
+            or any(type(name) is not str or type(value) is not int for name, value in symbols.items())
+            or symbols != rebuilt["symbols"]):
+        _fail("symbol table changed")
     return {"entry": rebuilt["entry"], "load_base": rebuilt["load_base"],
             "image_sha256": rebuilt["image_sha256"], "objects": len(roots)}
 
 
 def _read_bounded_regular_file(path: Path) -> bytes:
     """Read a regular, non-symlink file without exceeding the object limit."""
-    if path.is_symlink():
-        _fail("input is not a regular non-symlink file")
-    flags = os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0)
+    if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_NONBLOCK"):
+        _fail("safe regular input flags are unavailable")
+    flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
     try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            _fail("input is not a regular non-symlink file")
         descriptor = os.open(path, flags)
     except OSError as error:
         _fail(f"cannot open regular input: {error.strerror or error}")

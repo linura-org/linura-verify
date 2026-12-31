@@ -12,21 +12,32 @@ manifest, relocation pass and load check. Each object is bound to its exact
 bytes, relation digest, exported symbols, relocation target digests and
 startup-dependency digest. Linking uses a fixed object order, 16-byte section
 alignment and a consumer-selected page-aligned address. Only declared symbols
-may be relocated, and field overflow is rejected. Loading rebuilds the link
+may be relocated. Overlapping fields and field overflow are rejected.
+Loading rebuilds the link
 from the retained manifests and compares every image byte and root.
 
-The consumer must retain the expected object and relation roots outside the
-candidate record. A changed relocation target, startup dependency, object
-byte, entry, load address or linked image is rejected. Missing evidence is a
-failure, not an empty successful link.
+Before linking, the consumer retains the ordered object roots and relation
+roots **and** computes `manifest_root` from its own reviewed inputs. All three
+pins must come from outside the candidate record. The manifest pin is the
+SHA-256 digest of compact UTF-8 JSON with sorted keys and preserved array
+order. It covers each object name, byte root, relation, ordered exports,
+startup dependencies and ordered relocations (offset, width, symbol, target
+root, target digest and addend), plus the requested entry, startup sequence
+and load address. Changing metadata can leave the image bytes unchanged.
+
+Loading checks both the declared and rebuilt identities against these pins.
+The entry must be an actual export. The complete supplied symbol table must
+match the rebuilt integer addresses exactly. Recomputing a candidate image
+and its digest cannot substitute for the independent pins.
 
 ## Controls and limits
 
 The implementation never invokes a linker, loader, compiler or instruction.
-It reads only a regular non-symlink file for its CLI diagnostic. Tests cover a
-changed relocation target, startup drift, stale object roots, an invalid load
-address, a tampered image and a real checked-in Lean input. The model does not
-establish native ABI, relocation semantics of a platform linker, loader
+The CLI uses a bounded nonblocking read of one regular non-symlink file
+(1 MiB maximum). It derives its demonstration inputs locally. Tests include
+recomputed images with stale object or relation claims, reordered metadata,
+forged symbols, missing exports, input growth and a checked-in Lean file.
+The model does not establish native ABI, relocation semantics of a platform linker, loader
 permissions, startup behavior, hardware correspondence or production
 qualification. Those remain open under P2.
 
