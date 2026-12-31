@@ -393,7 +393,12 @@ def lean_tools(compiler, source, work):
         return path.name
 
     def build(module):
-        run_tool([*flags, "-o", f"{module}.olean", stage(module)], env=env, cwd=work)
+        filename = stage(module)
+        # Standalone consumers never import the full suite's build coordinator.
+        reuse = sys.modules.get("tools.lean_reuse")
+        if reuse is not None and reuse.restore(compiler, source, work, flags, module, env=env):
+            return
+        run_tool([*flags, "-o", f"{module}.olean", filename], env=env, cwd=work)
 
     def isolated(module, *, timeout=120):
         run_tool([sys.executable, "-I", "-B", ROOT / "tools/isolate.py", compiler, module],
@@ -781,55 +786,13 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
                           f"for {len(decision['findings'])} obligations.", flush=True)
                 print("R0 evaluations " + json.dumps(results, sort_keys=True), flush=True)
             return plans, results
-        from tools import a1, assurance, i4
-        from tools.benchmark import phase
+        from tools import suite
 
-        from tools import queue_schedule
-        queue_schedule.exercise(compiler, root, out / "observed-queue", run)
-        from tools import fifo_checks
-        fifo_checks.exercise(compiler, root, out / "fifo-history")
-        from tools import fifo_progress
-        fifo_progress.exercise(compiler, root, out / "fifo-progress")
-        with phase("i4.implication"):
-            i4.exercise(compiler)
-        from tools import i6
-        i6.exercise(compiler, run, out)
-        with phase("j1.admission"):
-            assurance.run(compiler, root, out / "assurance", run_tool)
-        from tools import release_checks
-        with phase("s4.coverage"):
-            release_checks.exercise(compiler, root, out / "assurance")
-        a1.exercise(compiler, root, out, run)
-        from tools import owned_buffer
-        owned_buffer.exercise(compiler, root, out / "ownership", run)
-        from tools import fixed_buffer
-        fixed_buffer.exercise(compiler, root, out / "buffer", run)
-        from tools import length_field
-        length_field.exercise(compiler, root, out / "parser", run)
-        from tools import field_sequence
-        field_sequence.exercise(compiler, root, out / "sequences", run)
-        from tools import shared_views
-        shared_views.exercise(compiler, root, out / "borrow", run, env)
-        from tools import buffer_allocation
-        buffer_allocation.exercise(out / "allocation", run)
         run("rustc", "-vV")
-        from tools import workgroup
-        workgroup.exercise(compiler, root, out / "grid")
         check_version("cargo", f"cargo {rust} ", env, root)
-        from tools import f4
-        f4.exercise(compiler, root, out / "a1")
-        from tools import f5
-        f5.exercise(compiler, root, out / "a1")
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
                                        "--frozen", limit=1024 * 1024)), root)
-        from tools import meter_stream
-        meter_stream.exercise(root, out / "meter-stream", run)
-        from tools import meter
-        meter.exercise(root, out / "meter", run)
-        from tools import meter_monitor
-        meter_monitor.exercise(root, out / "meter-monitor", run)
-        from tools import prefix_log
-        prefix_log.exercise(compiler, root, out / "prefix-log")
+        suite.exercise(compiler, root, out, env)
         run("cargo", "fmt", "--all", "--", "--check")
         run("cargo", "clippy", "--frozen", "--workspace", "--all-targets", "--", "-D", "warnings")
         for profile in ("debug", "release"):

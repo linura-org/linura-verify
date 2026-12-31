@@ -157,6 +157,8 @@ def doctor(*, replay_only=False):
                  "tests/test_image_imports.py",
                  "lean/StatementBinding.lean", "tools/statement_checks.py", "lean/StatementConstruction.lean",
                  "lean/StatementConstructionTests.lean", "tools/construction_checks.py",
+                 "tools/suite.py", "tests/test_suite.py", "tools/lean_reuse.py", "tests/test_lean_reuse.py",
+                 "tools/predict_integration.py", "tests/test_predict_integration.py", "docs/predictive-integration.md",
                  "tools/benchmark.py", "tools/budget.py", "tests/test_benchmark.py",
                  "tools/measurement_scope.py", "tests/test_measurement_scope.py",
                  "tools/d1.py", "tests/test_d1.py", "lean/D1.lean", "lean/D1Replay.lean", "lean/D1Tests.lean",

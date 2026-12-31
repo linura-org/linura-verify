@@ -1,0 +1,83 @@
+# Predicting a sequence of squash merges
+
+Use the [local predictor](../tools/predict_integration.py) to find conflicts,
+overlapping edits and cheap integration failures while the earlier pull
+requests run through review and CI. The output is advisory. It never grants
+eligibility, updates a branch, changes a workflow or replaces a required check.
+
+## Run offline
+
+Use a trusted complete local repository, Python 3.10+ and Linux Git with
+`merge-tree --write-tree` support. The predictor uses the system Git. Obtain
+the queue order, base commit and exact reviewed head commits independently.
+Each full local ref must already point at the expected commit. The predictor
+does no fetching. Check that the local refs represent the intended PRs and
+the current remote base separately.
+
+Here is a two-candidate example for local branches `first` and `second`.
+Set the three shell variables to the expected full commit IDs from the review.
+The order of the `--candidate` arguments specifies FIFO order, independent of
+the numbers. Omit `--requires` for unrelated changes.
+
+```sh
+python3 -I -B tools/predict_integration.py --repo . \
+  --base refs/heads/main "$base_sha" \
+  --candidate 17 refs/heads/first "$first_sha" \
+  --candidate 23 refs/heads/second "$second_sha" \
+  --requires 23 17 --preflight
+```
+
+Repeat `--requires PR EARLIER_PR` for each known in-queue prerequisite.
+Up to 100 distinct candidates are supported. Ref names must begin with
+`refs/` and use ASCII letters, digits, dot, underscore, slash or hyphen.
+Use full lowercase object IDs. For an executable example without any existing
+candidate branches, run the disposable [Git fixtures](../tests/test_predict_integration.py).
+
+```sh
+python3 -I -B -m unittest discover -s tests -p test_predict_integration.py -v
+```
+
+## Read the result
+
+Exit 0 prints a JSON record marked `predicted`. The queue lists the pinned
+refs, commit and tree IDs, numbers and dependencies. Each step reports the
+parent tree, candidate head, merge base, overlapping paths and resulting tree.
+The last tree includes the whole prefix in order. The `prediction` digest
+identifies this exact ordered report, including any requested preflight.
+Keep paths and revision metadata private when appropriate.
+
+A clean merge can still break another change. Review the overlap list, which
+intersects each candidate's paths since its merge base with those of earlier
+candidates. Renames contribute both names. Inspect semantic dependencies
+separately. The tool cannot infer dependencies between independent histories.
+
+Exit 1 with `blocked` means the queue did not finish. Inspect `failure` and
+the last attempted step. A conflict names the unresolved files. A bad pin,
+unrelated or ambiguous history, reversed dependency, empty squash, missing
+object, unsupported repository, Git failure or preflight problem also stops
+the run. Discard all provisional steps on a blocked run. Usage errors exit 2.
+
+## Scope of the prediction
+
+Git reads the source object store through an alternate in a disposable bare
+repository. It uses no source checkout, index, custom merge drivers or hooks.
+For each step it writes the merge tree and constructs a temporary commit whose
+only parent is the previous base. A later stacked change can therefore conflict
+even after its prerequisite has been squashed. Synthetic commits and new
+objects disappear with the temporary directory. Only the predicted **tree**
+can be compared with the tree of the actual squash.
+
+`--preflight` runs Git's diff whitespace and conflict-marker check, detects
+duplicate decision numbers and parses UTF-8 Python files as syntax trees at
+each step. It reads regular Python blobs up to 1 MiB and reuses parsing only
+for identical blobs in that invocation. It never imports candidate modules,
+runs their scripts or dispatches CI. These static checks cannot establish
+buildability, test results or proof validity.
+
+The predictor compares local pins before and after the run. A later push,
+merge, dependency change or reordering requires a new prediction. After each
+real squash, compare its actual tree with the predicted prefix and restart
+the remaining queue at the new base commit. Git versions, attributes and
+hosted merge behavior can differ. Always follow the
+[review workflow](../CONTRIBUTING.md#review) for the actual head and proposed
+merge, including all required fresh checks, even when the trees match.

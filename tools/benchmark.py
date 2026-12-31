@@ -56,6 +56,24 @@ def phase(name, **details):
         row.update(wall_ns=end - wall, cpu_ns=used - cpu)
 
 
+def collect(operation, *args):
+    """Do not append to an inherited snapshot of the coordinator's measurements."""
+    rows = []
+    token = _active.set(rows)
+    try:
+        operation(*args)
+        return rows
+    finally:
+        _active.reset(token)
+
+
+def append_groups(groups):
+    rows = _active.get()
+    if rows is not None:
+        for group in groups:
+            rows.extend(group)
+
+
 def workload(root):
     """Include producer, checker, workload and harness changes even with identical proof bytes."""
     paths = [root / name for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "lean-toolchain",
@@ -76,7 +94,9 @@ def workload(root):
 
 def environment(lean, rust):
     # No machine names, absolute paths, credentials or producer output.
-    return dict(workload=workload(ROOT), lean=lean[0], lean_archive=lean[1], rust=rust,
+    from tools.suite import workers
+
+    return dict(suite_workers=workers(), workload=workload(ROOT), lean=lean[0], lean_archive=lean[1], rust=rust,
                 python=platform.python_version(), kernel=platform.release(), arch=platform.machine(),
                 available_cpus=len(os.sched_getaffinity(0)), page_size=os.sysconf("SC_PAGE_SIZE"),
                 physical_pages=os.sysconf("SC_PHYS_PAGES"), parallel_runs=1, archive="cache_required",
