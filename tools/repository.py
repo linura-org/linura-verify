@@ -137,6 +137,8 @@ def doctor(*, replay_only=False):
                  "lean/D4.lean", "lean/D4Tests.lean", "lean/D4Replay.lean", "tools/d4.py", "tests/test_d4.py",
                  "tools/d2.py", "tests/test_d2.py",
                  "lean/D3.lean", "lean/D3Replay.lean", "lean/D3Tests.lean", "tools/d3.py", "tests/test_d3.py",
+                 "lean/FlowCoverage.lean", "lean/FlowCoverageTests.lean",
+                 "tools/flow_coverage.py", "tests/test_flow_coverage.py",
                  "tools/a6.py", "tools/a6_checks.py", "tests/test_a6.py", "profiles/a6/lib.rs",
                  "lean/A6.lean", "lean/A6Codec.lean", "lean/A6Replay.lean", "lean/A6Corpus.lean",
                  "lean/ScalarCorpus.lean",

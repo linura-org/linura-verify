@@ -199,6 +199,8 @@ def validate_run(record):
     require(type(comparison) is dict and trust.identity(comparison.get("report"))
             and all(comparable(comparison.get(k)) == comparable(context[k]) for k in ("entries", "plan", "packet")),
             "inconsistent Q01 comparison")
+    from tools import flow_coverage
+    flow_coverage.validate(observed)
     require("a7.proofs" in observed and "a7.rust" in observed
             and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
