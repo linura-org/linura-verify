@@ -5,9 +5,9 @@ does not claim to prove Rust lifetime inference or unsafe code.
 """
 
 from dataclasses import dataclass
+from hashlib import sha256
 
 from tools.evidence import canonical
-from hashlib import sha256
 
 FORMAT = "linura-verify.mutable-views/v1"
 MAX_OWNER = 256
@@ -47,13 +47,16 @@ def _valid_range(owner, start, count):
 
 
 def _overlap(left, right):
-    return left.start < right.start + right.count and right.start < left.start + left.count
+    return (left.count > 0 and right.count > 0 and left.start < right.start + right.count
+            and right.start < left.start + left.count)
 
 
 def _lease(owner, token):
-    if type(token) is not Lease or token.owner != owner.identity:
+    # Retain the issued object across immutable successor states. Matching
+    # numbers alone cannot distinguish a copy or an independent history.
+    if not owner.alive or type(token) is not Lease or token.owner != owner.identity:
         return None
-    return next((item for item in owner.leases if item.serial == token.serial), None)
+    return next((item for item in owner.leases if item is token), None)
 
 
 def acquire(owner, start, count):
@@ -101,7 +104,7 @@ def release(owner, token):
     if live is None:
         return None
     return Owner(owner.identity, owner.data, owner.alive, owner.next,
-                 tuple(item for item in owner.leases if item.serial != token.serial))
+                 tuple(item for item in owner.leases if item is not live))
 
 
 def close(owner):
