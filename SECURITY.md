@@ -52,6 +52,8 @@ For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the a
 
 Treat [historical trust paths](docs/decisions/0068-trust-paths.md) as diagnostic. Matching plan and checker references cannot authenticate a supplied policy or establish that its validity window is current. The Q14 byte-bound replacement runs only on disposable clients. It leaves the approved registry and public replay requirements intact.
 
+The [invalidation experiment](docs/decisions/0092-incremental-invalidation.md) reads pinned Git objects as data. Use a trusted installation, local object database and private state directory. The worker compiles source under resource limits without loading candidate bytecode. A disagreement quarantines this diagnostic and cannot override full verification.
+
 Treat [portable envelopes](docs/decisions/0076-portable-bundle-evolution.md) as untrusted metadata. Retain the original bytes and verify the exact migration against an independently replayed bundle. Never interpret annotation data as a checker selection, payload path, trust snapshot or decision. A transport comparison alone cannot establish proof validity.
 
 The [ownership experiment](docs/decisions/0049-owned-buffer.md) runs only the reviewed safe buffer, local driver and deliberate transfer and cleanup faults. Keep the sources under checkout control. Assume normal return and nonpanicking destructors. Drop logs cannot authorize an arbitrary destructor or establish safety on unwind.
@@ -64,10 +66,15 @@ The [foreign-call experiment](docs/decisions/0078-buffer-abi.md) relies on a uni
 
 The [binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.
 
+The [continuation diagnostic](docs/decisions/0081-sequence-frames.md) counts suspended suffixes. A sufficient budget can still return a parse fault. A smaller budget can mask that fault. Treat capacity exhaustion separately and never infer physical memory limits from the count.
+
 The [sequence parser](docs/decisions/0055-field-sequences.md) confines each nested read to the declared payload. Keep depth, offsets and error ordering under review. A failed parse may include diagnostic views of enclosing fields. Never treat that prefix as a valid message. Native stack, memory and runtime limits require separate checks.
+
+The [scoped reborrow model](docs/decisions/0082-span-reborrow.md) assumes a single path created through checked transitions. Never substitute owner bounds for the current parent bounds or use flat release to bypass child-first returns.
 
 The [shared view experiment](docs/decisions/0044-shared-views.md) executes two reviewed Rust units and compiles local lifetime controls. Review the owner identity and non-reuse assumptions separately from the native compiler diagnostics. Loan serials have no authorization role.
 
+Use only guarded acquisition for [mutable leases](docs/decisions/0084-mutable-references.md). Direct shared acquisition permits overlap. Keep the in-process issued handles within one history. Neither the state digest nor a matching serial can authenticate a handle or authorize an external operation.
 The [allocation harness](docs/decisions/0060-buffer-allocation.md) uses an unsafe Rust allocator wrapper only in its diagnostic process. Review delegation to the system allocator, the caller unwind and the safe control edits before running it. Keep third-party code out of the process. A zero count cannot establish safety, allocation freedom on other builds or admission.
 
 The [helper lifetime comparison](docs/decisions/0070-helper-lifetime.md) runs only the reviewed caller and loan implementation with three local controls. Validate schedule completeness and interference assumptions separately. A prior acquisition cannot authorize use after a call. No diagnostic result enforces a lock, credential or reservation.
@@ -96,9 +103,11 @@ The [F5 worker](docs/decisions/0045-binary-images.md) checks a literal binary im
 
 The [F6 experiment](docs/decisions/0071-native-leaves.md) treats bounded x86-64 fragments as inert bytes. Review the instruction semantics, call preconditions, protected registers and exact F5 and target bindings. The isolated checker can only write the two existing replay outputs. A result under the modeled convention grants no permission to load or execute a fragment.
 
-The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedicated module directory. Keep the resulting graph private when source names are sensitive. The full build executes only the reviewed A4 fixture. Review the resolver, table decoder, fixed proof constructors, ordered export mapping and staged inputs. The new restricted worker can only write the existing replay outputs.
+The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedicated module directory. Keep the resulting graph and [editor diagnostics](docs/decisions/0083-editor-diagnostics.md) private when module names or document digests are sensitive. Route a diagnostic only to a document already in the selected workspace. Check the revision before display and never open a path from the message. The full build executes only the reviewed A4 fixture. Review the resolver, table decoder, fixed proof constructors, ordered export mapping and staged inputs. The new restricted worker can only write the existing replay outputs.
 
 The [control-flow comparison](docs/decisions/0066-control-flow.md) trusts the Rust extractor and the shared graph renderer. Its typed path theorem alone cannot establish source correspondence or safe ownership.
+
+The [Q14 replay comparison](docs/q14-parallel-replay.md) trusts the local coordinator, spawned Python process and interprocess channel. Never accept a worker callback or serialized process result from an external producer. Keep the staged compiler outputs stable and private. The isolated kernels may write only their own two replay outputs.
 
 The [call graph experiment](docs/decisions/0035-call-graph-replay.md) runs rustc only on the reviewed `profiles/relay` files and prescribed edits. Keep the table projection and worker selection under consumer control. The isolated worker has the two existing replay outputs. Never reuse its images or observations as authority for another request.
 
@@ -139,6 +148,8 @@ For [I7](docs/decisions/0051-domain-partitions.md) keep the complete partition l
 The [Q01 comparator](docs/decisions/0043-reproduction.md) cannot authenticate host independence. Review collection logs separately and obtain both pins outside the reports.
 
 For [S4 comparisons](docs/decisions/0028-release-coverage.md) retain the reviewed plan pin outside the submitted evidence and protect the checkout and observation files against concurrent edits. Treat all observations as untrusted data. A submitter can copy expected results without running a test. Keep raw records private, independently verify each result and never authorize a release from coverage.
+
+The [G2 byte stencil](docs/decisions/0080-gather-numerics.md) assumes a completed G1 gather. A wrapping result can hide either checked overflow. Keep the fault stage, active slot and launch verdict distinct. The Rust fixture observes CPU arithmetic only.
 
 The [G1 workgroup model](docs/decisions/0054-workgroup.md) runs only synthetic launch schedules on the CPU. Keep the memory model, disjoint storage and launch limits explicit. A successful schedule gives no authority to load code, allocate device memory or dispatch a hardware kernel.
 
