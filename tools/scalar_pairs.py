@@ -2,7 +2,7 @@
 
 from hashlib import sha256
 
-from tools import a1, a5, a5_checks, a6, native, replay, trust
+from tools import a5, a6, execution_traces as traces, native, replay, storage, trust
 from tools.benchmark import comparable, phase
 from tools.evidence import canonical
 from tools.repository import require
@@ -86,20 +86,29 @@ def validate(observed):
             "incomplete scalar comparison")
 
 
-def exercise(work, stage, execute, run, parent):
+def exercise(work, stage, isolated, execute, run, parent):
     names = sorted([*ROOTS, EXTRA])
     axes, expected, spec = grid(names)
+    cases = traces.freeze(names, axes, expected)
     module = stage("ScalarPairs")
     sources = {"plain": source(False), "early": source(True)}
     files = {"paired-grid.json": canonical(axes)}
+    drivers = ("tools/scalar_pairs.py", "tools/execution_traces.py", "tools/a5_checks.py", traces.REPRODUCER)
     inputs = dict(sources, parent=parent.encode("ascii"), grid=files["paired-grid.json"],
-                  lean=(work / module).read_bytes(), driver=(native.ROOT / "tools/scalar_pairs.py").read_bytes())
+                  lean=(work / module).read_bytes(), observer=traces.driver(names, axes, spec),
+                  injected=traces.driver(names, axes, spec, inject=True))
+    for path in drivers:
+        data = storage.read_regular(native.ROOT / path, native.MAX_PACKET, "scalar driver")
+        require(0 < len(data) <= native.MAX_PACKET, "invalid scalar driver size")
+        inputs[path] = data
     scope = dict(subject=replay.identity(inputs), cases=expected.count(b"\n"),
                  expected=sha256(expected).hexdigest(), roots=len(ROOTS))
+    programs = {}
     with phase(PHASES[0], **scope):
         for key, raw in sources.items():
             early = key == "early"
-            files[key+".json"] = canonical(inventory(raw, early)["program"])
+            programs[key] = inventory(raw, early)["program"]
+            files[key+".json"] = canonical(programs[key])
             for old, new in ((b"v + 1u8", b"v - 1u8"), (b"9u8", b"8u8")):
                 changed = raw.replace(old, new, 1)
                 other = (a6 if early else a5).extract({"lib.rs": changed}, ROOTS)
@@ -111,17 +120,10 @@ def exercise(work, stage, execute, run, parent):
     with phase(PHASES[1], **scope):
         for name, data in files.items():
             (work / name).write_bytes(data)
-        require(execute(module, cwd=work, limit=len(expected)) == expected, "scalar grid disagreement")
+        linked = execute(module, cwd=work, limit=len(cases) * 2 * 192)
+        traces.check("linked source/F3", traces.reference(cases, linked=True), linked)
         require(all((work / name).read_bytes() == data for name, data in files.items()), "grid input drift")
-    with phase(PHASES[2], **scope):
-        rust = expected.replace(b"underflow", b"fault").replace(b"overflow", b"fault")
-        for key, raw in sources.items():
-            folder = work / key
-            folder.mkdir()
-            path = folder / "lib.rs"
-            path.write_bytes(raw)
-            for actual in a1.rust_outputs(run, folder, a5_checks.driver(names, axes, spec), len(rust)):
-                require(actual == rust and path.read_bytes() == raw, "paired Rust mismatch")
-        require((native.ROOT / "lean" / module).read_bytes() == inputs["lean"]
-                and (native.ROOT / "tools/scalar_pairs.py").read_bytes() == inputs["driver"],
-                "paired checker changed")
+    traces.exercise(work, isolated, run, scope, sources, inputs, programs["plain"], cases, linked)
+    require((native.ROOT / "lean" / module).read_bytes() == inputs["lean"]
+            and all(storage.read_regular(native.ROOT / path, len(inputs[path]), "scalar driver") == inputs[path]
+                    for path in drivers), "paired checker changed")
