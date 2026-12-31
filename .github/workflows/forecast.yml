@@ -5,14 +5,64 @@ on:
     workflows: [CI]
     types: [requested]
     branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/forecast.yml
+
+env:
+  BUBBLEWRAP_PROVISION_SCRIPT: &bubblewrap_provision |
+    set -euo pipefail
+    BUBBLEWRAP_VERSION=0.9.0-1ubuntu0.3
+    test "$( . /etc/os-release && printf '%s' "$VERSION_CODENAME")" = noble
+    sudo apt-get update
+    candidate="$(apt-cache policy bubblewrap | awk '$1 == "Candidate:" {print $2; exit}')"
+    test "$candidate" = "$BUBBLEWRAP_VERSION"
+    metadata="$(apt-cache show "bubblewrap=$BUBBLEWRAP_VERSION")"
+    printf '%s\n' "$metadata" | grep -Fxq "Version: $BUBBLEWRAP_VERSION"
+    printf '%s\n' "$metadata" | grep -Fxq "Origin: Ubuntu"
+    sudo apt-get install --yes --no-install-recommends "bubblewrap=$BUBBLEWRAP_VERSION"
+    test "$(dpkg-query -W -f='${Version}' bubblewrap)" = "$BUBBLEWRAP_VERSION"
+    test -x /usr/bin/bwrap
+    test ! -L /usr/bin/bwrap
+    test "$(readlink -f /usr/bin/bwrap)" = /usr/bin/bwrap
+    test "$(stat -c '%u' /usr/bin/bwrap)" = 0
+    POLICY_NAME="linura-verify-bwrap-${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-0}-${GITHUB_JOB:-job}"
+    [[ "$POLICY_NAME" =~ ^[a-zA-Z0-9_-]+$ ]]
+    POLICY_PATH="${RUNNER_TEMP:-/tmp}/${POLICY_NAME}.apparmor"
+    test ! -e "$POLICY_PATH"
+    test ! -e "/etc/apparmor.d/$POLICY_NAME"
+    if sudo grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles; then
+      echo "refusing to replace an existing AppArmor profile" >&2
+      exit 1
+    fi
+    printf '%s\n' \
+      'abi <abi/4.0>,' \
+      'include <tunables/global>' \
+      '' \
+      "profile $POLICY_NAME /usr/bin/bwrap flags=(unconfined) {" \
+      '  userns create,' \
+      '}' > "$POLICY_PATH"
+    cleanup_bwrap_policy() {
+      cleanup_status=0
+      sudo apparmor_parser -R "$POLICY_PATH" || cleanup_status=$?
+      rm -f -- "$POLICY_PATH" || cleanup_status=$?
+      return "$cleanup_status"
+    }
+    sudo apparmor_parser -a "$POLICY_PATH"
+    trap cleanup_bwrap_policy EXIT
+    sudo grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles
+    /usr/bin/bwrap --unshare-all --unshare-user --unshare-net --disable-userns \
+      --die-with-parent --new-session --clearenv --cap-drop ALL \
+      --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+      --proc /proc --dev /dev -- /usr/bin/true
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: fifo-forecast
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'pull_request' && format('fifo-forecast-pr-{0}', github.event.pull_request.number) || 'fifo-forecast-main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   forecast:
@@ -44,20 +94,17 @@ jobs:
           snapshot > "$RUNNER_TEMP/after"
           cmp "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
           cat "$RUNNER_TEMP/report"
-      - name: Provision only the pinned main toolchains for a two-PR forecast
-        run: |
-          if jq -e 'length >= 2' "$RUNNER_TEMP/before" > /dev/null; then
-            test -x /usr/bin/bwrap
-            /usr/bin/bwrap --unshare-all --unshare-user --unshare-net --disable-userns \
-              --die-with-parent --new-session --clearenv --cap-drop ALL \
-              --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
-              --proc /proc --dev /dev -- /usr/bin/true
-            make bootstrap
-          fi
-      - name: Test the predicted pair offline without credentials
+      - name: Provision and test the trusted main forecast
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push'
         env:
+          BUBBLEWRAP_PROVISION: *bubblewrap_provision
           EXPECTED: ${{ github.event.workflow_run.head_sha }}
         run: |
+          set -euo pipefail
+          if jq -e 'length >= 2' "$RUNNER_TEMP/before" > /dev/null; then
+            source /dev/stdin <<< "$BUBBLEWRAP_PROVISION"
+            make bootstrap
+          fi
           python3 -I -B tools/forecast_build.py "$EXPECTED" "$GITHUB_REPOSITORY" \
             < "$RUNNER_TEMP/before" > "$RUNNER_TEMP/build"
       - name: Discard stale build forecasts
@@ -72,3 +119,16 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$EXPECTED"
           cmp "$RUNNER_TEMP/before" "$RUNNER_TEMP/final"
           cat "$RUNNER_TEMP/build"
+
+
+  pr-probe:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Probe trusted Ubuntu Noble Bubblewrap provisioning without PR code
+        env:
+          BUBBLEWRAP_PROVISION: *bubblewrap_provision
+        run: bash -c "$BUBBLEWRAP_PROVISION"

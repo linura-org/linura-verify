@@ -38,8 +38,9 @@ class Build(unittest.TestCase):
         workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
         limits = [int(line.split(":")[1]) for line in workflow.splitlines()
                   if line.strip().startswith("timeout-minutes:")]
-        self.assertEqual(limits, [35])
+        self.assertEqual(limits, [35, 10])
         self.assertEqual(limits[0] * 60 - build.CHECK_TIMEOUT_SECONDS, 10 * 60)
+        self.assertEqual(limits[1], 10)
 
     def test_conflict_and_single_candidate_never_execute(self):
         with patch.object(build, "sandbox") as sandbox:
@@ -91,3 +92,65 @@ class Build(unittest.TestCase):
         self.assertIn("--new-session", args)
         self.assertEqual(args[args.index("--cap-drop") + 1], "ALL")
         self.assertEqual(args[-2:], ["/usr/bin/make", "check"])
+
+
+    def test_bubblewrap_policy_is_narrow_ephemeral_and_cleaned(self):
+        workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
+        self.assertIn('profile $POLICY_NAME /usr/bin/bwrap flags=(unconfined) {', workflow)
+        self.assertIn("userns create,", workflow)
+        self.assertIn('test "$(stat -c \'%u\' /usr/bin/bwrap)" = 0', workflow)
+        self.assertIn('test "$(readlink -f /usr/bin/bwrap)" = /usr/bin/bwrap', workflow)
+        self.assertIn('test ! -e "/etc/apparmor.d/$POLICY_NAME"', workflow)
+        self.assertIn('refusing to replace an existing AppArmor profile', workflow)
+        self.assertIn('trap cleanup_bwrap_policy EXIT', workflow)
+        self.assertIn('sudo apparmor_parser -R "$POLICY_PATH"', workflow)
+        self.assertIn('if sudo grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles', workflow)
+        self.assertNotIn('if grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles', workflow)
+        self.assertNotIn('\\n    grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles', workflow)
+        add = workflow.index('sudo apparmor_parser -a "$POLICY_PATH"')
+        trap = workflow.index('trap cleanup_bwrap_policy EXIT')
+        verify = workflow.rindex('sudo grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles')
+        self.assertLess(add, trap)
+        self.assertLess(trap, verify)
+        self.assertNotIn("kernel.apparmor_restrict_unprivileged_userns", workflow)
+        self.assertNotIn("systemctl reload apparmor", workflow)
+        self.assertNotIn("profile $POLICY_NAME /**", workflow)
+
+    def test_bubblewrap_profile_writer_uses_real_newlines(self):
+        workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
+        self.assertIn("printf '%s\\n'", workflow)
+        self.assertNotIn("printf '%s\\\\n'", workflow)
+
+    def test_bubblewrap_policy_load_and_cleanup_are_fail_closed(self):
+        workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
+        self.assertIn('[[ "$POLICY_NAME" =~ ^[a-zA-Z0-9_-]+$ ]]', workflow)
+        self.assertIn('sudo apparmor_parser -a "$POLICY_PATH"', workflow)
+        self.assertNotIn('sudo apparmor_parser -r "$POLICY_PATH"', workflow)
+        self.assertIn('sudo apparmor_parser -R "$POLICY_PATH"', workflow)
+        self.assertIn('source /dev/stdin <<< "$BUBBLEWRAP_PROVISION"', workflow)
+        self.assertIn("name: Provision and test the trusted main forecast", workflow)
+        self.assertNotIn("<<EOF", workflow)
+        read = 'sudo grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles'
+        accesses = [line.strip() for line in workflow.splitlines() if '/sys/kernel/security/apparmor/profiles' in line]
+        self.assertEqual(accesses, [f'if {read}; then', read])
+
+    def test_bubblewrap_provisioning_probe_and_concurrency_are_pinned(self):
+        workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
+        self.assertIn("BUBBLEWRAP_PROVISION_SCRIPT: &bubblewrap_provision |", workflow)
+        self.assertEqual(workflow.count("*bubblewrap_provision"), 2)
+        self.assertIn("BUBBLEWRAP_VERSION=0.9.0-1ubuntu0.3", workflow)
+        self.assertIn('grep -Fxq "Origin: Ubuntu"', workflow)
+        self.assertNotIn("AllowInsecure", workflow)
+        self.assertNotIn("allow-insecure", workflow.lower())
+        self.assertIn("--ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64", workflow)
+        self.assertIn("--proc /proc --dev /dev -- /usr/bin/true", workflow)
+        self.assertIn("group: ${{ github.event_name == 'pull_request' && format('fifo-forecast-pr-{0}', github.event.pull_request.number) || 'fifo-forecast-main' }}", workflow)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)
+        self.assertIn("  forecast:", workflow)
+        self.assertIn("if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push'", workflow)
+        self.assertIn("  pr-probe:", workflow)
+        probe = workflow.split("  pr-probe:", 1)[1]
+        self.assertNotIn("actions/checkout", probe)
+        self.assertNotIn("make bootstrap", probe)
+        self.assertIn("if: github.event_name == 'pull_request'", probe)
+        self.assertEqual(workflow.count("timeout-minutes:"), 2)

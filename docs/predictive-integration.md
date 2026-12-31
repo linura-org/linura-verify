@@ -121,7 +121,7 @@ and the final freshness check. Timing out at either level invalidates the
 forecast. The separate [required checks](../.github/workflows/ci.yml)
 keep their own deadlines.
 
-Only main provisions the pinned toolchains. The [build driver](../tools/forecast_build.py)
+Only main provisions the pinned toolchains. Before running the isolated build, the workflow verifies Ubuntu Noble and refreshes the runner's signed apt metadata, requires the exact `bubblewrap=0.9.0-1ubuntu0.3` candidate with package metadata `Origin: Ubuntu`, verifies the installed package version, and fails closed if any prerequisite is absent. There is no fallback package or alternate sandbox. A single anchored provisioning script is reused by the trusted main probe and a separate `pull_request`-only probe; the latter performs no checkout and executes no pull-request code. Per-PR concurrency cannot cancel a main forecast. The probe is advisory infrastructure validation and cannot qualify main or any PR. The [build driver](../tools/forecast_build.py)
 requires Linux namespaces and Bubblewrap at `/usr/bin/bwrap`. It runs with
 a read-only source tree, isolated scratch storage, no network, no credentials,
 no host checkout and no inherited environment. It discards process output
@@ -129,3 +129,8 @@ and fails on sandbox errors, changed toolchain pins, timeout or build failure.
 The auxiliary runner provides advance warning only. A successful exit cannot
 establish what untrusted candidate code checked. Neither the report nor its
 files enter main, PR CI, evidence storage or the diagnostic object cache.
+
+
+## Disposable Ubuntu Noble user-namespace authorization
+
+Ubuntu Noble restricts unprivileged user namespaces through AppArmor. The forecast jobs therefore install one uniquely named, ephemeral profile only after verifying that `/usr/bin/bwrap` is a non-symlink owned by root. The profile grants only `userns create,` to the exact executable path; it does not change a kernel setting, reload global policy, overwrite an existing profile, or authorize candidate code. An EXIT trap unloads the named profile and removes its temporary file after the probe or forecast; the trusted main provisioning and forecast-build commands run in one shell so the policy remains loaded for the isolated build. If any precondition, profile load, Bubblewrap isolation flag, or cleanup step fails, the job fails closed. The pull-request probe remains checkout-free and executes no pull-request code.

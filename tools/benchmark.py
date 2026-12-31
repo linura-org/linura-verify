@@ -186,8 +186,8 @@ def validate_parser(observed):
             "inconsistent field parser measurements")
 
 
-def validate_run(record):
-    """The live suite must cover the baseline even if every repetition misses the same step."""
+def validate_run(record, *, live=True):
+    """Validate a recorded baseline. Fresh workers must also match this host."""
     from tools import cargo_offline, h1, scaling
 
     summarize([record])
@@ -305,7 +305,7 @@ def validate_run(record):
     validate_resources(observed)
     from tools import execution_traces, scalar_pairs
     scalar_pairs.validate(observed)
-    execution_traces.validate(observed)
+    execution_traces.validate(observed, record["environment"], live=live)
     from tools import relay_contracts
     relay_contracts.validate(observed)
     h1.validate(observed)
@@ -313,8 +313,16 @@ def validate_run(record):
     h2.validate(observed)
     from tools import measurement_scope
     measurement_scope.validate(observed)
+    validate_calibration(record, live=live)
+
+
+def validate_calibration(record, *, live):
+    """Keep calibration validation mandatory and offline CLI output machine-readable."""
     from tools import h5_calibration
-    print("H5 calibration " + json.dumps(h5_calibration.report(record), sort_keys=True), flush=True)
+
+    calibration = json.dumps(h5_calibration.report(record), sort_keys=True)
+    if live:
+        print("H5 calibration " + calibration, flush=True)
 
 
 def validate_resources(observed):
