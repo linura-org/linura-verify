@@ -209,6 +209,8 @@ def validate_run(record):
             "inconsistent Q01 comparison")
     from tools import flow_coverage
     flow_coverage.validate(observed)
+    from tools import portable_checks
+    portable_checks.validate(observed)
     require("a7.proofs" in observed and "a7.rust" in observed
             and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")

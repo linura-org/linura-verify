@@ -590,10 +590,14 @@ def check_interface(root, env, packet, plans):
             details["manifest_bytes"] = len(checked)
         saved = root / "evidence" / storage.manifest_name(checked)
         repository.require(saved.read_bytes() == checked, "stored manifest differs from replay")
+        from tools import portable_checks
+        transported = portable_checks.prepare(verification.inspect_snapshot(saved), original)
         supplied.unlink()
         with phase("r0.stored", **context, manifest_bytes=len(checked)):
             restored = call("replay", "--from-store", str(saved.relative_to(root)))
             repository.require(restored == checked, "stored and direct cold replay differ")
+        fresh = json.loads(restored, object_pairs_hook=repository.unique_object)
+        portable_checks.check(transported, fresh, original, plans)
         print("Stored and direct cold replay agree without the producer or original packet.", flush=True)
         from tools import reproduction_checks
         reproduction_checks.exercise(checked, restored, original, context)
@@ -646,6 +650,7 @@ def check_interface(root, env, packet, plans):
         revised = root / "revised.json"
         revised.write_bytes(call("replay", "--store", "evidence"))
         changes = verification.diff(saved, revised)["entries"]
+        portable_checks.reject_stale(transported, verification.inspect_snapshot(revised), original)
         for entry in ENTRIES:
             repository.require(set(changes[entry]["invalidated"]) == set(plans[entry]["statements"]),
                                "partial invalidation of shared input")

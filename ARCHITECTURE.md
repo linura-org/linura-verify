@@ -343,6 +343,8 @@ Bind compiler output and handwritten assembly to the actual object bytes, symbol
 
 A backend advertises a versioned manifest of language features, theorem shapes, evidence kinds, dependencies, limits and required checker. An adapter emits a subject map, candidate evidence and diagnostics. Only a separately qualified checker may extend replay. Profile changes requiring a new checker receive the same review as changes to the trusted base.
 
+The [S0 transport experiment](docs/decisions/0076-portable-bundle-evolution.md) keeps the candidate bundle separate from the consumer’s request, graph and decision. The build compares a migrated bundle with fresh replay under the independent plan. A transport revision never changes an evidence reference or waives a replay obligation.
+
 The [experimental CLI and library](docs/decisions/0008-offline-interface.md) share the R0 evaluator. The table describes the wider target interface. Proof production still uses `make proofs`, and qualification currently reports outstanding release evidence.
 
 | Interface | Inputs | Output |
