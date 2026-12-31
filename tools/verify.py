@@ -48,17 +48,52 @@ def parse(argv):
                                  help="require an exact match with this consumer's saved plan")
         elif name == "explain":
             command.add_argument("path", type=Path)
+            command.add_argument("--policy", type=Path, action=Once, help="inspect a supplied R0 policy snapshot")
         elif name == "diff":
             command.add_argument("before", type=Path)
             command.add_argument("after", type=Path)
             command.add_argument("--objects", type=Path, action=Once, help="private I5 implementation store")
             for side in ("before", "after"):
+                command.add_argument("--" + side + "-policy", type=Path, action=Once,
+                                     help="paired R0 policy snapshot for diagnostic comparison")
                 command.add_argument("--expect-" + side, action=Once, help="consumer-pinned SHA-256 of the " + side + " matrix")
             command.add_argument("--check-conformance", action="store_true",
                                  help="check I6 ranges against both pinned historical implementations")
             command.add_argument("--check-implication", action="store_true",
                                  help="check both directions of I4 contracts in the offline Lean kernel")
     return vars(parser.parse_args(argv))
+
+
+def _trust_lines(report):
+    paths = report["trust_paths"]
+    yield "Historical trust paths · no current policy or time check"
+    if report["operation"] == "explain":
+        policy = paths["facts"]["policy"]["meaning"]
+        if policy:
+            yield f"  Supplied policy {policy['digest']} · epoch {policy['epoch']} · " \
+                  f"window [{policy['valid_from']}, {policy['expires']})"
+        else:
+            yield "  No policy snapshot supplied."
+        for root, uses in paths["uses"].items():
+            for row in uses:
+                fact = paths["facts"][row["fact"]]
+                if not fact["edges"]:
+                    path = " → ".join([root, *row["path"]])
+                    yield f"  {path} · {row['fact']} · {fact['state']}"
+    else:
+        for name, change in paths["changes"].items():
+            yield f"  {name} · {', '.join(change['reasons'])}"
+            for side in ("before", "after"):
+                value = change[side]
+                if name == "policy" and value and value["meaning"]:
+                    policy = value["meaning"]
+                    yield f"    {side} epoch {policy['epoch']} · " \
+                          f"window [{policy['valid_from']}, {policy['expires']}) · revoked {policy['revoked']}"
+                for root, uses in paths[side].items():
+                    for row in uses:
+                        if row["fact"] == name:
+                            path = " → ".join([root, *row["path"]])
+                            yield f"    {side} · {path} · {value['state']}"
 
 
 def human(report):
@@ -146,6 +181,8 @@ def human(report):
             lines.append(f"  {step} · {', '.join(cases)}")
     else:
         raise ValueError("unknown operation")
+    if operation in ("explain", "diff"):
+        lines.extend(_trust_lines(report))
     return "\n".join(lines)
 
 
