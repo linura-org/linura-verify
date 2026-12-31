@@ -1,0 +1,207 @@
+"""Deterministic object relocation and loading checks for the F6 relation.
+
+This module treats object bytes as data.  It does not invoke a linker, loader,
+or native instruction.  A consumer supplies the expected object roots and
+startup dependencies; the checker rejects a stale or altered relation before
+returning a linked image record.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+MAX_OBJECTS = 32
+MAX_OBJECT_BYTES = 1 << 20
+MAX_IMAGE_BYTES = 4 << 20
+LOAD_ALIGNMENT = 0x1000
+MIN_LOAD = LOAD_ALIGNMENT
+MAX_LOAD = 1 << 48
+
+
+def _fail(message: str) -> None:
+    raise ValueError(message)
+
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _hex_digest(value: Any, label: str) -> str:
+    if type(value) is not str or len(value) != 64:
+        _fail(f"invalid {label} digest")
+    try:
+        int(value, 16)
+    except ValueError:
+        _fail(f"invalid {label} digest")
+    return value
+
+
+def _text_tuple(values: Any, label: str) -> tuple[str, ...]:
+    if type(values) is not tuple or not all(type(value) is str and value for value in values):
+        _fail(f"invalid {label}")
+    if len(set(values)) != len(values):
+        _fail(f"duplicate {label}")
+    return values
+
+
+def _relocation_digest(symbol: str, relation: str) -> str:
+    return _digest(f"{symbol}\0{relation}".encode("ascii"))
+
+
+def object_manifest(name: str, data: bytes, relation: str, exports=(), relocations=(), startup=()):
+    """Build a consumer-checkable object manifest from exact inert bytes."""
+    if type(name) is not str or not name:
+        _fail("invalid object name")
+    if type(data) is not bytes or not 0 < len(data) <= MAX_OBJECT_BYTES:
+        _fail("invalid object bytes")
+    relation = _hex_digest(relation, "relation")
+    exports = _text_tuple(tuple(exports), "exports")
+    startup = _text_tuple(tuple(startup), "startup dependencies")
+    normalized = []
+    seen = set()
+    for raw in tuple(relocations):
+        if type(raw) is not dict:
+            _fail("invalid relocation")
+        offset, symbol = raw.get("offset"), raw.get("symbol")
+        width = raw.get("width", 8)
+        if type(offset) is not int or offset < 0 or type(width) is not int or width not in (4, 8):
+            _fail("invalid relocation range")
+        if offset + width > len(data) or type(symbol) is not str or not symbol:
+            _fail("invalid relocation target")
+        if symbol in seen:
+            _fail("duplicate relocation")
+        seen.add(symbol)
+        normalized.append({
+            "offset": offset,
+            "symbol": symbol,
+            "width": width,
+            "target_digest": _relocation_digest(symbol, relation),
+            "addend": raw.get("addend", 0),
+        })
+    if any(type(row["addend"]) is not int for row in normalized):
+        _fail("invalid relocation addend")
+    return {
+        "name": name,
+        "bytes": data,
+        "object_sha256": _digest(data),
+        "relation": relation,
+        "exports": exports,
+        "startup": startup,
+        "startup_digest": _digest("\0".join(startup).encode("utf-8")),
+        "relocations": tuple(normalized),
+    }
+
+
+def _check_manifest(obj: dict[str, Any]) -> None:
+    expected = object_manifest(obj["name"], obj["bytes"], obj["relation"], obj["exports"],
+                               tuple(obj["relocations"]), obj["startup"])
+    if obj.get("object_sha256") != expected["object_sha256"]:
+        _fail("object bytes do not match its proof root")
+    if obj.get("startup_digest") != expected["startup_digest"]:
+        _fail("startup dependency proof is stale")
+    for actual, wanted in zip(obj["relocations"], expected["relocations"], strict=True):
+        if actual != wanted:
+            _fail("relocation proof is stale or its target changed")
+
+
+def link(objects, *, entry: str, startup=(), load_base: int = LOAD_ALIGNMENT):
+    """Link reviewed objects into a deterministic image, without executing it."""
+    objects = tuple(objects)
+    if not 0 < len(objects) <= MAX_OBJECTS:
+        _fail("invalid object count")
+    startup = _text_tuple(tuple(startup), "requested startup dependencies")
+    if type(entry) is not str or not entry:
+        _fail("invalid entry")
+    if type(load_base) is not int or load_base < MIN_LOAD or load_base >= MAX_LOAD or load_base % LOAD_ALIGNMENT:
+        _fail("invalid load address")
+    for obj in objects:
+        if type(obj) is not dict:
+            _fail("invalid object manifest")
+        _check_manifest(obj)
+    names = [obj["name"] for obj in objects]
+    if len(set(names)) != len(names):
+        _fail("duplicate object name")
+    declared_startup = tuple(dep for obj in objects for dep in obj["startup"])
+    if tuple(sorted(declared_startup)) != tuple(sorted(startup)):
+        _fail("startup dependency set changed")
+    symbols = {}
+    image = bytearray()
+    roots = []
+    starts = []
+    for obj in objects:
+        offset = (len(image) + 15) & ~15
+        image.extend(b"\0" * (offset - len(image)))
+        start = load_base + offset
+        starts.append(start)
+        for symbol in obj["exports"]:
+            if symbol in symbols:
+                _fail("duplicate exported symbol")
+            symbols[symbol] = start
+        image.extend(obj["bytes"])
+        roots.append(obj["object_sha256"])
+    if len(image) > MAX_IMAGE_BYTES:
+        _fail("linked image exceeds limit")
+    for obj, start in zip(objects, starts, strict=True):
+        for relocation in obj["relocations"]:
+            if relocation["symbol"] not in symbols:
+                _fail("relocation target is unresolved")
+            value = symbols[relocation["symbol"]] + relocation["addend"]
+            limit = 1 << (8 * relocation["width"])
+            if not 0 <= value < limit:
+                _fail("relocation value overflows its field")
+            image[start - load_base + relocation["offset"]:start - load_base + relocation["offset"] + relocation["width"]] = value.to_bytes(relocation["width"], "little")
+    raw = bytes(image)
+    return {
+        "objects": objects,
+        "object_roots": tuple(roots),
+        "entry": entry,
+        "startup": startup,
+        "load_base": load_base,
+        "symbols": symbols,
+        "image": raw,
+        "image_sha256": _digest(raw),
+        "relations": tuple(obj["relation"] for obj in objects),
+    }
+
+
+def load(linked: dict[str, Any], *, expected_roots=(), expected_relations=()):
+    """Rebuild and compare a linked record, then return a read-only summary."""
+    roots = tuple(expected_roots) or tuple(linked.get("object_roots", ()))
+    relations = tuple(expected_relations) or tuple(linked.get("relations", ()))
+    if tuple(linked.get("object_roots", ())) != roots or tuple(linked.get("relations", ())) != relations:
+        _fail("linked object identity changed")
+    rebuilt = link(linked["objects"], entry=linked["entry"], startup=linked["startup"], load_base=linked["load_base"])
+    if linked.get("image_sha256") != _digest(linked.get("image", b"")) or rebuilt["image"] != linked.get("image"):
+        _fail("linked image bytes are stale or altered")
+    if rebuilt["image_sha256"] != linked["image_sha256"]:
+        _fail("linked image identity mismatch")
+    if linked["entry"] not in linked["symbols"]:
+        _fail("entry is not exported")
+    return {"entry": linked["entry"], "load_base": linked["load_base"], "image_sha256": linked["image_sha256"], "objects": len(roots)}
+
+
+def manifest_from_path(path: Path, relation: str):
+    """Read one regular repository file as inert bytes for the CLI diagnostic."""
+    if not path.is_file() or path.is_symlink():
+        _fail("input is not a regular non-symlink file")
+    data = path.read_bytes()
+    return object_manifest(path.name, data, relation, exports=(path.name,))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="check inert object relocation and loading")
+    parser.add_argument("path", type=Path)
+    args = parser.parse_args(argv)
+    data = args.path.read_bytes()
+    relation = _digest(data)
+    obj = manifest_from_path(args.path, relation)
+    linked = link((obj,), entry=obj["name"], startup=())
+    print(json.dumps(load(linked), sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

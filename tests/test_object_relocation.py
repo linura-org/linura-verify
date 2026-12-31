@@ -1,0 +1,73 @@
+"""Negative controls for inert object relocation and loading."""
+
+from hashlib import sha256
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools import object_relocation  # noqa: E402
+
+
+RELATION = sha256(b"F6 relation").hexdigest()
+
+
+def sample():
+    return object_relocation.object_manifest(
+        "leaf", b"\0" * 16, RELATION, exports=("entry",),
+        relocations=({"offset": 0, "symbol": "entry", "width": 8},),
+        startup=("crt0",),
+    )
+
+
+class RelocationTests(unittest.TestCase):
+    def test_link_and_load_preserve_exact_roots(self):
+        obj = sample()
+        linked = object_relocation.link((obj,), entry="entry", startup=("crt0",), load_base=0x4000)
+        result = object_relocation.load(linked, expected_roots=(obj["object_sha256"],), expected_relations=(RELATION,))
+        self.assertEqual(result["entry"], "entry")
+        self.assertEqual(int.from_bytes(linked["image"][:8], "little"), 0x4000)
+
+    def test_relocation_can_resolve_a_later_reviewed_object(self):
+        caller = object_relocation.object_manifest(
+            "caller", b"\0" * 8, RELATION, exports=("caller",),
+            relocations=({"offset": 0, "symbol": "callee", "width": 8},),
+        )
+        callee = object_relocation.object_manifest("callee", b"ret", RELATION, exports=("callee",))
+        linked = object_relocation.link((caller, callee), entry="caller", load_base=0x2000)
+        self.assertEqual(int.from_bytes(linked["image"][:8], "little"), 0x2010)
+
+    def test_changed_relocation_target_is_rejected(self):
+        obj = sample()
+        changed = dict(obj, relocations=(dict(obj["relocations"][0], symbol="other"),))
+        with self.assertRaisesRegex(ValueError, "relocation"):
+            object_relocation.link((changed,), entry="entry", startup=("crt0",))
+
+    def test_startup_drift_and_object_root_drift_are_rejected(self):
+        obj = sample()
+        changed = dict(obj, startup=("different",))
+        with self.assertRaisesRegex(ValueError, "startup"):
+            object_relocation.link((changed,), entry="entry", startup=("different",))
+        linked = object_relocation.link((obj,), entry="entry", startup=("crt0",))
+        with self.assertRaisesRegex(ValueError, "identity"):
+            object_relocation.load(linked, expected_roots=("0" * 64,), expected_relations=(RELATION,))
+
+    def test_invalid_load_and_tampered_image_are_rejected(self):
+        obj = sample()
+        with self.assertRaisesRegex(ValueError, "load address"):
+            object_relocation.link((obj,), entry="entry", startup=("crt0",), load_base=3)
+        linked = object_relocation.link((obj,), entry="entry", startup=("crt0",))
+        with self.assertRaisesRegex(ValueError, "stale or altered"):
+            object_relocation.load(dict(linked, image=linked["image"][:-1] + b"X"))
+
+    @unittest.skipUnless((ROOT / "lean" / "F6.lean").is_file(), "requires the repository F6 fixture")
+    def test_real_repository_file_cli_input_is_regular_data(self):
+        path = ROOT / "lean" / "F6.lean"
+        obj = object_relocation.manifest_from_path(path, sha256(path.read_bytes()).hexdigest())
+        self.assertGreater(len(obj["bytes"]), 100)
+        self.assertEqual(obj["object_sha256"], sha256(path.read_bytes()).hexdigest())
+
+
+if __name__ == "__main__":
+    unittest.main()
