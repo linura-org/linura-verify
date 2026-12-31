@@ -130,7 +130,9 @@ class Build(unittest.TestCase):
         self.assertIn('source /dev/stdin <<< "$BUBBLEWRAP_PROVISION"', workflow)
         self.assertIn("name: Provision and test the trusted main forecast", workflow)
         self.assertNotIn("<<EOF", workflow)
-        self.assertNotIn("grep -Fqx \"$POLICY_NAME (unconfined)\" /sys/", workflow)
+        read = 'sudo grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles'
+        accesses = [line.strip() for line in workflow.splitlines() if '/sys/kernel/security/apparmor/profiles' in line]
+        self.assertEqual(accesses, [f'if {read}; then', read])
 
     def test_bubblewrap_provisioning_probe_and_concurrency_are_pinned(self):
         workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
