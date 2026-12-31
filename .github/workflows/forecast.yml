@@ -27,30 +27,30 @@ env:
     test "$(readlink -f /usr/bin/bwrap)" = /usr/bin/bwrap
     test "$(stat -c '%u' /usr/bin/bwrap)" = 0
     POLICY_NAME="linura-verify-bwrap-${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-0}-${GITHUB_JOB:-job}"
-    test "$POLICY_NAME" != *[/:\\ ]*
+    [[ "$POLICY_NAME" =~ ^[a-zA-Z0-9_-]+$ ]]
     POLICY_PATH="${RUNNER_TEMP:-/tmp}/${POLICY_NAME}.apparmor"
     test ! -e "$POLICY_PATH"
     test ! -e "/etc/apparmor.d/$POLICY_NAME"
-    test -r /sys/kernel/security/apparmor/profiles
-    if grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles; then
+    if sudo grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles; then
       echo "refusing to replace an existing AppArmor profile" >&2
       exit 1
     fi
-    cat > "$POLICY_PATH" <<EOF
-abi <abi/4.0>,
-include <tunables/global>
-
-profile $POLICY_NAME /usr/bin/bwrap flags=(unconfined) {
-  userns create,
-}
-EOF
+    printf '%s\\n' \
+      'abi <abi/4.0>,' \
+      'include <tunables/global>' \
+      '' \
+      "profile $POLICY_NAME /usr/bin/bwrap flags=(unconfined) {" \
+      '  userns create,' \
+      '}' > "$POLICY_PATH"
+    sudo apparmor_parser -a "$POLICY_PATH"
+    sudo grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles
     cleanup_bwrap_policy() {
-      sudo apparmor_parser -R "$POLICY_PATH" >/dev/null 2>&1 || true
-      rm -f -- "$POLICY_PATH"
+      cleanup_status=0
+      sudo apparmor_parser -R "$POLICY_PATH" || cleanup_status=$?
+      rm -f -- "$POLICY_PATH" || cleanup_status=$?
+      return "$cleanup_status"
     }
     trap cleanup_bwrap_policy EXIT
-    sudo apparmor_parser -r "$POLICY_PATH"
-    grep -Fqx "$POLICY_NAME (unconfined)" /sys/kernel/security/apparmor/profiles
     /usr/bin/bwrap --unshare-all --unshare-user --unshare-net --disable-userns \
       --die-with-parent --new-session --clearenv --cap-drop ALL \
       --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
@@ -94,19 +94,17 @@ jobs:
           snapshot > "$RUNNER_TEMP/after"
           cmp "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
           cat "$RUNNER_TEMP/report"
-      - name: Provision only the pinned main toolchains for a two-PR forecast
+      - name: Provision and test the trusted main forecast
         if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push'
         env:
           BUBBLEWRAP_PROVISION: *bubblewrap_provision
-        run: |
-          if jq -e 'length >= 2' "$RUNNER_TEMP/before" > /dev/null; then
-            bash -c "$BUBBLEWRAP_PROVISION"
-            make bootstrap
-          fi
-      - name: Test the predicted pair offline without credentials
-        env:
           EXPECTED: ${{ github.event.workflow_run.head_sha }}
         run: |
+          set -euo pipefail
+          if jq -e 'length >= 2' "$RUNNER_TEMP/before" > /dev/null; then
+            source /dev/stdin <<< "$BUBBLEWRAP_PROVISION"
+            make bootstrap
+          fi
           python3 -I -B tools/forecast_build.py "$EXPECTED" "$GITHUB_REPOSITORY" \
             < "$RUNNER_TEMP/before" > "$RUNNER_TEMP/build"
       - name: Discard stale build forecasts

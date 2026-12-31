@@ -108,6 +108,17 @@ class Build(unittest.TestCase):
         self.assertNotIn("systemctl reload apparmor", workflow)
         self.assertNotIn("profile $POLICY_NAME /**", workflow)
 
+    def test_bubblewrap_policy_load_and_cleanup_are_fail_closed(self):
+        workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
+        self.assertIn('[[ "$POLICY_NAME" =~ ^[a-zA-Z0-9_-]+$ ]]', workflow)
+        self.assertIn('sudo apparmor_parser -a "$POLICY_PATH"', workflow)
+        self.assertNotIn('sudo apparmor_parser -r "$POLICY_PATH"', workflow)
+        self.assertIn('sudo apparmor_parser -R "$POLICY_PATH"', workflow)
+        self.assertIn('source /dev/stdin <<< "$BUBBLEWRAP_PROVISION"', workflow)
+        self.assertIn("name: Provision and test the trusted main forecast", workflow)
+        self.assertNotIn("<<EOF", workflow)
+        self.assertNotIn("grep -Fqx \"$POLICY_NAME (unconfined)\" /sys/", workflow)
+
     def test_bubblewrap_provisioning_probe_and_concurrency_are_pinned(self):
         workflow = (build.native.ROOT / ".github/workflows/forecast.yml").read_text(encoding="utf-8")
         self.assertIn("BUBBLEWRAP_PROVISION_SCRIPT: &bubblewrap_provision |", workflow)
