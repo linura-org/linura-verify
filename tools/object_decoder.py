@@ -19,10 +19,7 @@ def decode(kind, raw, model):
     if kind == "source":
         return []
     require(kind in ("configuration", "mapping") and len(raw) <= LIMIT, "unsupported dependency object")
-    evidence.scan(raw)
-    value = json.loads(raw, object_pairs_hook=unique_object, parse_int=evidence.integer,
-                       parse_float=evidence.reject_number, parse_constant=evidence.reject_number)
-    require(type(value) is dict and evidence.canonical(value) == raw, "noncanonical dependency object")
+    value = mapping_fields(raw)
     if kind == "configuration":
         require(set(value) == {"format", "mappings"} and value["format"] == FORMAT, "wrong configuration")
         items, label, role, bound = value["mappings"], ALIAS, "mapping", LIMIT
@@ -40,3 +37,11 @@ def decode(kind, raw, model):
         require("lib.rs" in items and sum(r["bytes"] for r in items.values()) <= a4.MAX_CRATE,
                 "invalid source inventory")
     return list(items.values())
+
+
+def mapping_fields(raw):
+    evidence.scan(raw)
+    value = json.loads(raw, object_pairs_hook=unique_object, parse_int=evidence.integer,
+                       parse_float=evidence.reject_number, parse_constant=evidence.reject_number)
+    require(type(value) is dict and evidence.canonical(value) == raw, "noncanonical dependency object")
+    return value

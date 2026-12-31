@@ -108,6 +108,8 @@ Reconcile the [layer inventory](#layer-coverage) with the replay graph in both d
 
 Derive these views from the same plan. Count shared obligations once per scope and retain every use. Show the expected inventory, matched items, gaps and justified exclusions separately for each view. Never average them into a score. Apply the [existing decision procedure](docs/admission.md#3-decision-procedure) to the underlying findings. Reports cannot authorize a claim.
 
+The [first coverage reports](docs/decisions/0067-proof-coverage.md) trace R0 projections and the two A2 callers in each provider configuration. Every obligation links back to its uses. Removing the shared import exposes both caller gaps even though both caller names remain present.
+
 ### Checking the admission rules
 
 The [Lean composition theorem](lean/SourceClaims.lean) connects a source mapping and a model proof. The [Python decision procedure](tools/evidence.py) checks how findings cover a request. The [J1 model](docs/decisions/0011-admission-model.md) proves coverage, dependency descent, evidence eligibility and precedence for typed inputs in Lean.
@@ -123,6 +125,8 @@ The [J2 reference checks](docs/decisions/0011-admission-model.md#j2-reference-bi
 [J12](docs/decisions/0031-statement-construction.md) reconstructs that selection for arithmetic R0 from a typed request, branch witnesses and cases. It compares the canonical contract with the object in the same snapshot. The [trust comparison](docs/decisions/0031-statement-construction.md#comparing-trust-for-the-same-roots) keeps the projection rules and their relationship to the checked theorem explicit. Public replay still uses the Python planner.
 
 [J13](docs/decisions/0040-object-decoder.md) derives configuration and source-only implementation imports from canonical object bytes in a development profile. The proof connects each use, including repeated uses of a shared file, to J9 and the J10 snapshot. The consumer still has to establish completeness for other decoders and check what the objects mean. The [admission contract](docs/admission.md#3-decision-procedure) also covers the decoder, kernel and policy checks that supply those inputs.
+
+[J14](docs/decisions/0056-image-imports.md) decodes the I5 stack variant separately. Its first dependency is an artifact. Resolution binds the bytes while historical replay checks the program.
 
 - **Coverage.** Given valid kernel findings, prove that `ACCEPTED` implies a nonempty set of required roots for every requested target. Each root, bridge and transitive premise must have matching evidence under the approved semantics and assumptions. A fact from another subject needs a checked bridge. No import can justify itself.
 - **Policy.** Prove that each accepted finding binds to the submitted evidence and an eligible checker. A missing premise, a revoked dependency or a conflict precludes acceptance. Prove the specified disposition precedence for mixed failures.
@@ -141,6 +145,8 @@ Before proof search, check satisfiability where decidable, require witnesses for
 Treat contract edits separately from proof repairs. Flag narrowed preconditions, enlarged allowed outcomes, added axioms, erased obligations, smaller bounds, new trusted dependencies and changed build coverage. Require explicit review of these changes. Where feasible prove that prior client assumptions still suffice and that new guarantees imply the old ones. Otherwise issue a new contract revision and invalidate affected decisions. The reviewer must approve any change to the target separately from the proof.
 
 ### Testing specification adequacy
+
+The [arithmetic and parser experiment](docs/decisions/0065-specification-mutations.md) tests fixed candidates before and after restoring a missing clause.
 
 Derive positive and negative cases from the reviewed requirement wherever possible. For progress properties, specify the required reasoning about complete executions. Where feasible, check that the assumptions admit the example, the clause can apply and the contract excludes the forbidden observation. Include errors, effects and progress when required. An unreachable antecedent can hide a missing guarantee even on a nonempty domain.
 
@@ -169,6 +175,8 @@ flowchart TD
 ```
 
 [H1](docs/decisions/0032-frozen-goals.md) exercises the retry rule on closed M0 terms. The consumer fixes the model and statements before search and rechecks every candidate from scratch. Only a packet crosses from the restricted producer to replay.
+
+[H2](docs/decisions/0059-loop-repair.md) changes the step of an A7 loop while keeping the caller's inputs, endpoint and update budget fixed. The worker proposes an invariant and a rank. The consumer proves why a hint fails or checks a certificate and the full caller goal. A final producer-free check shares the search deadline.
 
 The retry arrow covers a failed proof attempt under a fixed goal. If the search runs out of time, the goal stays open. A confirmed counterexample ends the search for that implementation. A code change creates a new verification request.
 
@@ -201,12 +209,12 @@ A layer identifies a kind of claim. An unsafe concurrent queue, for instance, ne
 | L2 · Memory safety | Establish that references and memory accesses remain valid throughout execution. | Ownership, moves, borrowing, lifetimes, drop order, initialization, valid values, allocation identity and trusted library contracts. |
 | L3 · Unsafe Rust | Show that every permitted client of a safe API preserves the invariants of its unsafe implementation. | Pointer provenance, aliasing, alignment, layout, deallocation and cleanup on failure. Foreign calls also require ABI, ownership transfer, callback and unwinding rules. |
 | L4 · Functional correctness | Prove the implementation satisfies the contract for every admitted input. | Bit widths, overflow, casts, division, indexing, panics, termination and effects. Floating point needs explicit rounding, exceptional value and target rules. |
-| L5 · Concurrency | Prove race freedom, synchronization, atomicity and the requested progress guarantees. | Memory ordering, interference, cancellation, linearization points, fairness and scheduling. A race-free program can still deadlock. [C1](docs/decisions/0046-fifo-histories.md) checks complete FIFO histories under sequential consistency and leaves progress open. |
+| L5 · Concurrency | Prove race freedom, synchronization, atomicity and the requested progress guarantees. | Memory ordering, interference, cancellation, linearization points, fairness and scheduling. A race-free program can still deadlock. [C1](docs/decisions/0046-fifo-histories.md) checks complete FIFO histories under sequential consistency. [C2](docs/decisions/0057-bounded-service.md) bounds the wait for an accepted item when every sliding window of k future ticks includes service. |
 | L6 · Resource correctness | Bound memory use, stack depth, allocations, work and execution time where supported. | Cost units, allocator, contention, preemption and platform assumptions. A latency percentile cannot establish a worst-case deadline. |
 | L7 · Temporal correctness | Prove state transitions, rollback, crash consistency and recovery. | Durable writes, torn records, restarts, duplicate messages, reordering, partitions and clocks. Safety and progress need separate arguments. |
 | L8 · Compiler correctness | Show that each transformation preserves the behavior required by the specification. | Source and intermediate semantics, optimizations, errors and the observations each pass preserves. |
 | L9 · Binary correctness | Connect the verified source to the machine code that will run. | Object files, linker, relocation, loaded image, entry state, instruction set and runtime dependencies. |
-| L10 · Environmental correctness | Establish the conditions under which the system claim holds. | Hardware, OS, drivers, external calls, side effects and observable events. Identify every assumption that remains trusted. |
+| L10 · Environmental correctness | Establish the conditions under which the system claim holds. | Hardware, OS, drivers, external calls, side effects and observable events. Identify every assumption that remains trusted. [G1](docs/decisions/0054-workgroup.md) checks abstract launch and barrier rules on the CPU. Device correspondence remains open. |
 
 ### Layer coverage
 
@@ -229,7 +237,11 @@ The [fixed-capacity buffer](docs/decisions/0041-fixed-buffer.md) separates initi
 
 The [binary parser experiment](docs/decisions/0030-length-field.md) addresses L2 indexing, L4 results and L6 work over immutable slices. A view carries an offset and a length with a proof that its end lies inside the supplied slice. Reading a view preserves the corresponding original bytes. Rust allocation identity, borrow lifetimes and drop behavior remain separate obligations.
 
+[Field sequences](docs/decisions/0055-field-sequences.md) reuse those views to parse an entire input and each nested payload. The model proves progress even on empty fields, maps every header to the original bytes and reports the first failing field before examining later siblings. Its work measure counts end checks and single-field trace events.
+
 The [shared view model](docs/decisions/0044-shared-views.md) checks owner identity and lifetime across multiple bounded subviews. A returned loan stays expired through subsequent state changes. The model reserves update and drop for a live owner with no outstanding views. Separate compiler controls exercise the corresponding Rust lifetime restrictions.
+
+The [allocation experiment](docs/decisions/0060-buffer-allocation.md) observes the fixed byte buffer in a separate Rust executable. It measures global allocator requests and releases around each operation, including cleanup during a caller unwind. Deliberate temporary allocations test visibility even when the array address, prefix and return values stay unchanged. These observations leave general L3 safety and L6 memory bounds open.
 
 ### Extending the Rust subset
 
@@ -250,6 +262,8 @@ The [A5 scalar profile](docs/decisions/0020-scalar-signatures.md) binds ordered 
 A new function in an existing language fragment should need only a reviewed entry, contract and proofs. A new construct requires separate semantic rules and a preservation argument. Keep original bytes and source spans even if a later profile permits alternate spellings. Require a checked mapping before sharing evidence across such spellings.
 
 ### Checking control flow across a crate
+
+The [P0 flow check](docs/decisions/0066-control-flow.md) compares syntax and postfix graphs for A6. It checks the typed block paths and A7 tick transfers separately.
 
 For a fixed build, extend the extracted call graph with basic blocks and their possible successors. Check entry points, branch targets, loop back edges, calls and continuations against the admitted semantics. Retain disconnected bodies in the inventory. Distinguish the closure of selected entries from a claim covering every body. For indirect and cross-crate calls, cover every possible target or justify a conservative interface contract. Check that every possible callee satisfies any such contract. Report unresolved calls under the profile’s existing admission rules.
 
@@ -275,6 +289,8 @@ For a system claim, derive a theorem about the requested external behavior in a 
 3. Discharge internal premises with the connected proofs. Keep discharged contracts in the audit trail and remove them from the assumptions of the external theorem. Expose every remaining approved premise and every missing link. Apply the existing disposition rules to the requested scope and preserve separately established local results.
 
 The [A3 source example](docs/decisions/0016-component-composition.md) proves that two complementary differences meet the input bound for exact addition. It checks that a saturating provider suffices on those calls and derives the absolute difference for every external byte pair. The [incompatible import experiment](docs/decisions/0034-incompatible-components.md) keeps the local proofs valid, reroutes the final call to clamped subtraction and establishes the external failure on a reachable input. Restoring the original image recovers the full guarantee.
+
+[Relay contracts](docs/decisions/0058-relay-contracts.md) generalize the wiring proof to arbitrary ordered F2 tables. Each successful call extends the frame and must justify its continuation. Each fault must satisfy the current postcondition without continuing. A six-entry example proves the external goal through two interchangeable providers and traces a changed middle import to a wrong result.
 
 For example, a provider proved correct for wrapping addition can return 0 for `(254, 2)`. A caller proved correct assuming saturation expects 255. Both local proofs can pass. Their identical byte signatures cannot justify substitution. A proof restricted to sums below 256 would still leave the full byte contract open.
 
@@ -338,6 +354,8 @@ The [S4 coverage diagnostic](docs/decisions/0028-release-coverage.md) checks eac
 
 ### Measuring verification work
 
+[FIFO cancellation](docs/decisions/0064-fifo-cancellation.md) checks every attempt on one clock before projecting returned calls into C1. A cancellation after a turn preserves the original response, including failure.
+
 [Controlled queue measurements](docs/decisions/0063-observed-queue.md) bind observed replies to the selected execution order as well as an independently checked FIFO history.
 
 The [I3 reports](docs/decisions/0008-offline-interface.md#reviewing-a-guarantee) show [what the theorem requires](#reviewing-the-top-level-theorem) on the current R0 target. The [I4 comparison](docs/decisions/0022-checked-comparisons.md) checks both directions between explicit contract revisions per target, configuration and entry. Its result concerns the declared requirements. [I5](docs/decisions/0023-historical-implementations.md) checks both consumer-pinned source trees and any structured images against the current reviewed definitions. [I6](docs/decisions/0029-implementation-conformance.md) separately checks each eligible scalar range contract on its normalized implementation and transports the result or counterexample to any bound F3 image. Each root keeps its revision, configuration, target and actual domain. Trace each requirement to its root, discharged interfaces, open edges, exclusions and residual trust. Compare revisions against the same approved requirements. Show added, removed and changed premises with their affected roots and justifications. If the scope, bounds or semantics differ, show the change before comparing results. To establish that a replacement preserves the guarantee, check that the new conclusion implies the old one under the original assumptions across the original domain. Report an unproved comparison as open. Claim a strict improvement only if a witness or proof also rules out equivalence.
@@ -347,6 +365,8 @@ The [I3 reports](docs/decisions/0008-offline-interface.md#reviewing-a-guarantee)
 Keep this review separate from performance measurements. Proof bytes, lemma and property counts, solver agreement and test coverage describe workload or diagnostics. None measures the strength of a guarantee or confers release authority.
 
 The [I1 harness](docs/decisions/0013-replay-measurements.md) records offline attempts against pinned tools and a workload fingerprint. Each sample must [match the input identities](docs/decisions/0042-measurement-scope.md) across the measured passes. It distinguishes full replay, reuse of stored bytes and selective reuse of checked facts. The [I2 workloads](docs/decisions/0014-dependency-scaling.md) use the same dependency selector with synthetic results. Compare the selected facts with the exact set that changed between full evaluations. Keep timing, cache state, host identity and inference cost outside the semantic decision. Measure intake, planning, search, proof checking, source correspondence and publication separately. Report end-to-end cost including failed attempts, setup and cleanup. Record toolchain and cache state with each run.
+
+The [joint replay budget](docs/decisions/0061-joint-budget.md) keeps measurements paired by run so that violations across several phases in one run count once. Missing work invalidates the comparison.
 
 Use the same records for [performance and tool comparisons](ROADMAP.md#performance-and-tool-comparisons) and the [release budgets](docs/qualification.md#4-reliability-and-performance). Benchmark adapters must preserve each tool's actual claim, bounds and trusted dependencies. The [evidence policy](docs/admission.md#2-evidence-policy) determines which findings may enter replay. A benchmark result alone grants no authority.
 
@@ -378,6 +398,8 @@ Use the existing [experiment record](docs/research.md#experiment-record) for eac
 The [byte meter](docs/decisions/0038-meter-traces.md) demonstrates why delivery assumptions matter. Every complete frame advances the trace once, including a duplicate input. The [stream receiver](docs/decisions/0050-meter-stream.md) accepts arbitrary chunk boundaries, retaining a pending tag without emitting a reply. Ordered, serial byte delivery and an available reply channel remain assumptions.
 
 Classify each environmental assumption as statically discharged, observable with a stated freshness bound, or explicitly trusted and unobservable. Record who enforces it, when and with what response. Where a condition can change between check and use, require an atomic guard, a stable lease or a proof covering the entire interval. A point-in-time observation cannot establish future behavior.
+
+The [E3 meter monitor](docs/decisions/0062-meter-monitor.md) checks an abstract lease at each use. A deadline, generation, sequence, grant or readiness failure suppresses the frame and closes the gate. Restart requires a newer generation and a delivered reset. Lean checks the exact reply positions and E1 values. Authentic observations and atomic delivery remain environmental premises.
 
 A missing monitor, stale observation or environment mismatch suspends deployment eligibility according to local policy. It leaves historical theorems scoped to their original assumptions. Runtime checks can enforce a precondition on each call. They cannot silently fill a missing universal proof.
 

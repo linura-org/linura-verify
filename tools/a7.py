@@ -92,3 +92,4 @@ def exercise(work, stage, build, execute, run, parent):
                 unit.read_bytes() == inputs[RUST[0]] and
                 all((native.ROOT / key).read_bytes() == value for key, value in inputs.items()),
                 "A7 inputs changed")
+    return subject
