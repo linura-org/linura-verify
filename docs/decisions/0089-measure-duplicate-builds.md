@@ -1,4 +1,4 @@
-# 0087 - Measure duplicate fresh builds without overclaiming
+# 0089 - Measure duplicate fresh builds without overclaiming
 
 A second successful benchmark run is useful only as a measured comparison on the same declared scope. Matching workload IDs or equal JSON objects do not establish independent replay or artifact equivalence.
 
