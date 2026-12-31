@@ -1,129 +1,125 @@
-"""Consumer-side comparison of independently collected target observations.
-
-The protocol binds observations to exact inputs and requires independent target
-and host identities.  It produces a diagnostic only; it cannot qualify a
-platform or authenticate the claimed provenance by itself.
-"""
-
-from __future__ import annotations
+"""Diagnose independent observations of the modeled F6 corpus. No target execution."""
 
 import argparse
-import hashlib
-import json
 from pathlib import Path
-from typing import Any
+import re
+import sys
 
-FORMAT = "linura-verify.target-observation/v1"
-MAX_RECORD = 1 << 20
-MAX_TEXT = 512
-HEX = set("0123456789abcdef")
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools import f6, native, replay, storage, trust  # noqa: E402
+from tools.evidence import canonical  # noqa: E402
+from tools.repository import require  # noqa: E402
 
-def _fail(message: str) -> None:
-    raise ValueError(message)
-
-
-def digest(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def _identity(value: Any, label: str) -> str:
-    if type(value) is not str or len(value) != 64 or set(value) - HEX:
-        _fail(f"invalid {label} identity")
-    return value
+FORMAT = "linura-verify.f6-observation/v1"
+LIMIT = 4096
+LANES = ("al", "dl", "bl")
+SIZE = len(LANES) * f6.PAIRS
 
 
-def canonical(value: Any) -> bytes:
-    return (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode("ascii")
+def revision_id(value):
+    return type(value) is str and re.fullmatch("[0-9a-f]{40}", value) and value != "0" * 40
 
 
-def observation(*, target_id: str, host_id: str, kind: str, runtime: str, revision: str,
-                artifact: str, workload: str, contract: str, result: str):
-    """Construct one exact observation record; callers still need provenance."""
-    for value, label in ((target_id, "target"), (host_id, "host"), (revision, "revision"),
-                         (artifact, "artifact"), (workload, "workload"), (contract, "contract")):
-        _identity(value, label)
-    if kind not in ("physical", "simulation") or type(runtime) is not str or not runtime:
-        _fail("invalid target runtime")
-    if type(result) is not str or not result.strip() or len(result) > MAX_TEXT:
-        _fail("invalid target result")
-    return {"format": FORMAT, "target": {"id": target_id, "kind": kind, "runtime": runtime},
-            "host": host_id, "revision": revision, "artifact": artifact, "workload": workload,
-            "contract": contract, "result": result}
+def plan(revision):
+    """Use the F6 owner's complete checker and exact image identities."""
+    require(revision_id(revision), "invalid revision identity")
+    images = {name: f6.lower(f6.leaf(name)) for name in f6.ENTRIES}
+    contract = dict(abi=f6.ABI, entries=f6.ENTRIES, pairs=f6.PAIRS, lanes=LANES)
+    return dict(revision=revision, artifact=replay.identity(images),
+                workload=replay.identity(f6.checker_inputs(native.ROOT)),
+                contract=trust.digest(canonical(contract))), images
 
 
-def decode(data: bytes) -> dict[str, Any]:
-    if type(data) is not bytes or not 0 < len(data) <= MAX_RECORD or not data.endswith(b"\n"):
-        _fail("invalid observation record")
-    try:
-        value = json.loads(data)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError("invalid observation JSON") from exc
-    if type(value) is not dict or canonical(value) != data:
-        _fail("noncanonical observation")
-    required = {"format", "target", "host", "revision", "artifact", "workload", "contract", "result"}
-    if set(value) != required or value["format"] != FORMAT or type(value["target"]) is not dict:
-        _fail("invalid observation fields")
-    target = value["target"]
-    if set(target) != {"id", "kind", "runtime"}:
-        _fail("invalid target provenance")
-    return observation(target_id=target["id"], host_id=value["host"], kind=target["kind"],
-                       runtime=target["runtime"], revision=value["revision"],
-                       artifact=value["artifact"], workload=value["workload"],
-                       contract=value["contract"], result=value["result"])
+def read(supplied):
+    """The consumer supplies all paths, record pins and collection classifications."""
+    path, pin, kind, site, stream = supplied
+    require(kind in ("physical", "simulation", "unverified") and trust.identity(site)
+            and trust.identity(pin), "invalid collection context")
+    record = trust.read_record(path, LIMIT, "F6 observation")
+    require(trust.digest(canonical(record)) == pin, "record differs from consumer pin")
+    require(set(record) == {"format", "run", "target", "runtime", "revision",
+                            "artifact", "workload", "contract", "result"}
+            and record["format"] == FORMAT and revision_id(record["revision"])
+            and all(trust.identity(record[k]) for k in ("run", "target", "artifact",
+                                                        "workload", "contract", "result"))
+            and type(record["runtime"]) is str
+            and re.fullmatch(r"[a-zA-Z0-9._+~-]{1,128}", record["runtime"]), "invalid F6 observation")
+    data = storage.read_regular(Path(stream).absolute(), SIZE, "F6 stream")
+    require(len(data) == SIZE and trust.digest(data) == record["result"], "wrong F6 stream")
+    return dict(record, pin=pin, reported_kind=kind, site=site), data
 
 
-def read(path: Path) -> dict[str, Any]:
-    if not path.is_file() or path.is_symlink():
-        _fail("observation is not a regular file")
-    return decode(path.read_bytes())
+def difference(left, right):
+    """The streams have fixed width. Retain one replayable location per comparison."""
+    require(len(left) == len(right) == SIZE, "incomplete F6 comparison")
+    if left == right:
+        return None
+    offset = next(i for i, (a, b) in enumerate(zip(left, right)) if a != b)
+    pair, lane = divmod(offset, len(LANES))
+    entry, operands = divmod(pair, 256 ** 2)
+    x, y = divmod(operands, 256)
+    return dict(entry=f6.ENTRIES[entry], x=x, y=y, lane=LANES[lane],
+                first=left[offset], second=right[offset])
 
 
-def compare(first: dict[str, Any], second: dict[str, Any], *, revision: str, artifact: str,
-            workload: str, contract: str) -> dict[str, Any]:
-    """Compare two complete records under consumer-selected pins."""
-    first, second = decode(canonical(first)), decode(canonical(second))
-    pins = ((revision, "revision"), (artifact, "artifact"), (workload, "workload"), (contract, "contract"))
-    for value, label in pins:
-        _identity(value, label)
-    if first["target"]["id"] == second["target"]["id"]:
-        _fail("target identities are not independent")
-    if first["host"] == second["host"]:
-        _fail("host identities are not independent")
-    gaps = []
-    for side, record in (("first", first), ("second", second)):
-        for expected, field in pins:
-            if record[field] != expected:
-                gaps.append({"side": side, "field": field})
-    if first["result"] != second["result"]:
-        gaps.append({"field": "result", "first": digest(first["result"].encode()),
-                     "second": digest(second["result"].encode())})
-    return {"format": "linura-verify.target-comparison/v1", "diagnostic_only": True,
-            "qualification": "INCONCLUSIVE", "revision": revision, "artifact": artifact,
-            "workload": workload, "contract": contract, "targets": [first["target"]["id"], second["target"]["id"]],
-            "hosts": [first["host"], second["host"]], "match": not gaps, "gaps": gaps}
-
-
-def workload_pin(path: Path) -> str:
-    if not path.is_file() or path.is_symlink():
-        _fail("workload is not a regular file")
-    return digest(path.read_bytes())
+def compare(revision, first, repeat=None):
+    scope, images = plan(revision)
+    inputs = {"first": read(first)}
+    if repeat is not None:
+        inputs["repeat"] = read(repeat)
+        for key in ("run", "target", "site"):
+            require(inputs["first"][0][key] != inputs["repeat"][0][key],
+                    "collection identities are not independent")
+    expected = f6.expected_stream(images, changed=False)
+    gaps, observations = [], {}
+    for side, (record, data) in inputs.items():
+        observations[side] = record
+        for field, value in scope.items():
+            if record[field] != value:
+                gaps.append(dict(side=side, field=field))
+        if record["reported_kind"] != "physical":
+            gaps.append(dict(side=side, field="physical_unconfirmed"))
+        fault = difference(expected, data)
+        if fault is not None:
+            gaps.append(dict(side=side, field="oracle", difference=fault))
+    if repeat is None:
+        gaps.append(dict(field="repeat_unavailable"))
+    else:
+        if observations["first"]["runtime"] != observations["repeat"]["runtime"]:
+            gaps.append(dict(field="runtime"))
+        fault = difference(inputs["first"][1], inputs["repeat"][1])
+        if fault is not None:
+            gaps.append(dict(field="result", difference=fault))
+    require(plan(revision)[0] == scope, "F6 comparison scope changed")
+    return dict(format="linura-verify.f6-comparison/v1", scope=scope, observations=observations,
+                match=not gaps, gaps=gaps, diagnostic_only=True, qualification="INCONCLUSIVE",
+                hardware_authenticated=False, portability_established=False)
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="compare two independent target observations")
-    parser.add_argument("first", type=Path)
-    parser.add_argument("second", type=Path)
-    parser.add_argument("--revision", required=True)
-    parser.add_argument("--artifact", required=True)
-    parser.add_argument("--workload-file", type=Path, required=True)
-    parser.add_argument("--contract", required=True)
-    args = parser.parse_args(argv)
-    result = compare(read(args.first), read(args.second), revision=args.revision, artifact=args.artifact,
-                     workload=workload_pin(args.workload_file), contract=args.contract)
-    print(canonical(result).decode(), end="")
-    return 5
+    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    sub = cli.add_subparsers(dest="action", required=True)
+    sub.add_parser("scope").add_argument("revision")
+    comparison = sub.add_parser("compare")
+    comparison.add_argument("revision")
+    comparison.add_argument("first", nargs=5, metavar="INPUT")
+    comparison.add_argument("repeat", nargs="*", metavar="REPEAT")
+    args = cli.parse_args(argv)
+    try:
+        if args.action == "scope":
+            report, _ = plan(args.revision)
+            status = 0
+        else:
+            require(len(args.repeat) in (0, 5), "incomplete repeat arguments")
+            report = compare(args.revision, args.first, args.repeat or None)
+            status = 5
+    except (OSError, ValueError, RecursionError):
+        cli.exit(2, "Invalid or unavailable F6 comparison inputs.\n")
+    sys.stdout.buffer.write(canonical(report))
+    return status
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())
