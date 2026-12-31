@@ -170,6 +170,7 @@ def doctor(*, replay_only=False):
                  "lean/FixedBuffer.lean", "lean/FixedBufferTests.lean", "tools/fixed_buffer.py",
                  "tests/test_fixed_buffer.py", "profiles/buffer/fixed.rs", "profiles/buffer/corpus.rs",
                  "lean/SpecMutations.lean", "lean/SpecMutationTests.lean",
+                 "tools/tooling_tests.py", "tests/test_tooling_tests.py",
                  "tools/spec_mutations.py", "tests/test_spec_mutations.py",
                  "lean/SliceBounds.lean", "lean/LengthField.lean", "lean/LengthFieldTests.lean",
                  "tools/length_field.py", "tests/test_length_field.py",
@@ -429,9 +430,11 @@ def check_docs(write=False):
 
 
 def run_tests():
+    sys.path.insert(0, str(ROOT))
+    from tools import tooling_tests
+
     suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
-    require(suite.countTestCases() > 0, "No tooling tests discovered")
-    require(unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful(), "Tooling tests failed")
+    tooling_tests.run(suite, sys.stderr)
     subprocess.run([sys.executable, "-I", "-B", str(ROOT / "examples/check_design.py")],
                    check=True, cwd=ROOT)
 

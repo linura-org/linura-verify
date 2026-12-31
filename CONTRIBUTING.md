@@ -19,7 +19,7 @@ Without Make, use `python3 -I -B tools/repository.py bootstrap` and `python3 -I 
 | --- | --- | --- |
 | `make doctor` | `doctor` | Show the interpreter and check the minimum version and checkout layout. |
 | `make docs` | `docs` | Check internal links, roadmap references, design obligations and generated status. |
-| `make test` | `test` | Run tooling regressions, [evidence format vectors](docs/evidence-format.md#byte-vectors), arithmetic and decision examples. |
+| `make test` | `test` | Run [tooling regressions](docs/tooling-tests.md), [evidence format vectors](docs/evidence-format.md#byte-vectors), arithmetic and decision examples. |
 | `make design` | `design` | Run both `docs` and `test` without installing compilers. |
 | `make bootstrap` | `bootstrap` | Install the pinned Rust and Lean tools with network access. |
 | `make check` | `check` | Run `design`, format and lint checks, Rust tests, the offline corpus, model replay, [source correspondence](docs/decisions/0006-source-correspondence.md) and rejection cases. |
