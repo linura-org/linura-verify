@@ -112,6 +112,9 @@ def exercise(compiler, root, work, run):
         require(faulty != expected, "missing field overflow counterexample")
         check(broken, faulty)
 
+    from tools import spec_mutations
+    spec_mutations.exercise(stage, build, execute, scope, work)
+
     for name in (*MODEL, *RUST, *drivers):
         require((native.ROOT / name).read_bytes() == inputs[name], "field inputs changed")
     print("Length field " + json.dumps(dict(format=FORMAT, **scope, short_header=counts[0],

@@ -21,6 +21,7 @@ OUTPUTS = {
     **{name: () for name in MODULES},
     "A2Export.lean": ("proofs.json",),
     "A3Replay.lean": ("checked.json", "inventory.json"),
+    "RelayReplay.lean": ("checked.json", "inventory.json"),
     "A6Replay.lean": ("checked.json", "inventory.json"),
     "GraphReplay.lean": ("checked.json", "inventory.json"),
     "A4Replay.lean": ("checked.json", "inventory.json"),
@@ -41,9 +42,13 @@ OUTPUTS = {
     "F5Replay.lean": ("checked.json", "inventory.json"),
     "ProofExport.lean": ("proofs.json",),
     "H1Export.lean": ("proofs.json",),
+    "H2Export.lean": ("proofs.json",),
+    "H2Replay.lean": ("checked.json", "inventory.json"),
     "M0Tests.lean": (),
+    "TrustRangeReplay.lean": ("checked.json", "inventory.json"),
     "CheckPacket.lean": ("checked.json", "inventory.json"),
     "MeterReplay.lean": ("checked.json", "inventory.json"),
+    "MeterMonitorReplay.lean": ("checked.json", "inventory.json"),
     "SourceReplay.lean": ("checked.json", "inventory.json"),
 }
 
@@ -164,6 +169,8 @@ def main():
         protected = "proofs.json" if "checked.json" in OUTPUTS[entry] else "ArithmeticProofs.olean"
         if entry == "A2Export.lean":
             protected = "A2Proofs.olean"
+        if entry == "H2Export.lean":
+            protected = "hint.json"
         try:
             os.open(protected, os.O_WRONLY)
         except PermissionError:
