@@ -17,8 +17,8 @@ def require(condition, message):
 
 
 def inventory(root):
-    root = Path(root).resolve()
-    require(root.is_dir() and root.resolve() == root, "artifact root is not a directory")
+    root = Path(root).absolute()
+    require(root.is_dir() and not root.is_symlink(), "artifact root is not a directory")
     rows = []
     for path in root.rglob("*"):
         require(not path.is_symlink(), "artifact tree contains a symlink")
