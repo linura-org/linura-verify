@@ -161,6 +161,8 @@ def exercise(work, stage, build, isolated, execute, run, parent, calls, provider
             check(*args, image=changed, rejection="F2 image: kernel rejected proof")
     build("A3Tests")
     build("F2Tests")
+    from tools import relay_contracts
+    relay_contracts.exercise(work, stage, build, isolated, execute, run, checker, providers)
     f2.recheck(work, artifacts)
     imports = tuple(line for name in SystemParser.symbols for line in
                     (f'#[path = "{name}.rs"] mod component_{name};', f"use component_{name}::{name};"))
@@ -173,6 +175,8 @@ def exercise(work, stage, build, isolated, execute, run, parent, calls, provider
     require(set(audits) == {f"{name}/{revision}" for _, name, revision in changes}, "missing A3 audit")
     require(set(audits) == set(targets), "incomplete F2 audits")
     require(set(comparisons) == set(audits), "incomplete integration comparisons")
+    from tools import proof_coverage
+    proof_coverage.exercise_callers(checker, calls, providers, audits)
     return (dict(root="Replay.distance", checker=checker, observations=traces, audits=audits, integration=comparisons),
             dict(profile="F2/v1", checker=checker, corpus=sha256(corpus).hexdigest(),
                  pairs=len(corpus), audits=targets))

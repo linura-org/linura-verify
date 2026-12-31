@@ -30,7 +30,8 @@ DRIVER_INPUTS = ("tools/native.py", "tools/repository.py", "tools/isolate.py", "
 CONSUMER = (*MODEL_MODULES, "ProofReplay", "CheckPacket")
 SOURCE_MODULES = ("ModelFixtures", "R0", "SourceUnits", "SourceClaims", "SourceBridge", "SourceReplay")
 ENTRIES = ("credit", "remaining")
-SOURCE_CHECKER = ("tools/trust.py", "tools/verify.py", "tools/verification.py", "tools/source_decision.py",
+SOURCE_CHECKER = ("tools/trust_paths.py", "tools/incremental.py",
+                  "tools/trust.py", "tools/verify.py", "tools/verification.py", "tools/source_decision.py",
                   "tools/evidence.py", "tools/r0.py", "contracts/evidence-v1.schema.json", "rust-toolchain.toml")
 SOURCE_CONTRACTS = ("arithmetic-v1.json", "source-cases.json")
 SOURCE_INPUTS = (*SOURCE_CHECKER, "contracts/claims.json", *(f"contracts/{name}" for name in SOURCE_CONTRACTS),
@@ -475,7 +476,10 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
         if tests:
             from tools import meter
             meter.prove(stage, build, checked, work, packet)
+            from tools import meter_monitor
+            meter_monitor.prove(stage, build, checked, work, packet)
             build("ReplayTests")
+            build("ProofCoverageTests")
         if bridges is not None:
             for name in ENTRIES:
                 unit = source.parent / "crates" / PACKAGE / "src" / f"{name}.rs"
@@ -486,7 +490,9 @@ def lean_phase(compiler, source, work, *, packet=None, tests=False, bridges=None
                 build(module)
             stage("SourceReplay")
             if experiment:
-                from tools import q14
+                from tools import proof_coverage, q14
+
+                proof_coverage.exercise_source(source.parent, work, packet, policy, bridges, checked)
 
                 q14.exercise(source.parent, work, packet, policy, bridges, checked)
                 return
@@ -786,10 +792,14 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         from tools import a1, assurance, i4
         from tools.benchmark import phase
 
+        from tools import fifo_cancellation
+        fifo_cancellation.exercise(compiler, root, out / "fifo-cancellation")
         from tools import queue_schedule
         queue_schedule.exercise(compiler, root, out / "observed-queue", run)
         from tools import fifo_checks
         fifo_checks.exercise(compiler, root, out / "fifo-history")
+        from tools import fifo_progress
+        fifo_progress.exercise(compiler, root, out / "fifo-progress")
         with phase("i4.implication"):
             i4.exercise(compiler)
         from tools import i6
@@ -800,6 +810,8 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         with phase("s4.coverage"):
             release_checks.exercise(compiler, root, out / "assurance")
         a1.exercise(compiler, root, out, run)
+        from tools import partial_buffer
+        partial_buffer.exercise(compiler, root, out / "cleanup", run)
         from tools import owned_buffer
         owned_buffer.exercise(compiler, root, out / "ownership", run)
         from tools import fixed_buffer
@@ -808,8 +820,12 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         length_field.exercise(compiler, root, out / "parser", run)
         from tools import field_sequence
         field_sequence.exercise(compiler, root, out / "sequences", run)
+        from tools import helper_lifetime
+        helper_lifetime.exercise(compiler, root, out / "lifetime", run)
         from tools import shared_views
         shared_views.exercise(compiler, root, out / "borrow", run, env)
+        from tools import buffer_allocation
+        buffer_allocation.exercise(out / "allocation", run)
         run("rustc", "-vV")
         from tools import workgroup
         workgroup.exercise(compiler, root, out / "grid")
@@ -820,12 +836,16 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         f4.exercise(compiler, root, out / "a1")
         from tools import f5
         f5.exercise(compiler, root, out / "a1")
+        from tools import f6
+        f6.exercise(compiler, root, out / "f6")
         check_workspace(json.loads(run("cargo", "metadata", "--format-version", "1",
                                        "--frozen", limit=1024 * 1024)), root)
         from tools import meter_stream
         meter_stream.exercise(root, out / "meter-stream", run)
         from tools import meter
         meter.exercise(root, out / "meter", run)
+        from tools import meter_monitor
+        meter_monitor.exercise(root, out / "meter-monitor", run)
         from tools import prefix_log
         prefix_log.exercise(compiler, root, out / "prefix-log")
         run("cargo", "fmt", "--all", "--", "--check")
