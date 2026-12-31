@@ -35,7 +35,7 @@ class RealWorkload(unittest.TestCase):
             "format": "linura-verify.benchmark/v1",
             "run": 1,
             "environment": dict(workload=benchmark.workload(self.root), lean=lean, lean_archive=digest,
-                                rust=native.rust_pin()),
+                                rust=native.rust_pin(), suite_workers=3, available_cpus=4),
             "max_process_rss_kib": 123,
             "measurements": [
                 {"phase": "suite", "outcome": "completed", "cpu_ns": 90,
@@ -58,7 +58,7 @@ class RealWorkload(unittest.TestCase):
                    "denial_lifted": all_roots}
         for label, selected in choices.items():
             trial = "q14." + label
-            append(trial, plans=plan, packet=packet, facts=12, edges=12, control="agreement",
+            append(trial, plans=plan, packet=packet, facts=12, edges=12, control="agreement", workers=2,
                    calls=[selected.copy(), all_roots.copy()])
             append(trial + ".selective", plans=plan, selected=selected.copy(),
                    reused=sorted(set(all_roots) - set(selected)))
@@ -66,7 +66,7 @@ class RealWorkload(unittest.TestCase):
         for label, control, calls in (("interrupted", "interrupted", [["M0"]]),
                                       ("revoked", "REVOKED", []), ("restore_bytes", "REVOKED", []),
                                       ("false_result", "UNPROVED_CLAUSE", [["remaining"], all_roots])):
-            append("q14." + label, plans=plan, packet=packet, facts=12, edges=12, control=control, calls=calls)
+            append("q14." + label, plans=plan, packet=packet, facts=12, edges=12, control=control, calls=calls, workers=1)
         # Isolate the workload checks from unrelated I1 fixtures, retaining
         # real row validation. Exercise the complete I1 gate separately below.
         def historical(record, *, live):
@@ -106,6 +106,26 @@ class RealWorkload(unittest.TestCase):
                                      if row["phase"] != name]
             with self.subTest(name=name), self.assertRaises(ValueError):
                 real_workload.summarize(record, self.root)
+
+    def test_serial_controls_and_paired_workers_match_recorded_capacity(self):
+        for label in (*real_workload.CONTROLS, *real_workload.SELECTED):
+            record = deepcopy(self.record)
+            trial = next(row["details"] for row in record["measurements"] if row["phase"] == "q14." + label)
+            old = trial.pop("workers")
+            for workers in (None, True, 0, 3 - old, 3):
+                if workers is not None:
+                    trial["workers"] = workers
+                with self.subTest(label=label, workers=workers), self.assertRaisesRegex(ValueError, "worker count"):
+                    real_workload.summarize(record, self.root)
+        for slots in (True, 0, 4, None):
+            host = self.record["environment"] | {"suite_workers": slots, "available_cpus": 3}
+            with self.subTest(slots=slots), self.assertRaisesRegex(ValueError, "worker capacity"):
+                real_workload.summarize(dict(self.record, environment=host), self.root)
+        self.record["environment"]["suite_workers"] = 1
+        for row in self.record["measurements"]:
+            if "workers" in row["details"]:
+                row["details"]["workers"] = 1
+        real_workload.summarize(self.record, self.root)
 
     def test_controls_require_exact_reason_and_kernel_calls(self):
         for label, wrong_calls in (("interrupted", []), ("revoked", [["M0"]]),

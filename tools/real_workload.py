@@ -68,7 +68,10 @@ def fingerprint(root):
     return digest.hexdigest(), len(paths)
 
 
-def validate_replay(observed):
+def validate_replay(observed, environment):
+    slots, cpus = environment.get("suite_workers"), environment.get("available_cpus")
+    require(type(slots) is int and type(cpus) is int and 1 <= slots <= min(3, cpus),
+            "invalid replay worker capacity")
     measurement_scope.linked(observed, ("m0.cold", "r0.cold", "r0.direct_store"),
                              digests=("packet",), counts=("proof_bytes",))
     measurement_scope.linked(observed, ("r0.plan", "r0.cold", "r0.direct_store"), digests=("plan",))
@@ -78,6 +81,9 @@ def validate_replay(observed):
     def check_trial(name, control, calls):
         trial = observed.get(name, {})
         plans = trial.get("plans")
+        workers = trial.get("workers")
+        expected = min(2, slots) if control == "agreement" else 1
+        require(type(workers) is int and workers == expected, f"inconsistent {name} worker count")
         require(trial.get("control") == control and trial.get("packet") == cold["packet"]
                 and trust.identity(plans) and trial.get("calls") == calls
                 and all(type(trial.get(k)) is int and trial[k] > 0 for k in ("facts", "edges")),
@@ -122,7 +128,7 @@ def summarize(record, root):
             for row in rows), "invalid phase scope")
     try:
         benchmark.validate_run(record, live=False)
-        validate_replay({row["phase"]: row["details"] for row in rows})
+        validate_replay({row["phase"]: row["details"] for row in rows}, environment)
     except (KeyError, TypeError, IndexError, AttributeError) as exc:
         raise ValueError("malformed benchmark sample") from exc
     require(benchmark.workload(root) == workload, "workload changed during validation")

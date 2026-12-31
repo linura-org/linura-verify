@@ -173,6 +173,33 @@ def summarize(samples):
                         for name, rows in phases.items()})
 
 
+def measure_child(name, details, callback, *args):
+    """Measure one task inside its own process. Return failures with their timings."""
+    rows = []
+    token = _active.set(rows)
+    try:
+        try:
+            with phase(name, **details):
+                value = callback(*args)
+        except Exception as error:
+            return rows, None, error
+        return rows, value, None
+    finally:
+        _active.reset(token)
+
+
+def join_child(name, result):
+    """Append after the foreground callback irrespective of completion order."""
+    rows, value, error = result
+    require(len(rows) == 1 and rows[0]["phase"] == name, "wrong measurement from child")
+    if _active.get() is not None:
+        _active.get().extend(rows)
+    if error is not None:
+        raise error
+    require(rows[0]["outcome"] == "completed", "incomplete child measurement")
+    return value
+
+
 def validate_parser(observed):
     from tools import length_field, trust
 
