@@ -288,6 +288,8 @@ Use the [I1 benchmark harness](docs/decisions/0013-replay-measurements.md) for o
 
 Track the [seven offline Cargo phases](docs/decisions/0085-offline-cargo-phases.md) separately in I1. Check the command order and staged workspace fingerprint before comparing debug and release costs. Keep corpus comparison independent of timing.
 
+For integration throughput, [count complete 24-hour windows](docs/decisions/0093-throughput-windows.md). Separate landed changes from those with matching CI runs and those whose predecessor had already passed. Workload, failures and gaps in the captured evidence matter when comparing periods.
+
 Start the [comparison experiments](docs/research.md#experiment-record) on the common arithmetic tasks with Verus, Aeneas and Kani. Extend to RefinedRust for the buffer and NVIDIA cuda-oxide for G when the claims overlap. For the device study, compare the interfaces covered by the end-to-end theorem with the [software and hardware case study](docs/research.md#candidate-tools-and-experiments). Record a mismatch in scope when the same theorem cannot be expressed.
 
 Repeat the comparisons when adding a workload or changing a tool version. Publish each pinned tool's results, trust assumptions and supported fraction of the full workload. Include conventional Rust tests as a baseline for detecting known faults. Count proofs, refutations, unresolved goals, unsupported cases, timeouts and execution failures over the full corpus. On independently classified cases, report false admissions and incorrect rejections separately from incomplete checks. Compare cost on matched guarantees and separate observed, bounded and universal results. Limit any improvement claim to the measured scope.
