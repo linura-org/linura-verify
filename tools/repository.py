@@ -96,6 +96,7 @@ def doctor(*, replay_only=False):
                  "contracts/source-cases.json", "contracts/evidence-v1.schema.json",
                  "tools/composition_coverage.py", "tests/test_composition_coverage.py",
                  "tools/proof_coverage.py", "lean/ProofCoverageTests.lean", "tests/test_proof_coverage.py",
+                 "tools/proof_nodes.py", "lean/ProofNodes.lean", "lean/ProofNodesReplay.lean", "tests/test_proof_nodes.py",
                  "tools/meter_stream.py", "lean/MeterStream.lean", "tests/test_meter_stream.py",
                  "profiles/meter/stream.rs", "profiles/meter/chunks.rs",
                  "tools/meter.py", "tests/test_meter.py", "lean/Meter.lean", "lean/MeterReplay.lean",
