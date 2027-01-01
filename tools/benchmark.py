@@ -269,6 +269,8 @@ def validate_run(record, *, live=True):
     result_patterns.validate(observed)
     from tools import terminal_wire
     terminal_wire.validate(observed)
+    from tools import field_wire
+    field_wire.validate(observed)
     from tools import sequence_program
     sequence_program.validate(observed)
     from tools import linked_scanner
