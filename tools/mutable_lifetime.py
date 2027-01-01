@@ -97,6 +97,7 @@ def exercise(compiler, root, work, run, env):
     del compiler, env
     work.mkdir()
     inputs, expected = corpus()
+    (work / "routes.bin").write_bytes(inputs)
     source = sources()["profiles/mutable/lifetime.rs"]
     scope = dict(subject=replay.identity(sources()), corpus=sha256(inputs).hexdigest(),
                  expected=sha256(expected).hexdigest(), **COUNTS)
