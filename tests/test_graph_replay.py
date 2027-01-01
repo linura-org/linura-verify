@@ -175,8 +175,9 @@ class GraphChecks(unittest.TestCase):
 
     def test_benchmark_rejects_missing_work_wrong_scope_and_changed_results(self):
         def run():
-            with benchmark.phase("graph", context=graph.digest(b"test")):
-                fixture.scenarios(self.files, b"test", worker, lambda _: None)
+            context = fixture.scope("1" * 64)
+            with benchmark.phase("graph", context=graph.digest(context), checker="1" * 64):
+                fixture.scenarios(self.files, context, worker, lambda _: None)
 
         samples = []
         with redirect_stdout(StringIO()):

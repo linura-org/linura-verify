@@ -103,6 +103,8 @@ The [F5 worker](docs/decisions/0045-binary-images.md) checks a literal binary im
 
 The [F6 experiment](docs/decisions/0071-native-leaves.md) treats bounded x86-64 fragments as inert bytes. Review the instruction semantics, call preconditions, protected registers and exact F5 and target bindings. The isolated checker can only write the two existing replay outputs. A result under the modeled convention grants no permission to load or execute a fragment.
 
+The [relocated F6 call](docs/decisions/0095-relocated-leaf-use.md) trusts the consumer’s checkout, operand and scope binding, clock, active epoch and contiguous-window observations for an atomic simulation. Keep those inputs independent of candidate links. Never use a diagnostic or earlier observation as permission to map or execute bytes.
+
 The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedicated module directory. Keep the resulting graph and [editor diagnostics](docs/decisions/0083-editor-diagnostics.md) private when module names or document digests are sensitive. Route a diagnostic only to a document already in the selected workspace. Check the revision before display and never open a path from the message. The full build executes only the reviewed A4 fixture. Review the resolver, table decoder, fixed proof constructors, ordered export mapping and staged inputs. The new restricted worker can only write the existing replay outputs.
 
 The [control-flow comparison](docs/decisions/0066-control-flow.md) trusts the Rust extractor and the shared graph renderer. Its typed path theorem alone cannot establish source correspondence or safe ownership.
@@ -116,6 +118,8 @@ The [specification mutation report](docs/decisions/0065-specification-mutations.
 The [paired scalar check](docs/decisions/0048-scalar-pairs.md) compiles only fixed templates from the reviewed checkout. Do not feed generated drivers unreviewed sources.
 
 The [trace experiment](docs/decisions/0072-comparable-execution-traces.md) records digests of the reviewed host executables. They identify the files during the run and say nothing about later loading or other hosts. Treat a caught panic as an undifferentiated fault. Keep observations diagnostic even after a full match. Q09 must reject the substituted trace without publishing evidence.
+
+For [offline trace repeats](docs/decisions/0097-scalar-repeat.md) compile and execute only the reviewed templates in a disposable environment. Keep capture pins and site classifications separate from the files. A digest or site label cannot authenticate a host. Never treat a matched stream as a proof or copy unsanitized capture data into public logs.
 
 The [A5 scalar worker](docs/decisions/0020-scalar-signatures.md) uses the existing restricted replay outputs and axiom policy. Review the scalar bounds, signed literal handling, frame construction and signature mapping. Only the reviewed fixture enters the differential Rust harness. Never interpret an extracted signature as proof of safety.
 
