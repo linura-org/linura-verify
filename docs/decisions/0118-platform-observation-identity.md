@@ -19,6 +19,24 @@ changed scope or result is retained as a gap. A comparison without a physical
 classification remains inconclusive. Equal records do not become independent
 evidence merely because their bytes match.
 
+The [validator](../../tools/platform_identity.py) requires exactly 11 fields
+and reuses the [F6 revision check](../../tools/target_evidence.py) and the
+repository digest syntax. Reject all-zero identities. Each environmental
+description uses 1–128 printable ASCII bytes without edge whitespace.
+For a physical claim, reject conflicting labels in any description.
+Split on every nonletter and compare the lowercase words against `sim`,
+`simulation`, `simulator`, `simulated`, `emulator`, `emulated` and `qemu`.
+This finite check cannot identify an undisclosed or differently named
+simulator. It can only detect contradictory metadata.
+
+The [tests](../../tests/test_platform_identity.py) isolate reuse of each
+identity and exercise every classification pair. The report retains both
+input snapshots. Its independence flag records distinct identifiers in
+the three roles only. It cannot certify independent collection. A match
+still leaves qualification inconclusive. The [F6 observation protocol](0100-independent-target-evidence.md)
+continues to require external pins, independently supplied classifications
+and comparison against its own oracle.
+
 ## Evidence boundary
 
 `tools/platform_identity.py` checks bounded record structure and comparison
