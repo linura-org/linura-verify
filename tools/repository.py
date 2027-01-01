@@ -220,6 +220,7 @@ def doctor(*, replay_only=False):
                  "lean/SpecMutations.lean", "lean/SpecMutationTests.lean",
                  "tools/tooling_tests.py", "tests/test_tooling_tests.py",
                  "tools/spec_mutations.py", "tests/test_spec_mutations.py",
+                 "lean/BufferAdequacy.lean", "tools/buffer_adequacy.py", "tests/test_buffer_adequacy.py",
                  "lean/BufferAbi.lean", "lean/BufferAbiTests.lean", "tests/test_buffer_abi.py", "tools/buffer_abi.py",
                  "profiles/buffer_abi/contract.rs", "profiles/buffer_abi/export.rs", "profiles/buffer_abi/caller.c",
                  "lean/SliceBounds.lean", "lean/LengthField.lean", "lean/LengthFieldTests.lean",
