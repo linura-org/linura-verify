@@ -1,5 +1,7 @@
 # 0086 · Bind real replay workload records
 
+> **Current cross-reference.** [X2](../../ROADMAP.md#identifier-inventory) uses these I1 records to distinguish the reviewed Rust workload from its synthetic controls.
+
 An [I1 sample](0013-replay-measurements.md) can contain both R0 replay and synthetic scaling measurements. A plausible phase name alone cannot identify the real comparison. A second fingerprint computed over today's checkout could also be attached to a sample from an older checkout.
 
 ## Compare the reported work

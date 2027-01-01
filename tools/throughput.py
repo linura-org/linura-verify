@@ -266,6 +266,11 @@ def load(directory, *, detailed=False):
 
 
 def main(argv):
+    if argv == ["--help"]:
+        print("usage: throughput.py [--pipeline] MAIN_SHA END_UTC DAYS DIRECTORY")
+        print("I15 diagnostic. Pipeline v1 retains historical effort letters. "
+              "Use pipeline-capture/v2 to report W1–W7, including legacy rows.")
+        return 0
     detailed = argv[:1] == ["--pipeline"]
     if detailed:
         argv = argv[1:]

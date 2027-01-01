@@ -1,5 +1,7 @@
 # 0070 · Check the original resource at use after a helper returns
 
+> **Current cross-reference.** A11 requires the original loan to remain live at use. The [control-flow check](0066-control-flow.md) alone cannot establish that a helper preserved it.
+
 A caller acquires a loan, calls a helper, then reads through the original handle. The helper can return successfully after releasing that loan. Acquisition still dominates the read. The read fails. Issuing another view over the same byte does not restore the retired handle.
 
 ## Caller and interference

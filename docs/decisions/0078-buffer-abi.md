@@ -1,5 +1,7 @@
 # 0078 · Validate a by-value C interface to a fixed Rust buffer
 
+> **Current cross-reference.** [B6](../../ROADMAP.md#identifier-inventory) identifies the foreign interface. B7 checks the by-value ABI contract against the [B2 buffer](0041-fixed-buffer.md).
+
 ## Decision
 
 Exercise one Linux x86-64 GNU calling convention with an independently compiled [C caller](../../profiles/buffer_abi/caller.c) and [Rust export](../../profiles/buffer_abi/export.rs). The [adapter](../../profiles/buffer_abi/contract.rs) uses the existing safe [buffer](../../profiles/buffer/fixed.rs) with capacity two. Keep this experiment outside the R0 grammar and the public replay interfaces.

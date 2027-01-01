@@ -1,5 +1,7 @@
 # 0030 · Check a length-prefixed binary field
 
+> **Current cross-reference.** [A8](../../ROADMAP.md#identifier-inventory) covers the indexed reads and slice bounds below. A13 tracks the additional connection from Rust parser expressions to those semantics.
+
 The [binary parser workload](../../ROADMAP.md#workloads-beyond-arithmetic) asks whether one read can deliver exactly the declared bytes, leave the rest available to the caller and detect overflow before truncation. For example, `01 00 2a 00 00 63` yields payload `2a`, consumes three bytes and leaves `00 00 63`. Reading again yields an empty payload and leaves `63`.
 
 ## Contract
@@ -30,5 +32,7 @@ Use the [pinned offline build](../../CONTRIBUTING.md#local-checks). Record `git 
 - `parser.model` builds the [Lean proofs and tests](../../lean/LengthFieldTests.lean), audits transitive axioms under the existing `propext` allowance and compares model output with the Python specification.
 - `parser.rust` runs conventional tests on [the parser](../../profiles/parser/field.rs). The [driver](../../profiles/parser/corpus.rs) checks view identity against the original slice. Both optimization levels 0 and 3 must match every result, including the split positions and bytes.
 - `parser.controls` rebuilds both configurations with an alternative decoder using a shift and bitwise OR, then with a decoder that wraps the total and uses saturating subtraction to recover the payload length. The first must agree on every case. The second must differ on exactly the four overflow trials. The two bytes `fe ff` suffice to make the faulty decoder return an empty field. Lean proves that this result violates the contract.
+
+The [additional correspondence phase](0110-checked-slice-projection.md) checks ordered guards and result expressions from the current immutable field body. Its universal theorem starts at the extracted expression language.
 
 This experiment trusts the reviewed model, test transport, local checkout, Lean and Rust tools, standard library and host. Rust uses checked addition and safe slice splitting. The universal theorem starts at the Lean model. The corpus tests the connection to Rust on selected inputs. Borrow checking, lifetimes, general Rust extraction, native execution guarantees and independent reproduction remain open. No result enters the public replay or qualification decision.

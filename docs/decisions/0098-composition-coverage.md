@@ -1,5 +1,7 @@
 # 0098 · Trace the composed distance guarantee into the F2 image
 
+> **Current cross-reference.** J16 extends the [six coverage views](0067-proof-coverage.md) across the A3 contract and F2 image boundary.
+
 ## Decision
 
 Extend the [six coverage views](0067-proof-coverage.md) through

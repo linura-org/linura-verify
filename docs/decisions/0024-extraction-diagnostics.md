@@ -1,5 +1,7 @@
 # 0024 · Locate extraction failures in Rust modules
 
+> **Current cross-reference.** The [I9 editor adapter](0083-editor-diagnostics.md) adds document positions to failures from the shared inspector, including [A6 guarded returns](0026-guarded-returns.md).
+
 The [A4 inspector](0019-rust-extraction.md) and [A5 scalar profile](0020-scalar-signatures.md) share a parser and resolver. For [Q06](../qualification.md#2-adversarial-qualification-matrix), an editor needs the missing rule and location even if a disconnected function fails. Parsing a human error message would couple editors to its wording. Use the existing source error fields and keep stdout reserved for a complete graph.
 
 ```sh

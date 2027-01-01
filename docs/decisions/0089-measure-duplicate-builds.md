@@ -1,5 +1,7 @@
 # 0089 · Measure two fresh builds
 
+> **Current cross-reference.** For I11, use the [artifact comparison](0088-compiled-restored-equivalence.md) to check the outputs alongside these workload observations.
+
 Equal workload identities can describe incomplete observations. Even two
 apparently successful runs that contain only `suite` and `r0.cold` omit
 the other replay, control and compiler checks. An enabled object cache

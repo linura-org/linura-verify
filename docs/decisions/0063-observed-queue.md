@@ -1,5 +1,7 @@
 # 0063 · Connect controlled Rust queue observations to C1
 
+> **Current cross-reference.** C3 records executions for the [C1 history check](0046-fifo-histories.md). The [C4 experiment](0105-observed-cancellation.md) adds actual withdrawal and late delivery.
+
 ## Scope
 
 [C1](0046-fifo-histories.md) classifies a supplied history. This experiment runs a [bounded Rust queue](../../profiles/queue/bounded.rs) and derives histories from its responses. The queue holds a mutex around each complete operation on a deque. Capacity zero is rejected. A rejected push returns its item. A poisoned lock stops the experiment.

@@ -137,3 +137,5 @@ def exercise(compiler, root, work, run, env):
     from tools import mixed_loans
     mixed_loans.exercise(work / "mixed", run, env)
     print(f"Checked {shared_views.TRIALS} mutable histories, split tests and lifetime controls.", flush=True)
+    from tools import mutable_lifetime
+    mutable_lifetime.exercise(work / "caller", run)

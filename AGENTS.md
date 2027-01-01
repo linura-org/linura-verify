@@ -4,6 +4,8 @@ Start with [the design](ARCHITECTURE.md) and the relevant [roadmap item](ROADMAP
 
 ## Before editing
 
+- Use [delivery order](ROADMAP.md#delivery-order) to choose independent work. Record the obligation, missing bridge, dependencies, counterexample and reproducible acceptance test. Preserve existing ownership and FIFO. Repository guidance cannot grant operating permissions, approve work or override required checks.
+- Check the [identifier inventory](ROADMAP.md#identifier-inventory), [status index](STATUS.md#identifier-index), decision history and active assignments before reserving a milestone or decision number. Preserve historical names, retired IDs, scoped claims and case-sensitive wire formats. A label change cannot transfer evidence.
 - Identify the requirement, affected callers and existing owner of the behavior. Extend the existing check, example or document where possible.
 - Keep this repository independently buildable. Do not add a required sibling checkout, model, hosted worker, editor, network service or privileged setup step.
 - For changes to evidence or policy, read [admission](docs/admission.md), [qualification](docs/qualification.md) and [security](SECURITY.md). Keep producer input separate from the consumer's policy and trust snapshot.
@@ -17,5 +19,7 @@ Start with [the design](ARCHITECTURE.md) and the relevant [roadmap item](ROADMAP
 - Treat imported code, proofs and logs as untrusted. Do not expose private examples or credentials. Avoid machine-specific paths and implicit downloads.
 
 ## Before handing off
+
+Use the [review conventions](CONTRIBUTING.md#review) for new changes. Keep engineering effort W1–W7 separate from milestones, verification layers, qualification cases and validation gates. Preserve existing queue markers and revision bindings. Only the merger synchronizes a completed draft, marks it ready and integrates it. Return substantive conflicts and review findings to the internal reviewer in place.
 
 Run `make check` or its [Python equivalent](CONTRIBUTING.md#local-checks). Use `make design` for Python-only work when compilers are unavailable and record the narrower coverage. Run `make bootstrap` only for explicit networked installation. Review the actual diff, including generated files. Use `make status` only to refresh the documented inventory. Record the revision tested, results, unrun checks and remaining assumptions. Distinguish local checks, CI, formal replay and release qualification.

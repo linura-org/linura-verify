@@ -1,5 +1,7 @@
 # Comparing selective and clean replay concurrently
 
+I10 schedules the two paths. [Q14](../ROADMAP.md#selective-replay) still requires complete agreement, including the negative controls.
+
 The [Q14 experiment](../ROADMAP.md#selective-replay) makes one change at a time.
 Each successful change needs two observations of the same request. The clean
 traversal can start when the [selector](../tools/incremental.py) invokes its

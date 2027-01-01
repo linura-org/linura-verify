@@ -123,7 +123,9 @@ def inspect(plan_path, observations_path, *, expect_plan):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
+                                     epilog="S4.2 uses Q01–Q21 and validation gates V1–V7. Keep the original "
+                                            "name in each v1 gate field. The report cannot qualify a release.")
     parser.add_argument("plan", type=Path)
     parser.add_argument("observations", type=Path)
     parser.add_argument("--expect-plan", required=True, action="append")

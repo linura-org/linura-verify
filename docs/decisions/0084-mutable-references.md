@@ -1,5 +1,7 @@
 # 0084 · Write through disjoint mutable leases
 
+> **Current cross-reference.** A10 enforces exclusive leases. Returning an [A9 shared view](0044-shared-views.md) follows a different rule because shared ranges can overlap.
+
 ## Decision
 
 Use one initialized owner and a registry of outstanding mutable slices. Each successful request receives a fresh handle for a half-open range within the owner. Refuse a request if it shares a byte with any current lease. An empty span has no byte indices, even when it lies strictly inside another span. It still excludes owner-wide update and close until returned. A refused acquisition leaves the state unchanged.

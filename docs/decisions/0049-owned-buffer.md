@@ -1,5 +1,7 @@
 # 0049 · Follow owned elements through normal buffer cleanup
 
+> **Current cross-reference.** B1 tracks who owns each initialized element. [B3 and B4](0069-partial-buffer.md) extend the analysis to partial construction and exceptional cleanup.
+
 Consider a full buffer holding A. A caller tries to push B. Returning A while keeping B could still produce exactly one destructor call per value. The caller needs a stronger guarantee. A failed push must return B and leave the entire buffer unchanged. Check transfer identity and cleanup separately.
 
 ## Ownership contract

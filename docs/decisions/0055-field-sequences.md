@@ -1,5 +1,7 @@
 # 0055 · Check sequences of nested length-prefixed fields
 
+> **Current cross-reference.** A14 covers the nested report and its ordering. [D6](0081-sequence-frames.md) counts the live continuations for the same traversal.
+
 The [single-field parser](0030-length-field.md) returns one payload and the untouched suffix. Many records consist of a sequence of fields, each of which can contain another sequence. A nested reader must stop at its parent's payload boundary even when a sibling provides enough bytes to finish a malformed field.
 
 ## Grammar and observations
@@ -26,4 +28,4 @@ Use `make check`. The [driver](../../tools/field_sequence.py) computes reference
 
 The phases `sequence.model`, `sequence.rust` and `sequence.controls` share identities for the inputs, corpus and expected observations. The 16,153 trials include every string up to five bytes over five boundary byte values at depths zero through three, all one-byte payload values, empty fields, deep nesting, multiple faults, maximal fields and offsets beyond 65,535. Both Rust optimization levels must match the entire reference transcript. Resetting error offsets to zero changes 2,062 trials. Discarding child failures changes 1,180. Each faulty implementation must reproduce its own predicted transcript.
 
-The universal proof concerns the Lean parser. The Python oracle, test transport, Rust implementation, toolchain and host remain separate assumptions for the differential comparison. No general Rust mapping, physical resource limit or release authorization follows.
+The [sequence correspondence phase](0112-nested-sequence-effects.md) checks the projected control effects of the Rust caller under the single-field decoder premise. The universal proof concerns the Lean parser and accepted effect programs. The Python oracle, test transport, Rust implementation, toolchain and host remain separate assumptions for the differential comparison. No general Rust mapping, physical resource limit or release authorization follows.
