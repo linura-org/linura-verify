@@ -214,6 +214,7 @@ def doctor(*, replay_only=False):
                  "lean/BufferAbi.lean", "lean/BufferAbiTests.lean", "tests/test_buffer_abi.py", "tools/buffer_abi.py",
                  "profiles/buffer_abi/contract.rs", "profiles/buffer_abi/export.rs", "profiles/buffer_abi/caller.c",
                  "lean/SliceBounds.lean", "lean/LengthField.lean", "lean/LengthFieldTests.lean",
+                 "lean/SliceProgram.lean", "tools/slice_source.py", "tests/test_slice_source.py",
                  "tools/length_field.py", "tests/test_length_field.py",
                  "profiles/parser/field.rs", "profiles/parser/corpus.rs",
                  "profiles/frames/bounded.rs", "profiles/frames/replay.rs", "lean/SequenceFrames.lean",

@@ -106,6 +106,8 @@ def exercise(compiler, root, work, run):
         run("rustc", "--edition=2024", "--target", native.HOST, "--test", unit, "-o", binary, cwd=work)
         run(binary, cwd=work)
         check(source, expected)
+    from tools import slice_source
+    slice_source.exercise(source, scope["subject"], root, work, stage, execute, run, check, expected)
     with phase("parser.controls", **scope):
         equivalent, broken = controls(source)
         check(equivalent, expected)

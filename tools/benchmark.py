@@ -251,6 +251,8 @@ def validate_run(record, *, live=True):
     from tools import buffer_abi
     buffer_abi.validate(observed)
     validate_parser(observed)
+    from tools import slice_source
+    slice_source.validate(observed)
     from tools import sequence_frames
     sequence_frames.validate(observed)
     from tools import field_sequence
