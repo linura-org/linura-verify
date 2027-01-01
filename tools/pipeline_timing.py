@@ -1,0 +1,192 @@
+"""Replay descriptive PR timings. This never reads or advances queue markers."""
+
+from collections import Counter, defaultdict
+from math import ceil
+import re
+
+from tools.repository import require
+from tools.throughput import distribution, oid, positive, stamp
+
+# Events describe ownership of a measured interval only. There is no actor
+# identity, permission, approval or verification result in a timing line.
+NEXT = {
+    None: ("implementation_start",),
+    "implementation_start": ("author_handoff",),
+    "author_handoff": ("review_start",),
+    "review_start": ("review_handoff",),
+    "review_handoff": ("fifo_reserved",),
+    "fifo_reserved": ("sync_start", "final_review_start", "repair_requested"),
+    "sync_start": ("sync_complete", "repair_requested"),
+    "sync_complete": ("final_review_start", "repair_requested"),
+    "repair_requested": ("repair_start",),
+    "repair_start": ("repair_handoff", "conflict_start"),
+    "conflict_start": ("conflict_resolved",),
+    "conflict_resolved": ("repair_handoff",),
+    "repair_handoff": ("fifo_reserved", "sync_start", "final_review_start", "repair_requested"),
+    "final_review_start": ("final_review_complete", "repair_requested"),
+    "final_review_complete": ("merge_start", "repair_requested"),
+    "merge_start": (),
+}
+DURATIONS = {
+    "author_handoff": ("implementation_start", "implementation"),
+    "review_start": ("author_handoff", "author_to_reviewer"),
+    "review_handoff": ("review_start", "internal_review"),
+    "repair_start": ("repair_requested", "repair_wait"),
+    "repair_handoff": ("repair_start", "repair"),
+    "conflict_resolved": ("conflict_start", "conflict_resolution"),
+    "sync_complete": ("sync_start", "synchronization"),
+    "final_review_complete": ("final_review_start", "final_review"),
+}
+CHANGE = {"author_handoff", "review_handoff", "sync_complete", "conflict_resolved", "repair_handoff"}
+READY = {"review_handoff", "repair_handoff"}
+
+
+def stats(values):
+    count = len(values)
+    return dict(distribution(values), p90=sorted(values)[(90 * count - 1) // 100] if count >= 10 else None)
+
+
+def replay(pull, lines, cutoff, *, left_truncated=False):
+    """Validate a prefix from the first implementation. Never interpolate a missing endpoint."""
+    opened = stamp(pull.get("created_at"))
+    end = stamp(pull["merged_at"]) if pull["merged_at"] else cutoff
+    require(opened <= end <= cutoff and type(lines) is list and 1 <= len(lines) <= 256, "invalid timing scope")
+    previous, moment, pin = None, None, None
+    clock, spans = {}, defaultdict(list)
+    ready, arrivals, intervals = [], [], []
+    for line in lines:
+        require(type(line) is str and len(line) <= 160, "invalid timing line")
+        match = re.fullmatch(r"- (\S+) ([a-z_]+) ([0-9a-f]{40}) ([0-9a-f]{40})", line)
+        require(match, "malformed timing line")
+        text, stage, head, base = match.groups()
+        when = stamp(text)
+        allowed = NEXT[previous]
+        if previous is None and left_truncated:
+            allowed = ("review_start", "review_handoff", "fifo_reserved")
+        require(stage in allowed and oid(head) and oid(base) and head != base,
+                "unknown, missing or repeated transition")
+        if previous is None:
+            if left_truncated:
+                require(opened <= when <= end, "invalid initial observation")
+            else:
+                require(when <= opened, "implementation after draft")
+                spans["start_to_creation"].append(opened - when)
+        else:
+            require(max(opened, moment) <= when <= end, "unordered stage times")
+            require(head == pin[0] or stage in CHANGE, "stale timing pin")
+            require(base == pin[1] or stage in {"fifo_reserved", "sync_start", "sync_complete", "conflict_resolved"},
+                    "base changed outside integration")
+        if stage in DURATIONS:
+            origin, key = DURATIONS[stage]
+            if origin in clock:
+                spans[key].append(when - clock[origin])
+        if stage in READY:
+            ready.append(when)
+        if previous in READY:
+            intervals.append((moment, when))
+            spans["reviewer_to_merger"].append(when - moment)
+        if stage == "fifo_reserved":
+            arrivals.append(when)
+        if stage == "repair_requested":
+            clock.pop("final_review_complete", None)
+        clock[stage] = when
+        previous, moment, pin = stage, when, (head, base)
+    if previous in READY:
+        intervals.append((moment, end + 1))
+    require(pin[0] == pull.get("head"), "stale timing revision")
+    # Open PR base metadata can advance independently of the branch. Once
+    # integration completes, changes to either final pin invalidate timing.
+    if previous in ("sync_complete", "final_review_start", "final_review_complete", "merge_start"):
+        require(pin[1] == pull.get("base"), "stale integrated base")
+    if pull["merged_at"]:
+        require(previous == "merge_start", "truncated landed timing record")
+        spans["merge"].append(end - moment)
+    return dict(times=clock, spans=spans, ready=ready, arrivals=arrivals, intervals=intervals, last=previous)
+
+
+def measure(exports, pulls, start, end, samples, previous):
+    """A missing history is unknown. A duplicate cannot be a second observation."""
+    by_number, active = {}, []
+    for row in pulls:
+        opened = stamp(row.get("created_at"))
+        if row["merged_at"]:
+            closed = stamp(row["merged_at"])
+        elif row.get("state") == "open":
+            closed = end + 1
+        else:
+            require(row.get("state") == "closed", "unknown PR state")
+            closed = stamp(row.get("closed_at"))
+        require(opened <= closed, "invalid open interval")
+        if opened <= end and closed > start:
+            by_number[row["number"]] = row
+            active.append((max(start, opened), min(closed, end)))
+    empty, last = 0, start
+    for opened, closed in sorted(active):
+        empty += max(0, opened - last)
+        last = max(closed, last)
+    empty += end - last
+    timed, arrivals, intervals = {}, defaultdict(list), []
+    truncated = 0
+    for entry in exports:
+        number = entry.get("number")
+        partial = entry.get("left_truncated", False)
+        require(type(partial) is bool and set(entry) - {"left_truncated"} == {"number", "events"}
+                and positive(number) and number in by_number and number not in timed,
+                "unmatched or repeated timing inventory")
+        row = by_number[number]
+        require(row["merged_at"] or row["state"] == "open", "closed without landing")
+        result = replay(row, entry["events"], end, left_truncated=partial)
+        truncated += partial
+        timed[number] = result
+        for key, values in result["spans"].items():
+            samples[key].extend(values)
+        for key in ("author_handoff", "review_handoff"):
+            if key in result["times"] and start < result["times"][key] <= end:
+                arrivals[key].append(result["times"][key])
+        if result["arrivals"] and result["ready"] and number in previous and result["ready"][0] <= result["arrivals"][0]:
+            eligible = max(result["ready"][0], previous[number])
+            require(eligible <= result["arrivals"][0], "early FIFO reservation")
+            samples["fifo_before_eligible"].append(eligible - result["ready"][0])
+            samples["eligible_to_reservation"].append(result["arrivals"][0] - eligible)
+        intervals.extend(result["intervals"])
+    for key in ("author_handoff", "review_handoff"):
+        times = sorted(arrivals[key])
+        samples[key + "_interval"].extend(b - a for a, b in zip(times, times[1:]))
+    # Half-open intervals with simultaneous acquisition/release coalesced.
+    points = Counter({start: 0, end: 0})
+    for left, right in intervals:
+        if right > start and left <= end:
+            points[max(start, left)] += 1
+            if right <= end:
+                points[right] -= 1
+    depth, last, histogram = 0, start, Counter()
+    for instant, delta in sorted(points.items()):
+        if instant > last:
+            histogram[depth] += instant - last
+        depth += delta
+        last = instant
+    missing = len(by_number) - len(timed)
+    complete = not (missing or truncated)
+    return timed, dict(timed=len(timed), missing=missing, left_truncated=truncated, complete=complete,
+                       no_open_seconds=empty, created=sum(start < stamp(row["created_at"]) <= end
+                                                        for row in by_number.values()),
+                       observed_ready_at_end=depth, observed_seconds_by_depth=dict(sorted(histogram.items())),
+                       empty_seconds=histogram[0] if complete else None,
+                       last_events=dict(Counter(record["last"] for record in timed.values())))
+
+
+def supply(samples):
+    delivery = stats(samples["review_handoff_interval"])["p90"]
+    consumption = stats(samples["guarded_interval"])["median"]
+    # Cover a p90 replenishment gap using typical observed service. No target
+    # when supply or demand is sparse, or when service cannot be resolved.
+    depth = None
+    if delivery and consumption and len(samples["guarded_interval"]) >= 10:
+        depth = max(1, ceil(delivery / consumption))
+    return dict(review_gap_p90_s=delivery, guarded_interval_median_s=consumption,
+                author_interval_median_s=stats(samples.get("author_handoff_interval", []))["median"],
+                review_interval_median_s=stats(samples["review_handoff_interval"])["median"],
+                estimated_ready_target=min(depth, 100) if depth else None,
+                exceeds_drain_limit=depth > 100 if depth else None,
+                supply_slower_than_integration=(stats(samples["review_handoff_interval"])["median"] > consumption
+                                                if depth else None))
