@@ -66,7 +66,7 @@ def exercise(root, work, run):
     with phase("e1.stream", cases=len(corpus), chunks=sum(map(len, corpus)), device=meter.device_id(inputs),
                program=replay.identity(inputs), input=sha256(data).hexdigest(),
                expected=sha256(expected).hexdigest(), discarded=sha256(broken).hexdigest()):
-        meter.compare_rust(work, run, inputs, *RUST, "chunks.bin", data, expected, broken,
+        meter.compare_rust(root, work, run, inputs, *RUST, "chunks.bin", data, expected, broken,
                            b"\n        self.pending\n", b"\n        self.pending = None;\n        self.pending\n")
         print(f"E1 compared {len(corpus)} chunked streams with and without retained tags.", flush=True)
 
