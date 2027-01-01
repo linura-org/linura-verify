@@ -246,6 +246,8 @@ def validate_run(record, *, live=True):
     owned_buffer.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
+    from tools import buffer_adequacy
+    buffer_adequacy.validate(observed)
     from tools import buffer_program
     buffer_program.validate(observed)
     from tools import spec_mutations
@@ -259,6 +261,8 @@ def validate_run(record, *, live=True):
     sequence_frames.validate(observed)
     from tools import field_sequence
     field_sequence.validate(observed)
+    from tools import result_patterns
+    result_patterns.validate(observed)
     from tools import sequence_program
     sequence_program.validate(observed)
     from tools import linked_scanner
@@ -292,6 +296,8 @@ def validate_run(record, *, live=True):
     proof_coverage.validate(observed)
     from tools import composition_coverage
     composition_coverage.validate(observed)
+    from tools import proof_nodes
+    proof_nodes.validate(observed)
     validate_conformance(observed)
     from tools import i7
     i7.validate(observed)

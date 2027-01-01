@@ -32,7 +32,7 @@ Before adding another backend, establish clean replay in Lean, confirm that the 
 
 For each candidate record the pinned revision, license and deployment constraints, supported features, exclusions, formal statement, translation steps, trusted dependencies, replay method, failure cases, hardware envelope and measured costs. Use the same eligible corpus and resource budget for comparative claims. Record unsupported cases in the denominator.
 
-The [G3 scalar repeat procedure](decisions/0097-scalar-repeat.md) preserves raw Rust calls, executable identities and minimized controls for a second observer. Report missing hardware and unverified collection sites alongside disagreements.
+The [G3 scalar repeat procedure](decisions/0097-scalar-repeat.md) preserves raw Rust calls, executable identities and minimized controls for a second observer. Report missing hardware and unverified collection sites alongside disagreements. The [X5 fixed-buffer study](decisions/0123-buffer-adequacy.md) compares four Rust implementations on the same rejection attempts. Its observations concern the reviewed corpus. Independent reproduction remains open.
 
 Keep an adapter experimental until it passes both its own conformance cases and the common [qualification matrix](qualification.md). If the integration needs an unapproved assumption, retain the result as a diagnostic or propose a separately reviewed profile. A new tool should remove a demonstrated limitation or reduce measured cost without weakening the requested claim.
 
