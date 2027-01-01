@@ -298,6 +298,8 @@ def validate_run(record, *, live=True):
     f5.validate(observed)
     from tools import f6
     f6.validate(observed)
+    from tools import f9
+    f9.validate(observed)
     from tools import proof_coverage
     proof_coverage.validate(observed)
     from tools import composition_coverage
