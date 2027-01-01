@@ -109,6 +109,8 @@ The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedic
 
 The [control-flow comparison](docs/decisions/0066-control-flow.md) trusts the Rust extractor and the shared graph renderer. Its typed path theorem alone cannot establish source correspondence or safe ownership.
 
+The [cold scheduler](docs/decisions/0101-cold-consumers.md) trusts the same local build coordinator and Linux process isolation as the diagnostic pool. Keep the compiler archive and staged source stable. Each CLI authenticates its own compiler inputs. A sealed archive is a temporary copy of verified bytes. A worker cannot publish an approval or supply a cached verdict.
+
 The [Q14 replay comparison](docs/q14-parallel-replay.md) trusts the local coordinator, spawned Python process and interprocess channel. Never accept a worker callback or serialized process result from an external producer. Keep the staged compiler outputs stable and private. The isolated kernels may write only their own two replay outputs.
 
 The [call graph experiment](docs/decisions/0035-call-graph-replay.md) runs rustc only on the reviewed `profiles/relay` files and prescribed edits. Keep the table projection and worker selection under consumer control. The isolated worker has the two existing replay outputs. Never reuse its images or observations as authority for another request.
@@ -118,6 +120,8 @@ The [specification mutation report](docs/decisions/0065-specification-mutations.
 The [paired scalar check](docs/decisions/0048-scalar-pairs.md) compiles only fixed templates from the reviewed checkout. Do not feed generated drivers unreviewed sources.
 
 The [trace experiment](docs/decisions/0072-comparable-execution-traces.md) records digests of the reviewed host executables. They identify the files during the run and say nothing about later loading or other hosts. Treat a caught panic as an undifferentiated fault. Keep observations diagnostic even after a full match. Q09 must reject the substituted trace without publishing evidence.
+
+For [offline trace repeats](docs/decisions/0097-scalar-repeat.md) compile and execute only the reviewed templates in a disposable environment. Keep capture pins and site classifications separate from the files. A digest or site label cannot authenticate a host. Never treat a matched stream as a proof or copy unsanitized capture data into public logs.
 
 The [A5 scalar worker](docs/decisions/0020-scalar-signatures.md) uses the existing restricted replay outputs and axiom policy. Review the scalar bounds, signed literal handling, frame construction and signature mapping. Only the reviewed fixture enters the differential Rust harness. Never interpret an extracted signature as proof of safety.
 

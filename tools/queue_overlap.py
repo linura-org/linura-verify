@@ -129,6 +129,7 @@ CONTRACTS = {
     "measurements": {"tools/benchmark.py", "tools/real_workload.py", "tools/duplicate_builds.py",
                      "tools/budget.py", "tools/measurement_scope.py", "tools/h5_calibration.py"},
     "forecast": {"tools/predict_integration.py", "tools/predict_build.py", "tools/forecast_build.py",
+                 "tools/forecast_freshness.py", "tools/forecast_snapshot.sh",
                  "tools/forecast_queue.py", "tools/queue_overlap.py", "tools/queue_preflight.py",
                  ".github/workflows/forecast.yml", ".github/workflows/queue-overlap.yml"},
     "execution": {"tools/cold.py", "tools/native.py", "tools/suite.py", "tools/cargo_offline.py",
