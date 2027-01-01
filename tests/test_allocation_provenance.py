@@ -25,7 +25,8 @@ class AllocationProvenanceTests(unittest.TestCase):
 
     def test_malformed_and_unknown_events_fail_closed(self):
         for trace in ((), (("alloc", "x", 0),), (("unknown", "x"),),
-                      (("alloc", "x", 4), ("release", "x", "bad"))):
+                      (("alloc", "x", 4), ("release", "x", "bad")), (([], "x"),),
+                      (("alloc", [], 4),), (("alloc", "x", 4), ("release", "x", []))):
             with self.assertRaises(provenance.ProvenanceError):
                 provenance.audit(trace)
 
