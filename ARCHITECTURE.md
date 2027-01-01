@@ -419,7 +419,7 @@ The [E6 retry model](docs/decisions/0052-log-retry.md) assigns one stable positi
 
 The [E7 replicated state machine](docs/decisions/0074-replicated-retries.md) applies each newly published command to a deterministic local value. A reboot reconstructs the value from the committed prefix. Equal progress implies agreement under one authentic writer history. A missing publication can prevent convergence.
 
-The [E5 append log model](docs/decisions/0047-prefix-recovery.md) checks recovery under repeated crashes. An ordered durable write precedes each atomic publication. Physical storage and the offline evidence store require their own checks.
+The [E5 append log model](docs/decisions/0047-prefix-recovery.md) checks recovery under repeated crashes. An ordered durable write precedes each atomic publication. The [X5 recovery comparison](docs/decisions/0150-recovery-traces.md) checks both the remaining durable suffix and the visible prefix after every Rust interruption. Physical storage and the offline evidence store require their own checks.
 
 ### Comparing executions across targets
 
