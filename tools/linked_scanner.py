@@ -41,7 +41,7 @@ def prepare(files, subject):
     require(len(packet) <= native.MAX_PACKET, "oversized link packet")
     data, cases = witnesses(providers, callers)
     bindings = {path: (native.ROOT / path).read_bytes() for path in
-                ("lean/LinkedScanner.lean", "tools/linked_scanner.py")}
+                ("lean/LinkedKernel.lean", "lean/LinkedScanner.lean", "tools/linked_scanner.py")}
     bindings.update(packet=packet, matrix=expected, cases=data, field=canonical(field), scan=canonical(scan))
     for i, (provider, caller, answer) in enumerate(cases):
         bindings.update({f"{i}/field": provider, f"{i}/sequence": caller, f"{i}/answer": answer})
@@ -56,10 +56,11 @@ def exercise(files, subject, work, stage, build, execute, run):
         # The sequence task already compiled SequenceKernel. Its sibling parser
         # task runs independently, so compile the decoder in this private directory.
         build("SliceKernel")
+        build("LinkedKernel")
         path = work / "links.json"
         path.write_bytes(packet)
         module = stage("LinkedScanner")
-        for unit in (module, "SequenceKernel.lean", "SliceKernel.lean"):
+        for unit in (module, "LinkedKernel.lean", "SequenceKernel.lean", "SliceKernel.lean"):
             require((work / unit).read_bytes() == (native.ROOT / "lean" / unit).read_bytes(),
                     "changed linked scanner proof")
         result = execute(module, cwd=work, limit=len(expected))
@@ -78,6 +79,8 @@ def exercise(files, subject, work, stage, build, execute, run):
                     "changed linked Rust witness")
         require(prepare(files, subject)[-1] == details, "changed link inputs")
     print("Linked scanner checked 180 projection pairs and three Rust witnesses.", flush=True)
+    from tools import buffered_scanner
+    buffered_scanner.exercise(files, packet, expected, details, work, stage, build, execute, run)
 
 
 def validate(observed):

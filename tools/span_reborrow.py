@@ -134,4 +134,6 @@ def exercise(compiler, root, work, run, env):
         shared_views.compile_controls(work, env, CONTROLS)
     require(unit.read_bytes() == inputs["views.rs"] and (work / "__driver.rs").read_bytes() == inputs["corpus.rs"]
             and inputs == sources(native.ROOT), "changed subloan inputs")
+    from tools import view_program
+    view_program.exercise(inputs, details, work, stage, execute, run, env)
     print(f"Checked {COUNT} scoped subloan cases and parent lifetime controls.", flush=True)

@@ -105,7 +105,7 @@ def replay_one(work, isolated, request, packet, timeout):
     return "checked"
 
 
-def exercise(compiler, source, out, baseline):
+def exercise(compiler, source, out, baseline, run_rust):
     with TemporaryDirectory(dir=out) as directory:
         work = Path(directory)
         stage, build, isolated, _ = native.lean_tools(compiler, source, work)
@@ -169,6 +169,8 @@ def exercise(compiler, source, out, baseline):
                        proof_bytes=len(packet)) as observation:
                 require(not draft.exists() and check(packet, SECONDS) == "checked", "H1 offline replay failed")
                 observation.update(reason="checked")
+        from tools import h3
+        h3.exercise(compiler, source, work, baseline, run_rust)
 
 
 def validate(observed):
