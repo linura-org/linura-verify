@@ -408,7 +408,7 @@ The table assigns existing work, including open obligations. Requires lists dire
 | `A12` | A | Structured data and pattern matching | A5 | L1, L4 | [Extending the Rust subset](ARCHITECTURE.md#extending-the-rust-subset) |
 | `A13` | A | Parser expression correspondence | A8 | L1, L2, L4 | [ADR 0030](docs/decisions/0030-length-field.md) |
 | `A14` | A | Nested field sequences and scanner effects | A8 | L2, L4, L6 | [ADR 0055](docs/decisions/0055-field-sequences.md) |
-| `A15` | A | Generalized extraction and supported constructs | A4 | L1 | [ADR 0066](docs/decisions/0066-control-flow.md) |
+| `A15` | A | Generalized extraction and supported constructs | A4 | L1 | [ADR 0066](docs/decisions/0066-control-flow.md), [ADR 0115](docs/decisions/0115-rust-body-inventory.md) |
 | `B1` | B | Ownership transfer and initialized storage | B2 | L2, L4 | [ADR 0049](docs/decisions/0049-owned-buffer.md) |
 | `B2` | B | Fixed-capacity storage and safe interface invariants | A8 | L2, L4, L6 | [ADR 0041](docs/decisions/0041-fixed-buffer.md) |
 | `B3` | B | Partial construction and initialization | B1 | L2, L4 | [ADR 0069](docs/decisions/0069-partial-buffer.md) |
