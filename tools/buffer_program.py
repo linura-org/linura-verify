@@ -175,15 +175,21 @@ def prepare(source, subject):
     require(len(packet) <= native.MAX_PACKET, "oversized buffer program packet")
     expected = canonical(answers)
     inputs = {path: (native.ROOT / path).read_bytes() for path in
-              ("lean/BufferProgram.lean", "tools/buffer_program.py", "tools/r0.py")}
+              ("lean/BufferKernel.lean", "lean/BufferProgram.lean", "tools/buffer_program.py", "tools/r0.py")}
     inputs.update(buffer=canonical(subject), packet=packet, result=expected,
                   codes=canonical([sha256(code).hexdigest() for code in codes]))
     return codes, packet, expected, dict(subject=subject, projection=replay.identity(inputs),
                                          accepted=sum(answers), refused=len(answers)-sum(answers))
 
 
-def exercise(source, subject, work, stage, execute, run, check, answer):
-    check_projection(source, subject, work, stage, execute, run, check, answer,
+def exercise(source, subject, work, stage, build, execute, run, check, answer):
+    def stage_buffer(name):
+        build("BufferKernel")
+        require((work / "BufferKernel.lean").read_bytes() == (native.ROOT / "lean/BufferKernel.lean").read_bytes(),
+                "changed buffer kernel")
+        return stage(name)
+
+    check_projection(source, subject, work, stage_buffer, execute, run, check, answer,
                      "buffer.correspondence", "buffer-programs.json", "BufferProgram", trials, prepare)
 
 
