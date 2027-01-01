@@ -268,7 +268,8 @@ def summarize(data, tip, start, end, landings, pushes, by_ref, windows):
     previous = {b["pr"]: a["merged"] for a, b in zip(landings, landings[1:])}
     runs = {run["id"]: run for run in data["runs"]}
     samples = defaultdict(list)
-    timed, queue = measure(capture["timings"], data["pulls"], start, end, samples, previous)
+    timed, queue = measure(capture["timings"], data["pulls"], start, end, samples, previous,
+                           parents={item["pr"]: item["parent"] for item in landings})
     selected, jobs, occupancy = runners(capture["runners"], runs, samples, start, end)
     advisory = forecasts(capture["forecasts"], landings, samples, start, end)
     require(not any(row["id"] in runs for row in capture["forecasts"]), "CI run reported as forecast")

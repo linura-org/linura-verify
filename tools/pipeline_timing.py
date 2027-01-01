@@ -91,8 +91,9 @@ def replay(pull, lines, cutoff, *, left_truncated=False, legacy=False):
         # Older body writers sometimes appended the replacement synchronization
         # alone in a separate section. Count the old reviewed work, but never
         # attribute its review, reservation or sync start to the new revision.
-        if (legacy and previous in ("final_review_start", "final_review_complete")
-                and stage == "sync_complete" and head != pin[0]):
+        replacement = (legacy and previous in ("final_review_start", "final_review_complete")
+                       and stage == "sync_complete" and head != pin[0])
+        if replacement:
             allowed = (stage,)
             superseded += 1
             for key in ("sync_start", "final_review_start", "final_review_complete"):
@@ -109,8 +110,8 @@ def replay(pull, lines, cutoff, *, left_truncated=False, legacy=False):
         else:
             require(max(opened, moment) <= when <= end, "unordered stage times")
             require(head == pin[0] or stage in CHANGE, "stale timing pin")
-            require(base == pin[1] or stage in {"fifo_reserved", "sync_start", "sync_complete", "conflict_resolved"},
-                    "base changed outside integration")
+            require(base == pin[1] or (stage == "fifo_reserved" and previous == "review_handoff") or replacement,
+                    "base changed outside reservation")
         if stage in DURATIONS:
             origin, key = DURATIONS[stage]
             if origin in clock:
@@ -131,7 +132,7 @@ def replay(pull, lines, cutoff, *, left_truncated=False, legacy=False):
     require(pin[0] == pull.get("head"), "stale timing revision")
     # Open PR base metadata can advance independently of the branch. Once
     # integration completes, changes to either final pin invalidate timing.
-    if previous in ("sync_complete", "final_review_start", "final_review_complete", "merge_start"):
+    if "fifo_reserved" in clock:
         require(pin[1] == pull.get("base"), "stale integrated base")
     if pull["merged_at"]:
         require(previous == "merge_start", "truncated landed timing record")
@@ -140,7 +141,7 @@ def replay(pull, lines, cutoff, *, left_truncated=False, legacy=False):
                 last=previous, superseded=superseded)
 
 
-def measure(exports, pulls, start, end, samples, previous):
+def measure(exports, pulls, start, end, samples, previous, *, parents=None):
     """A missing history is unknown. A duplicate cannot be a second observation."""
     by_number, active = {}, []
     for row in pulls:
@@ -175,6 +176,8 @@ def measure(exports, pulls, start, end, samples, previous):
         require(row["merged_at"] or row["state"] == "open", "closed without landing")
         lines, repeated = sections(entry[field]) if legacy else (entry[field], 0)
         result = replay(row, lines, end, left_truncated=partial, legacy=legacy)
+        if parents is not None and number in parents:
+            require(row["base"] == parents[number], "timing base differs from landed parent")
         duplicates += repeated
         superseded += result["superseded"]
         truncated += partial

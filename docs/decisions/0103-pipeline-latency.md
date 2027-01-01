@@ -63,8 +63,10 @@ bullet for each observed transition. Keep earlier lines verbatim.
 Both pins use full lowercase commit IDs. Record the implementation start
 against the first submitted head and its pinned parent. Implementation
 may finish on a different head. The reviewer owns its changes and any
-subsequent substantive repair. Record the actual target base on reservation
-or synchronization. Preserve the final pair through review and merge.
+subsequent substantive repair. Record the actual target base on reservation.
+Keep that base fixed across synchronization, repair, review and merge.
+The landed base must match the pinned first-parent history. Preserve
+the final pair through review and merge.
 An open draft's GitHub base field can advance before integration.
 
 | Owner | Event sequence |

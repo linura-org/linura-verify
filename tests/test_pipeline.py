@@ -185,6 +185,22 @@ class Timing(unittest.TestCase):
         with self.assertRaises(ValueError):
             observe(data, history)
 
+    def test_reservation_and_sync_cannot_mix_bases_even_after_matching_the_reported_base(self):
+        data, history = make_capture()
+        record = data["pipeline"]["timings"][0]
+        for index in (4, 5, 6):
+            lines = events()
+            lines[index] = lines[index][:-40] + oid(5)
+            with patch.dict(record, events=lines), self.assertRaises(ValueError):
+                observe(data, history)
+        record["events"] = [*events()[:4], *(item[:-40] + oid(5) for item in events()[4:])]
+        data["pulls"][1]["base"] = oid(5)
+        with self.assertRaisesRegex(ValueError, "landed parent"):
+            observe(data, history)
+        open_pull = dict(data["pulls"][1], state="open", merged_at=None, head=oid(42), base=oid(5))
+        with self.assertRaisesRegex(ValueError, "integrated base"):
+            timing.replay(open_pull, events()[:5], ORIGIN + DAY)
+
     def test_draft_pins_follow_actual_work_without_assuming_the_live_base_is_its_parent(self):
         data, history = make_capture()
         extra = data["pipeline"]["timings"]
