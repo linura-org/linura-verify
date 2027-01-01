@@ -138,7 +138,7 @@ def subject(inputs, files):
     return replay.identity(dict(inputs, **files, context=context))
 
 
-def run_fixture(compiler, root, work, run, fixture, trials, variants, *, imports=()):
+def run_fixture(compiler, root, work, run, fixture, trials, variants, *, imports=(), projection=None):
     """Run each model, reviewed implementation and pair of witnessed faults in a fresh directory."""
     model_phase, rust_phase, control_phase = fixture.phases()
     files = fixture_sources(fixture, imports)
@@ -169,19 +169,29 @@ def run_fixture(compiler, root, work, run, fixture, trials, variants, *, imports
         debug, optimized = a1.rust_outputs(run, work, driver, len(expected))
         require(debug == optimized == expected, "buffer transcript mismatch")
         require(unit.read_bytes() == code and path.read_bytes() == data, "buffer inputs changed")
+        if fixture is FIXTURE:
+            require((work / "__driver.rs").read_bytes() == "\n".join(driver).encode("ascii"),
+                    "buffer driver changed")
+        return debug
 
     with phase(rust_phase, **scope):
-        check(source, answer)
+        original = check(source, answer)
         tests = work / "tests"
         run("rustc", "--edition=2024", "--target", native.HOST, "--test", unit, "-o", tests, cwd=work)
         run(tests, cwd=work)
     if fixture is FIXTURE:
         from tools import buffer_program
-        buffer_program.exercise(source, scope["subject"], work, stage, execute, run, check, answer)
+        buffer_program.exercise(source, scope["subject"], work, stage, build, execute, run, check, answer)
+    if projection is not None:
+        projection(source, scope["subject"], work, stage, execute, run, check, answer)
+    transcripts = {}
     with phase(control_phase, **scope):
         for code, expected in zip(variants(source), (first, second), strict=True):
             require(expected != answer, "ineffective buffer control")
-            check(code, expected)
+            transcripts[code] = check(code, expected)
+    if fixture is FIXTURE:
+        from tools import buffer_adequacy
+        buffer_adequacy.exercise(source, scope["subject"], original, transcripts, check, work, stage, execute)
 
     require(all((work / name).read_bytes() == files[name] for _, _, name in imports),
             "buffer dependencies changed")
