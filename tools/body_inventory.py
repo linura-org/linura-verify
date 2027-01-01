@@ -1,6 +1,7 @@
 """Bounded lexical Rust body inventory. No type resolution or admission authority."""
 
 from dataclasses import dataclass
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -203,6 +204,31 @@ def inventory(files, roots):
                 unresolved_sites=tuple(unresolved), disconnected=disconnected)
 
 
+def source_manifest(files):
+    """Describe the exact bytes that produced a body inventory."""
+    require(type(files) is dict and files and
+            all(type(path) is str and type(data) is bytes for path, data in files.items()),
+            "invalid Rust source manifest")
+    rows = tuple(dict(path=path, bytes=len(data), sha256=sha256(data).hexdigest())
+                 for path, data in sorted(files.items()))
+    return dict(format="linura-verify.rust-source-manifest/v1", files=rows,
+                bytes=sum(row["bytes"] for row in rows))
+
+
+def _canonical(value):
+    return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\\n").encode("ascii")
+
+
+def bind(report, files):
+    """Bind a validated lexical report to the source bytes it inspected."""
+    validate(report)
+    manifest = source_manifest(files)
+    bound = dict(report, source_manifest=manifest,
+                 source_manifest_sha256=sha256(_canonical(manifest)).hexdigest())
+    validate(bound)
+    return bound
+
+
 def controls(text):
     """Mutate actual tokens, leaving quoted text, comments and trailing space alone."""
     bodies = scan("control.rs", text)
@@ -245,13 +271,25 @@ def validate(report):
             and report["disconnected"] == tuple(sorted(names - incremental.closure(report["roots"], edges)))
             and report["unresolved"] == tuple(sorted({s["name"] for s in report["unresolved_sites"]})),
             "inconsistent body inventory")
+    if "source_manifest" in report:
+        manifest = report["source_manifest"]
+        require(type(manifest) is dict and manifest.get("format") == "linura-verify.rust-source-manifest/v1"
+                and type(manifest.get("files")) is tuple and type(manifest.get("bytes")) is int
+                and manifest["bytes"] == sum(row.get("bytes", -1) for row in manifest["files"])
+                and all(type(row) is dict and type(row.get("path")) is str
+                        and type(row.get("bytes")) is int and row["bytes"] >= 0
+                        and type(row.get("sha256")) is str and len(row["sha256"]) == 64
+                        for row in manifest["files"]), "invalid source manifest")
+        require(type(report.get("source_manifest_sha256")) is str
+                and report["source_manifest_sha256"] == sha256(_canonical(manifest)).hexdigest(),
+                "source manifest digest mismatch")
 
 
 def repository_inventory(root):
     path = Path(root).resolve() / PROFILE
-    report = inventory({PROFILE: storage.read_regular(path, r0.MAX_SOURCE, "lifetime caller")}, ("main",))
-    validate(report)
-    return report
+    source = storage.read_regular(path, r0.MAX_SOURCE, "lifetime caller")
+    report = inventory({PROFILE: source}, ("main",))
+    return bind(report, {PROFILE: source})
 
 
 if __name__ == "__main__":

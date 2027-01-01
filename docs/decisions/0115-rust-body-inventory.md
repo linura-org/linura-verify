@@ -23,6 +23,13 @@ reviewed unsafe-code prohibition and the `assert!`, `assert_eq!`, `panic!`
 and `vec!` spellings are recognized without expanding macros. The scanner
 does not check Rust grammar, types, lifetime rules or generated code.
 
+The repository command now binds the report to a deterministic manifest of the
+exact profile bytes. Each manifest row records the relative path, byte count and
+SHA-256, and the manifest has its own digest. Changing a byte changes the bound
+identity even when the lexical graph happens to remain the same. This is a
+source correspondence boundary, not proof of Rust semantics: the checker still
+does not authenticate a compiler, generated code, types or lifetimes.
+
 Edges are spelling matches for direct call syntax. Match receiver calls only
 to methods and unqualified calls only to free functions. Keep explicit
 paths and simple parameter or local bindings unresolved. In particular,

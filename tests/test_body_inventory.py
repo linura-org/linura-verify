@@ -176,5 +176,28 @@ fn disconnected() -> Option<()> { loop { break; } None? }
                 inventory.repository_inventory(tmp)
 
 
+    def test_source_manifest_binds_real_bytes_and_rejects_stale_digest(self):
+        source = self.SOURCE
+        report = inventory.bind(inventory.inventory({"fixture.rs": source}, ("main",)),
+                                {"fixture.rs": source})
+        self.assertEqual(report["source_manifest"]["files"][0]["path"], "fixture.rs")
+        self.assertEqual(report["source_manifest"]["bytes"], len(source))
+        changed = source.replace(b"helper();", b"disconnected();")
+        changed_report = inventory.bind(inventory.inventory({"fixture.rs": changed}, ("main",)),
+                                        {"fixture.rs": changed})
+        self.assertNotEqual(report["source_manifest_sha256"], changed_report["source_manifest_sha256"])
+        with self.assertRaisesRegex(ValueError, "digest"):
+            inventory.validate(report | {"source_manifest_sha256": "0" * 64})
+
+    def test_repository_cli_emits_the_bound_lifetime_source(self):
+        root = Path(__file__).resolve().parents[1]
+        result = subprocess.run([sys.executable, "-I", "-B", str(root / "tools/body_inventory.py")],
+                                check=True, stdout=subprocess.PIPE, cwd=root, timeout=15)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["source_manifest"]["format"],
+                         "linura-verify.rust-source-manifest/v1")
+        self.assertEqual(report["source_manifest"]["files"][0]["path"], inventory.PROFILE)
+        self.assertEqual(len(report["source_manifest_sha256"]), 64)
+
 if __name__ == "__main__":
     unittest.main()
