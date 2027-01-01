@@ -70,7 +70,7 @@ def consumer(inputs, modules, compiler=None):
         checker = replay.identity({name: (staged / name).read_bytes() for name in inputs})
         if compiler is None:
             version, digest, archive = native.lean_pin()
-            compiler = native.extract_lean(out, version, digest, archive)
+            compiler = native.extract_lean(out, version, digest, archive, consumer=True)
             native.check_version(compiler, f"Lean (version {version},", {"PATH": "/usr/bin:/bin"}, out)
         work.mkdir()
         stage, build, isolated, _ = native.lean_tools(compiler, staged / "lean", work)

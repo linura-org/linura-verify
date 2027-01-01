@@ -25,6 +25,16 @@ def finished(name):
 
 
 class Scheduler(unittest.TestCase):
+    def test_worker_overlap_excludes_wait_and_does_not_double_count_three_slots(self):
+        self.assertEqual(suite.overlap_ns([(1, 4), (4, 6), (7, 9)]), 0)
+        self.assertEqual(suite.overlap_ns([(3, 5), (1, 7), (2, 6)]), 4)
+        self.assertEqual(suite.overlap_ns([(4, 9), (0, 3), (2, 5)]), 2)
+        for invalid in (None, (True, 1), (12, 10), (0, 2), (10, 2**64), b"packet"):
+            task = Future()
+            task.set_result(("probe", [row("probe")], invalid, None))
+            with self.subTest(value=invalid), self.assertRaisesRegex(ValueError, "worker interval"):
+                suite.schedule(("probe",), {}, 1, lambda _: task, {}, timed=True)
+
     def test_inventory_and_dependencies(self):
         order = []
 
