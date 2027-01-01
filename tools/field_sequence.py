@@ -163,6 +163,8 @@ def exercise(compiler, root, work, run):
         for code, answer in zip(controls(source), (reset, ignore), strict=True):
             require(answer != expected, "ineffective sequence control")
             check(code, answer)
+    from tools import result_patterns
+    result_patterns.exercise(files, subject, work, stage, execute, run, data, expected)
     require(a4.read_crate(folder) == files and all((native.ROOT / p).read_bytes() == raw for p, raw in inputs.items()),
             "sequence checkout changed")
     print("Field sequences " + json.dumps(scope, sort_keys=True), flush=True)
