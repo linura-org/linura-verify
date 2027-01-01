@@ -78,5 +78,5 @@ class Subloans(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sub.validate(dict.fromkeys(sub.PHASES, changed))
         paths = {f"lean/{m}.lean" for m in sub.MODEL} | {
-            "tools/span_reborrow.py", "profiles/reborrow/corpus.rs", "profiles/borrow/views.rs"}
+            "tools/span_reborrow.py", "tools/reborrow_source_map.py", "profiles/reborrow/corpus.rs", "profiles/borrow/views.rs"}
         self.assertTrue(paths.isdisjoint(native.CONSUMER_INPUTS))
