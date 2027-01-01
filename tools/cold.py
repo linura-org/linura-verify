@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import monotonic_ns
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -267,9 +268,11 @@ def worker(name, base, trial):
     rows = []
     try:
         with benchmark.collect(rows), suite.track(8, "cold." + name):
+            start = monotonic_ns()
             run_job(name, base / name, trial)
+            end = monotonic_ns()
             require(tuple(row["phase"] for row in rows) == JOBS[name], "wrong cold phase inventory")
-        return name, rows, None, None
+        return name, rows, (start, end), None
     except BaseException as error:
         return name, rows, None, error
 
@@ -279,6 +282,20 @@ def slots(base):
         return 1
     free = shutil.disk_usage(base).free
     return min(suite.workers(), max(1, (free - RESERVE) // EXTRACTION))
+
+
+def io_busy():
+    """Avoid another large extraction when Linux reports sustained I/O stalls."""
+    try:
+        rows = Path("/proc/pressure/io").read_text(encoding="ascii").splitlines()
+        fields = next(line.split() for line in rows if line.startswith("some "))
+        percent = float(dict(field.split("=", 1) for field in fields[1:])["avg10"])
+    except FileNotFoundError:
+        # Older kernels have no PSI. Retain the CPU, disk and memory limits.
+        return False
+    except (OSError, ValueError, KeyError, StopIteration):
+        return True
+    return not 0 <= percent < 35
 
 
 def ordered(measured):
@@ -301,6 +318,11 @@ def validate(rows):
     linked(scope, ("m0.cold", *reports), digests=("packet",), counts=("proof_bytes",))
     linked(scope, ("r0.direct_store", "r0.stored"), counts=("manifest_bytes",))
     linked(scope, ("r0.plan", *reports), counts=("entries", "goals"))
+    portable_checks.validate(scope)
+    linked(scope, ("r0.direct_store", "s4.reproduction"), digests=("plan", "packet"), counts=("entries",))
+    require(benchmark.comparable(scope["i4.matrix"]) == benchmark.comparable(dict(entries=5))
+            and benchmark.comparable(scope["i5.history"]) == benchmark.comparable(dict(revisions=2, targets=2)),
+            "incomplete comparison workload")
     for name in JOBS["recovery"][5:]:
         require(benchmark.comparable(scope[name]) == benchmark.comparable(scope["r0.evaluate"]),
                 "wrong cold recovery denial scope")
@@ -309,11 +331,23 @@ def validate(rows):
 def schedule(base, trial, prepared):
     completed = {}
     count = slots(base)
+    io_backoffs = 0
+
+    def pressure():
+        nonlocal io_backoffs
+        if suite.memory_busy():
+            return True
+        if io_busy():
+            io_backoffs += 1
+            return True
+        return False
+
     try:
         with ProcessPoolExecutor(max_workers=count, mp_context=multiprocessing.get_context("fork")) as pool:
             timing = suite.schedule(JOBS, {}, count,
                                     lambda job: pool.submit(worker, job, base, trial), completed,
-                                    seconds=SECONDS, pressure=suite.memory_busy)
+                                    seconds=SECONDS, pressure=pressure, timed=True)
+        timing["io_backoffs"] = io_backoffs
         require(completed.keys() == JOBS.keys(), "missing cold job")
         by_job = {name: result[0] for name, result in completed.items()}
         validate(ordered(dict(by_job, prepare=prepared)))
@@ -405,7 +439,8 @@ def compare():
                     os.environ[key] = value
         require(serial["preparation"]["details"]["digest"] == parallel["preparation"]["details"]["digest"],
                 "different diagnostic objects")
-        require(serial["jobs"]["slots"] == 1 and parallel["jobs"]["slots"] >= 2
+        require(serial["jobs"]["slots"] == 1 and serial["jobs"]["overlap_ns"] == 0
+                and parallel["jobs"]["slots"] >= 2 and parallel["jobs"]["overlap_ns"] > 0
                 and parallel["jobs"]["occupied_ns"] > parallel["jobs"]["elapsed_ns"],
                 "concurrency was not observed")
         agreement = artifact_equivalence.compare(root / "serial", root / "parallel")

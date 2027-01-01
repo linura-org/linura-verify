@@ -59,7 +59,10 @@ wall clock includes shared compilation and group 8. Neither metric estimates
 end-to-end PR throughput or establishes a release budget.
 
 The separate `Cold schedule` line reports dispatch timing after direct
-store preparation, including pressure backoffs. The enclosing group 8
+store preparation, including pressure backoffs. Its `overlap_ns` value
+counts each nanosecond with two or more active cold workers once, using
+monotonic intervals recorded inside each process. Time waiting for a worker
+or collecting its result contributes only to dispatch timing. The enclosing group 8
 cold duration includes that preparation and cleanup. Do not sum nested
 job durations into the enclosing wall time. The `Diagnostic preparation`
 line measures verified object compilation, restoration or the fallback

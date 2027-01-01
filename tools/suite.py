@@ -136,7 +136,19 @@ def check_rows(rows, seen):
         seen.add(row["phase"])
 
 
-def schedule(groups, after, capacity, submit, completed, *, seconds=None, pressure=None):
+def overlap_ns(intervals):
+    """Elapsed time with at least two active workers. Count each instant once."""
+    events = [(tick, change) for start, stop in intervals for tick, change in ((start, 1), (stop, -1))]
+    previous = active = overlap = 0
+    for tick, change in sorted(events):
+        if active >= 2:
+            overlap += tick - previous
+        active += change
+        previous = tick
+    return overlap
+
+
+def schedule(groups, after, capacity, submit, completed, *, seconds=None, pressure=None, timed=False):
     """Dispatch a finite DAG. Never unlock a successor on failure."""
     require(not completed, "stale diagnostic results")
     require(type(capacity) is int and capacity > 0, "invalid diagnostic schedule")
@@ -145,7 +157,7 @@ def schedule(groups, after, capacity, submit, completed, *, seconds=None, pressu
     rank = longest(groups, after, costs)
     queue = list(groups)
     skipped = dict.fromkeys(groups, 0)
-    running, durations = {}, {}
+    running, durations, intervals = {}, {}, {}
     seen = set()
     started = monotonic_ns()
     backoffs = 0
@@ -185,14 +197,23 @@ def schedule(groups, after, capacity, submit, completed, *, seconds=None, pressu
             check_rows(rows, seen)
             if group == "foundations":
                 require(type(value) is bytes and 0 < len(value) <= native.MAX_PACKET, "missing foundational packet")
+            elif timed:
+                require(type(value) is tuple and len(value) == 2 and all(type(t) is int for t in value)
+                        and dispatch <= value[0] <= value[1] <= monotonic_ns(), "invalid worker interval")
+                intervals[group] = value
+                value = None
             else:
                 require(value is None, "unexpected diagnostic result")
             completed[group] = rows, value
             durations[group] = max(1, monotonic_ns() - dispatch)
     elapsed = max(1, monotonic_ns() - started)
-    return dict(slots=capacity, pressure_waits=backoffs, elapsed_ns=elapsed,
-                critical_path_ns=max(longest(groups, after, durations).values()),
-                occupied_ns=sum(durations.values()), job_ns={name: durations[name] for name in groups})
+    timing = dict(slots=capacity, pressure_waits=backoffs, elapsed_ns=elapsed,
+                  critical_path_ns=max(longest(groups, after, durations).values()),
+                  occupied_ns=sum(durations.values()), job_ns={name: durations[name] for name in groups})
+    if timed:
+        require(intervals.keys() == completed.keys(), "missing worker interval")
+        timing["overlap_ns"] = overlap_ns(intervals.values())
+    return timing
 
 
 def _exercise(name, compiler, root, out, env):

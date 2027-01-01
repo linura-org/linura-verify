@@ -18,12 +18,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import artifact_equivalence, benchmark, cold, evidence, native, storage, suite, verification  # noqa: E402
 
 
-def details():
+def details(name):
+    if name == "i4.matrix":
+        return dict(entries=5)
+    if name == "i5.history":
+        return dict(revisions=2, targets=2)
+    if name in ("s0.transport", "s0.compare", "s4.reproduction"):
+        return dict(plan="a" * 64, packet="b" * 64, entries=2, report="c" * 64)
     return dict(plan="a" * 64, packet="b" * 64, entries=2, goals=12, proof_bytes=50, manifest_bytes=30)
 
 
 def measurement(name):
-    return dict(phase=name, details=details(), outcome="completed", wall_ns=1, cpu_ns=1)
+    return dict(phase=name, details=details(name), outcome="completed", wall_ns=1, cpu_ns=1)
 
 
 class ReplayInputs(unittest.TestCase):
@@ -140,6 +146,16 @@ class Consumers(unittest.TestCase):
             with patch.object(suite, "workers", return_value=1):
                 self.assertEqual(cold.slots(self.root), 1)
 
+    def test_io_pressure_only_affects_dispatch(self):
+        for value, expected in (("34.99", False), ("35.00", True), ("100", True), ("NaN", True),
+                                ("bad", True), ("-1", True)):
+            with patch.object(Path, "read_text", return_value=f"some avg10={value} avg60=2.00\n"):
+                self.assertEqual(cold.io_busy(), expected)
+        with patch.object(Path, "read_text", side_effect=FileNotFoundError):
+            self.assertFalse(cold.io_busy())
+        with patch.object(Path, "read_text", side_effect=PermissionError):
+            self.assertTrue(cold.io_busy())
+
     def test_serial_and_parallel_artifacts_and_accounting(self):
         # The real fork pool and scheduler exercise process isolation.
         # The barrier requires simultaneous execution on the second run.
@@ -151,15 +167,18 @@ class Consumers(unittest.TestCase):
                 if capacity == 2 and not busy and name in ("recovery", "history"):
                     barrier.wait()
                 for label in cold.JOBS[name]:
-                    with benchmark.phase(label, **details()):
+                    with benchmark.phase(label, **details(label)):
                         pass
                 job.write_bytes(evidence.canonical(list(cold.JOBS[name])))
                 job.chmod(0o644)
 
             rows = []
             with (patch.object(cold, "slots", return_value=capacity), patch.object(cold, "run_job", run),
-                  patch.object(suite, "memory_busy", return_value=busy), benchmark.collect(rows)):
-                cold.schedule(root, None, [measurement(name) for name in cold.PREPARE])
+                  patch.object(suite, "memory_busy", return_value=busy == "memory"),
+                  patch.object(cold, "io_busy", return_value=busy == "io"), benchmark.collect(rows)):
+                timing = cold.schedule(root, None, [measurement(name) for name in cold.PREPARE])
+            self.assertEqual(timing["overlap_ns"] > 0, capacity == 2 and not busy)
+            self.assertEqual(timing["io_backoffs"] > 0, busy == "io")
             return [(row["phase"], row["details"], row["outcome"]) for row in rows]
 
         first = exercise(1, False, self.root / "serial")
@@ -167,7 +186,7 @@ class Consumers(unittest.TestCase):
             "m0.cold", "r0.cold", *cold.PREPARE, *cold.JOBS["recovery"], "i4.matrix", "i5.history",
             "r0.qualification", "r0.invalidation", "r0.refutation"])
         self.assertEqual(len(set(r[0] for r in first)), len(first))
-        for busy in (False, True):
+        for busy in (False, "memory", "io"):
             other = self.root / str(busy)
             self.assertEqual(exercise(2, busy, other), first)
             report = artifact_equivalence.compare(self.root / "serial", other)
@@ -181,16 +200,20 @@ class Consumers(unittest.TestCase):
             path.chmod(0o644)
             slots = int(os.environ["LINURA_VERIFY_JOBS"])
             return dict(preparation=dict(details=dict(digest="a" * 64)),
-                        jobs=dict(slots=slots, occupied_ns=occupied, elapsed_ns=10))
+                        jobs=dict(slots=slots, occupied_ns=occupied, elapsed_ns=10,
+                                  overlap_ns=0 if slots == 1 else overlap))
 
         with (patch.object(cold, "slots", return_value=2), patch.object(cold, "sample", sample),
               patch.dict(os.environ, LINURA_VERIFY_JOBS="3"), patch.object(benchmark, "workload", return_value="b" * 64)):
-            occupied, payload = 12, b"same"
+            occupied, overlap, payload = 12, 2, b"same"
             self.assertTrue(cold.compare()["agreement"]["equivalent"])
             payload = b"changed"
             with self.assertRaisesRegex(ValueError, "differ"):
                 cold.compare()
             occupied = 10
+            with self.assertRaisesRegex(ValueError, "concurrency"):
+                cold.compare()
+            occupied, overlap = 12, 0
             with self.assertRaisesRegex(ValueError, "concurrency"):
                 cold.compare()
             self.assertEqual(os.environ["LINURA_VERIFY_JOBS"], "3")
@@ -207,6 +230,16 @@ class Consumers(unittest.TestCase):
             wrong[names.index(name)]["details"]["plan"] = "0" * 64
             with self.assertRaises(ValueError):
                 cold.validate(wrong)
+        for name in ("s0.transport", "s0.compare", "s4.reproduction", "i4.matrix", "i5.history"):
+            for key in details(name):
+                wrong = [measurement(label) for label in names]
+                wrong[names.index(name)]["details"][key] = True
+                with self.subTest(name=name, key=key), self.assertRaises(ValueError):
+                    cold.validate(wrong)
+        for name in ("s0.transport", "s0.compare", "s4.reproduction"):
+            rows[names.index(name)]["details"]["packet"] = "e" * 64
+        with self.assertRaisesRegex(ValueError, "inconsistent scope"):
+            cold.validate(rows)
 
     def test_interruption_pressure_and_incomplete_measurements(self):
         for error in (KeyboardInterrupt(), TimeoutError(), MemoryError(), OSError("unavailable")):

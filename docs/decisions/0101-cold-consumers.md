@@ -66,6 +66,15 @@ The compressed input uses about 631 MiB of memory during extraction.
 Pressure prevents additional dispatch. Insufficient capacity allows one
 attempt, never omission. These estimates cannot prevent resource exhaustion.
 
+On Linux with pressure stall information, defer another extraction if
+the ten-second I/O `some` average reaches 35%. This scheduling hint is
+above the observed single-worker peak on the local four-CPU host.
+Concurrent extraction reached 43% during the paired trial. Reassess
+the threshold on other storage. A missing PSI file retains the other
+limits. A malformed reading permits only one active worker. The scheduler
+checks again after a job finishes and records I/O deferrals in
+`io_backoffs`. No pressure reading can drop a check or grant a result.
+
 ## Reproduce and inspect
 
 After provisioning, run the following from the reviewed checkout.
@@ -79,7 +88,10 @@ generates its own packet and discards the producer before measuring cold
 replay. Consumer timings exclude diagnostic preparation. The
 [artifact comparator](../compiled-restored-equivalence.md) checks the
 actual packet and ordered workload projections across both repetitions.
-No comparison succeeds without observed overlap. Filesystem caches are
+Validate portable and reproduction identities against the original
+replay and require the complete I4 and I5 workloads in each repetition.
+No comparison succeeds without overlapping execution intervals recorded
+by the workers themselves. Queued work alone is insufficient. Filesystem caches are
 uncontrolled. Use repeated paired measurements on the same host and
 report workload, slot count, CPU, pressure and timing alongside each other.
 
