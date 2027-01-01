@@ -37,6 +37,32 @@ class Input(unittest.TestCase):
                 seed(json.dumps(bad), "x")
         with self.assertRaises(ValueError):
             seed(b"null" + b" " * (256 * 1024), "x")
+        with self.assertRaises(ValueError):
+            seed(b'{"runtime":"stale","runtime":"x","parsed":[]}', "x")
+
+    def test_worker_must_bind_exact_request_before_coordinator_use(self):
+        response = dict(status="blocked", reason="conflict", request="e" * 64, runtime="d" * 64)
+        with patch.object(scan.subprocess, "run") as worker, \
+                patch.object(scan.prediction, "runtime", return_value=response["runtime"]):
+            worker.return_value.stdout = json.dumps(response)
+            with self.assertRaisesRegex(ValueError, "wrong preflight request"):
+                scan.preflight(Path.cwd(), A, row(3, "feature", B), A)
+
+    def test_private_syntax_response_requires_complete_tree_and_exact_counts(self):
+        from tools.queue_preflight import validated_blobs
+
+        checks = dict(python_files=2, decision_numbers=1, diff_check="clean")
+        result = dict(status="checked", blobs=[B], checks=checks, source_bytes=50, tree=A,
+                      syntax=dict(shared=0, parsed=1))
+        # Two files may have the same object. Only that one blob was parsed.
+        self.assertEqual(validated_blobs(result.copy(), set()), [B])
+        for bad in (dict(status="blocked", reason="git_failed"), dict(result, blobs=[]),
+                    dict(result, tree="0"*40), dict(result, source_bytes=True), dict(result, extra=True),
+                    dict(result, checks=dict(checks, python_files=True)),
+                    dict(result, checks=dict(checks, diff_check="unclean")),
+                    dict(result, syntax=dict(shared=False, parsed=True))):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validated_blobs(bad, set())
 
     def test_limit_and_malformed_inputs(self):
         rows = [row(i, f"pr-{i}", f"{i:040x}") for i in range(1, 101)]

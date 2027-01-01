@@ -32,7 +32,10 @@ gets this list on private stdin. No PR, path, prior invocation or environment
 variable supplies it. Every worker inventories its own hypothetical squash,
 intersects this list with the current Python files and reports distinct
 parsed and shared counts. Missing inventory coverage or inconsistent
-accounting aborts the scan. A conflict or failed parse contributes no facts.
+accounting aborts the scan. The coordinator checks the worker's request
+digest against the exact base, candidate, merge base and prior blob list.
+It rejects duplicate fields, noninteger counts, incomplete checks and
+unknown blockers. A conflict or failed parse contributes no facts.
 The pool shares neither Git workspaces nor verdicts. Candidate text is
 never imported or executed during the scan.
 

@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory, TemporaryFile
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools import predict_integration as prediction  # noqa: E402
+from tools import predict_integration as prediction, queue_preflight, repository as checks  # noqa: E402
 
 WORKERS = 2
 MAX_PREPARATIONS = 4
@@ -105,8 +105,10 @@ def preflight(repo, base, row, ancestor, parsed=()):
              base, str(number), branch, head, ancestor],
             input=json.dumps(parsed or None).encode("ascii"), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             env=dict(ENV, TMPDIR=directory), cwd=repo, timeout=65, check=True)
-    outcome = json.loads(result.stdout)
+    outcome = json.loads(result.stdout, object_pairs_hook=checks.unique_object)
     prediction.check_runtime(outcome.pop("runtime"))
+    request = [[base, str(number), branch, head, ancestor], parsed["parsed"] if parsed else ()]
+    require(outcome.pop("request") == prediction.identity(request), "wrong preflight request")
     return outcome
 
 
@@ -256,18 +258,7 @@ def prepare(repo, refs, base, rows, answers, conflicts, turn, runtime, workers):
             checked = set()
             for (_, item), job in zip(batch, jobs, strict=True):
                 result = job.result()
-                if result["status"] == "checked":
-                    blobs = result.pop("blobs")
-                    require(type(blobs) is list and len(blobs) <= result["checks"]["python_files"]
-                            and all(type(oid) is str and re.fullmatch("[0-9a-f]{40}", oid) for oid in blobs)
-                            and blobs == sorted(set(blobs)), "invalid worker syntax inventory")
-                    require(result["syntax"] == dict(shared=len(shared.intersection(blobs)),
-                                                     parsed=len(set(blobs) - shared)),
-                            "inconsistent syntax work")
-                    checked.update(blobs)
-                else:
-                    require(result["status"] == "blocked" and set(result) == {"status", "reason"},
-                            "invalid preflight status")
+                checked.update(queue_preflight.validated_blobs(result, shared))
                 item["preparation"] = result
             check_refs(repo, refs)
             prediction.check_runtime(runtime)
