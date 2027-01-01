@@ -1,5 +1,7 @@
 # 0083 · Route extraction failures to the original document
 
+> **Current cross-reference.** The [I9 adapter](../../ROADMAP.md#identifier-inventory) maps [source diagnostics](0024-extraction-diagnostics.md) to a document revision. The A4–A6 labels select the underlying inspectors.
+
 ## Decision
 
 Use the [local source inspector](0024-extraction-diagnostics.md) for A4,

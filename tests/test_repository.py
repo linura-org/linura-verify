@@ -9,8 +9,8 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools"))
-import repository as repo  # noqa: E402
+sys.path.insert(0, str(ROOT))
+from tools import repository as repo  # noqa: E402
 
 
 def read(path):
@@ -162,7 +162,7 @@ class DocumentationTests(unittest.TestCase):
         self.assertEqual([x["initial_units"] for x in table.values()], [6, 4, 3, 3, 2, 1, 1])
         for bad in (self.roadmap + self.roadmap, self.roadmap.replace("30% | 6", "25% | 6"),
                     self.roadmap.replace("30% | 6", "25% | 5"),
-                    self.roadmap.replace("| B | End-to-end", "| A | End-to-end"),
+                    self.roadmap.replace("| W2 | End-to-end", "| W1 | End-to-end"),
                     self.roadmap.replace("### Delivery order", "### Other")):
             with self.assertRaises(ValueError):
                 repo.delivery_plan(bad)
@@ -176,7 +176,7 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("12 design obligations for 2 arithmetic functions", status)
         self.assertIn("21 cases and requires 7 release gates", status)
         self.assertIn("No profile and target combination has qualified", status)
-        self.assertIn("A · Rust semantics and source correspondence | 30% | 6", status)
+        self.assertIn("W1 · Rust semantics and source correspondence | 30% | 6", status)
         self.assertIn("credit.M0.T, credit.M0.S", status)
         self.assertIn("remaining.M0.D, remaining.M0.T", status)
         for name, svg in generated.items():

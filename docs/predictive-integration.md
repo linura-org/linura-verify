@@ -1,5 +1,7 @@
 # Predicting a sequence of squash merges
 
+I12 forecasts integration conflicts and build failures. Only fresh verification of the actual revisions can satisfy the [integration checks](engineering.md#status-and-evidence).
+
 Use the [local predictor](../tools/predict_integration.py) to find conflicts,
 overlapping edits and cheap integration failures while the earlier pull
 requests run through review and CI. The output is advisory. It never grants

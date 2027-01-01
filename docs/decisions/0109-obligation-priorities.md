@@ -20,12 +20,12 @@ end-to-end demonstration and a new dataset has one primary purpose.
 ## Record observed effort
 
 Add three plain lines to the PR body outside the pipeline timing bullets.
-Use the letters in the delivery table. Here the implementation advances
+Use W1–W7 from the delivery table. Here the implementation advances
 Rust correspondence and also contributes to composition and research.
 
 ```text
-Primary effort A
-Secondary effort B,E
+Primary effort W1
+Secondary effort W2,W5
 Active engineering seconds unknown
 ```
 
@@ -66,6 +66,37 @@ classifications and missing or truncated histories alongside the sample.
 The [pipeline report](../../tools/pipeline.py) retains guarded CI windows
 and queue delay estimates separately. Neither can establish engineering
 effort or an independent review.
+
+## Historical effort and validation gates
+
+Use `linura-verify.pipeline-capture/v2` for current exports. It preserves
+the exact lines and accepts either an entirely historical tuple or an
+entirely current tuple per handoff. A historical A, B, C, D, E, F or G
+in the two effort fields maps to W1, W2, W3, W4, W5, W6 or W7 respectively.
+The v2 report aggregates only the canonical keys. A secondary label
+records participation without spending the time again. Reject a mixed
+tuple, a partial projection, an unknown label or two observations of
+one handoff. If capture stops before handoff, leave the projection absent.
+
+A v1 capture with no effort rows retains the original report with no
+effort section. The optional pre-migration v1 effort rows retain A–G
+fields. A v2 report includes an effort summary even without observations.
+A v1 reader must reject a W field. Keep raw exports, the original
+planning table and the pinned version together. Roll back using that
+complete snapshot and its reader. Never edit archived rows to make
+a partial export readable. Regenerate a new report separately. Changed
+source lines have a different snapshot digest even when totals agree.
+
+The [roadmap inventory](../../ROADMAP.md#identifier-inventory) assigns
+implementation ownership. I15 measures delivery. I16 tracks review
+provenance. Neither determines when work merges. Run
+`python3 -I -B tools/identifiers.py` for a diagnostic JSON index or
+`make status` for its [human rendering](../../STATUS.md#identifier-index).
+V1–V7 refer to the unchanged validation gate names. The v1 release
+readers still require those names. Identification, collecting observations,
+evaluating requirements and authorizing a release are separate steps.
+Changes to the qualification document, M0 driver or R0 checker invalidate
+their respective inventories and pins. Recompute them for the new inputs.
 
 ## Read the evidence
 

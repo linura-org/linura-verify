@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from math import ceil
 import re
 
+from tools.identifiers import EFFORT, HISTORICAL_EFFORT
 from tools.repository import require
 from tools.throughput import distribution, oid, positive, stamp
 
@@ -141,7 +142,7 @@ def replay(pull, lines, cutoff, *, left_truncated=False, legacy=False):
                 last=previous, superseded=superseded)
 
 
-def measure(exports, pulls, start, end, samples, previous, *, parents=None):
+def measure(exports, pulls, start, end, samples, previous, *, parents=None, work_ids=False):
     """A missing history is unknown. A duplicate cannot be a second observation."""
     by_number, active = {}, []
     for row in pulls:
@@ -179,7 +180,7 @@ def measure(exports, pulls, start, end, samples, previous, *, parents=None):
         if parents is not None and number in parents:
             require(row["base"] == parents[number], "timing base differs from landed parent")
         if "effort" in entry:
-            result["effort"] = parse_effort(entry["effort"], result["times"])
+            result["effort"] = parse_effort(entry["effort"], result["times"], work_ids=work_ids)
         duplicates += repeated
         superseded += result["superseded"]
         truncated += partial
@@ -244,12 +245,12 @@ def supply(samples):
                                                 if depth else None))
 
 
-def parse_effort(lines, times):
+def parse_effort(lines, times, *, work_ids=True):
     """Literal body projection. A wall interval is only an upper bound on foreground work."""
     require(type(lines) is list and len(lines) == 3 and all(type(s) is str and len(s) <= 64 for s in lines)
             and "implementation_start" in times and "author_handoff" in times, "unbound effort observation")
-    primary = re.fullmatch(r"Primary effort ([A-G])", lines[0])
-    secondary = re.fullmatch(r"Secondary effort (none|[A-G](?:,[A-G]){0,5})", lines[1])
+    primary = re.fullmatch(r"Primary effort ([A-G]|W[1-7])", lines[0])
+    secondary = re.fullmatch(r"Secondary effort (none|[A-G](?:,[A-G]){0,5}|W[1-7](?:,W[1-7]){0,5})", lines[1])
     cost = re.fullmatch(r"Active engineering seconds (unknown|[1-9][0-9]{0,11})", lines[2])
     require(primary and secondary and cost, "invalid effort projection")
     tags = [] if secondary[1] == "none" else secondary[1].split(",")
@@ -257,7 +258,15 @@ def parse_effort(lines, times):
     seconds = None if cost[1] == "unknown" else int(cost[1])
     require(seconds is None or seconds <= times["author_handoff"] - times["implementation_start"],
             "active effort exceeds elapsed implementation")
-    return dict(primary=primary[1], secondary=tags, seconds=seconds)
+    key = primary[1]
+    if key in HISTORICAL_EFFORT:
+        require(all(v in HISTORICAL_EFFORT for v in tags), "mixed effort labels")
+        if work_ids:
+            key = HISTORICAL_EFFORT[key]
+            tags = [HISTORICAL_EFFORT[v] for v in tags]
+    else:
+        require(work_ids and key in EFFORT and all(v in EFFORT for v in tags), "unexpected effort IDs")
+    return dict(primary=key, secondary=tags, seconds=seconds)
 
 
 def allocation(timed, plan, start, end):
@@ -273,6 +282,7 @@ def allocation(timed, plan, start, end):
             missing += 1
             continue
         key = row["primary"]
+        require(key in plan and all(tag in plan for tag in row["secondary"]), "unmapped effort")
         primary[key] += 1
         secondary.update(row["secondary"])
         if row["seconds"] is None:

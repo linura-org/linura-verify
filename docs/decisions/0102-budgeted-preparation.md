@@ -1,5 +1,7 @@
 # 0102 · Budget speculative work on a single standard runner
 
+> **Current cross-reference.** I12 schedules advisory work under a bounded runner budget. [I10 measurements](0090-runner-capacity.md) describe observed capacity.
+
 ## Scheduling
 
 Keep the first two positions for the combined FIFO build. The separate

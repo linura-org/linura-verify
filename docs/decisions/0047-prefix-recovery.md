@@ -1,5 +1,7 @@
 # 0047 · Preserve the committed prefix across interrupted rollback
 
+> **Current cross-reference.** E5 specifies the recoverable prefix. [E6](0052-log-retry.md) adds the client protocol for a lost reply.
+
 The [L7 experiment](../../ROADMAP.md#workloads-beyond-arithmetic) models one append writer with ordered durable records. An atomic watermark names the number of committed records. A writer starts at a clean prefix, writes a batch in order and publishes the new watermark only after the entire batch is durable. Readers always stop at the watermark. A new batch starts only after recovery finishes.
 
 ## Claims

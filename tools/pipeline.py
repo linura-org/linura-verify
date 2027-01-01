@@ -5,12 +5,15 @@ from hashlib import sha256
 import re
 
 from tools import benchmark, repository, runner_capacity, throughput
+from tools.identifiers import HISTORICAL_EFFORT
 from tools.pipeline_timing import allocation, measure, stats, supply
 from tools.repository import require
 from tools.throughput import DAY, TARGETS, oid, positive, stamp, utc
 
 CAPTURE = "linura-verify.pipeline-capture/v1"
 REPORT = "linura-verify.pipeline/v1"
+WORK_CAPTURE = "linura-verify.pipeline-capture/v2"
+WORK_REPORT = "linura-verify.pipeline/v2"
 FIELDS = ("timings", "runners", "profiles", "forecasts")
 ACTIVE = ("implementation", "internal_review", "repair", "conflict_resolution", "synchronization",
           "head", "merge_job", "revision", "final_review", "merge")
@@ -259,7 +262,8 @@ def cycles(rows, previous, runs, selected, timed, samples):
 def summarize(data, tip, start, end, landings, pushes, by_ref, windows):
     capture = data["pipeline"]
     require(type(capture) is dict and set(capture) == {"format", "main", "end", *FIELDS}
-            and capture["format"] == CAPTURE and capture["main"] == tip and capture["end"] == utc(end),
+            and capture["format"] in (CAPTURE, WORK_CAPTURE)
+            and capture["main"] == tip and capture["end"] == utc(end),
             "different pipeline snapshot")
     for field in FIELDS:
         require(type(capture[field]) is list and len(capture[field]) <= throughput.MAX_ROWS
@@ -268,8 +272,9 @@ def summarize(data, tip, start, end, landings, pushes, by_ref, windows):
     previous = {b["pr"]: a["merged"] for a, b in zip(landings, landings[1:])}
     runs = {run["id"]: run for run in data["runs"]}
     samples = defaultdict(list)
+    work_ids = capture["format"] == WORK_CAPTURE
     timed, queue = measure(capture["timings"], data["pulls"], start, end, samples, previous,
-                           parents={item["pr"]: item["parent"] for item in landings})
+                           parents={item["pr"]: item["parent"] for item in landings}, work_ids=work_ids)
     selected, jobs, occupancy = runners(capture["runners"], runs, samples, start, end)
     advisory = forecasts(capture["forecasts"], landings, samples, start, end)
     require(not any(row["id"] in runs for row in capture["forecasts"]), "CI run reported as forecast")
@@ -287,11 +292,18 @@ def summarize(data, tip, start, end, landings, pushes, by_ref, windows):
                   necessary_wait_s={key: sum(samples[key]) if samples[key] else None
                                     for key in ("fifo_before_eligible", "preceding_main_only")},
                   external_queue_s=sum(samples["runner_queue"]) if jobs else None)
-    plan = repository.delivery_plan((repository.ROOT / "ROADMAP.md").read_text(encoding="utf-8"))
-    effort = allocation(timed, plan, start, end)
-    effort["missing_histories"] = queue["missing"]
-    effort["left_truncated_histories"] = queue["left_truncated"]
-    return dict(format=REPORT, diagnostic_only=True, repository=throughput.REPO, main=tip, effort=effort,
+    # A pre-allocation v1 export must reproduce the old report byte for byte.
+    extra = {}
+    if work_ids or any("effort" in item for item in timed.values()):
+        plan = repository.delivery_plan((repository.ROOT / "ROADMAP.md").read_text(encoding="utf-8"))
+        if not work_ids:
+            plan = {old: plan[current] for old, current in HISTORICAL_EFFORT.items()}
+        effort = allocation(timed, plan, start, end)
+        effort["missing_histories"] = queue["missing"]
+        effort["left_truncated_histories"] = queue["left_truncated"]
+        extra["effort"] = effort
+    return dict(format=WORK_REPORT if work_ids else REPORT, diagnostic_only=True,
+                repository=throughput.REPO, main=tip, **extra,
                 snapshot_sha256=sha256(benchmark.comparable(data).encode()).hexdigest(), waiting=delays,
                 concurrent_service=ratio(sum(value > 0 for value in samples["job_overlap"]),
                                          len(samples["job_overlap"])),

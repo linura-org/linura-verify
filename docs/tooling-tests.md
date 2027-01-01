@@ -1,5 +1,7 @@
 # Tooling test scheduling
 
+I10 schedules group 1 of the [offline suite](offline-schedule.md). A worker count changes execution timing while the required test inventory stays fixed.
+
 The [repository driver](../tools/repository.py) discovers the Python tests
 once for `make test`, `make design`, `make check` and `make benchmark`.
 The [scheduler](../tools/tooling_tests.py) assigns each top-level discovery

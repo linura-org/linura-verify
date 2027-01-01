@@ -1,5 +1,7 @@
 # 0091. Bind independent Codex review to the submitted revision
 
+> **Current cross-reference.** [I16](../../ROADMAP.md#identifier-inventory) concerns authentication of independent review. The [V7 independence gate](../qualification.md#4-reliability-and-performance) tests whether the minimal release can be reproduced and replayed offline without a worker or project account.
+
 ## Decision and present enforcement gap
 
 The FIFO merger requires a fresh, completed, clean independent Codex final

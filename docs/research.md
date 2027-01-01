@@ -1,6 +1,10 @@
 # Research and tool choices
 
-The proposed first experiment uses Lean 4 to check two arithmetic proofs. The other tools listed here are candidates for later experiments. Each integration must meet the same [architecture](../ARCHITECTURE.md) and [replay requirements](admission.md).
+The [M0 experiment](first-profile.md#lean-model-proofs) checks two arithmetic proofs in Lean 4. The [R0 correspondence check](decisions/0006-source-correspondence.md) applies to two exact Rust files. The tools in the comparison table are candidates for further experiments. Each integration must meet the same [architecture](../ARCHITECTURE.md) and [replay requirements](admission.md).
+
+[Track X](../ROADMAP.md#identifier-inventory) owns the study design. Start with a reproducible question (X1). For a real Rust workload (X2) or a pinned third-party crate (X3), record the exact revision and count unsupported features. Compare tools on matching claims (X4), test specification adequacy with [counterexamples](decisions/0065-specification-mutations.md) (X5) and request independent reproduction (X6). Use the existing [I1 records](real-workload-records.md) to study scaling and effectiveness (X7).
+
+Label each result proposed, implemented, measured, independently reproduced or published according to the available evidence. A second run on the same host remains a measurement. For X8, retain the input manifest, commands, results and limitations together. Cite a publication only when the corresponding artifact is available. The [release review](qualification.md#1-maturity-and-release-evidence) separately evaluates Q01–Q21 and V1–V7 for the exact support matrix.
 
 ## Proof checking and extraction
 
@@ -26,9 +30,9 @@ Before adding another backend, establish clean replay in Lean, confirm that the 
 
 ## Experiment record
 
-For each candidate publish the pinned revision, license and deployment constraints, supported features, exclusions, formal statement, translation steps, trusted dependencies, replay method, failure cases, hardware envelope and measured costs. Use the same eligible corpus and resource budget for comparative claims. Record unsupported cases in the denominator.
+For each candidate record the pinned revision, license and deployment constraints, supported features, exclusions, formal statement, translation steps, trusted dependencies, replay method, failure cases, hardware envelope and measured costs. Use the same eligible corpus and resource budget for comparative claims. Record unsupported cases in the denominator.
 
-The [scalar repeat procedure](decisions/0097-scalar-repeat.md) preserves raw Rust calls, executable identities and minimized controls for a second observer. Report missing hardware and unverified collection sites alongside disagreements.
+The [G3 scalar repeat procedure](decisions/0097-scalar-repeat.md) preserves raw Rust calls, executable identities and minimized controls for a second observer. Report missing hardware and unverified collection sites alongside disagreements.
 
 Keep an adapter experimental until it passes both its own conformance cases and the common [qualification matrix](qualification.md). If the integration needs an unapproved assumption, retain the result as a diagnostic or propose a separately reviewed profile. A new tool should remove a demonstrated limitation or reduce measured cost without weakening the requested claim.
 

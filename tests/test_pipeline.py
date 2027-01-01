@@ -408,8 +408,12 @@ class Effort(unittest.TestCase):
         self.assertEqual(prior["rolling_guarded"], after["rolling_guarded"])
         self.assertEqual(prior["queue"], after["queue"])
         self.assertNotEqual(prior["snapshot_sha256"], after["snapshot_sha256"])
-        self.assertIsNone(prior["effort"]["measured_seconds"])
-        self.assertEqual(prior["effort"]["missing_classification"], 1)
+        self.assertNotIn("effort", prior)
+        empty, _ = make_capture()
+        empty["pipeline"]["format"] = pipeline.WORK_CAPTURE
+        missing = observe(empty, history)
+        self.assertIsNone(missing["effort"]["measured_seconds"])
+        self.assertEqual(missing["effort"]["missing_classification"], 1)
         result = after["effort"]
         self.assertEqual((result["measured_seconds"], result["observed_handoffs"]), (6, 1))
         self.assertEqual(result["missing_histories"], 2)

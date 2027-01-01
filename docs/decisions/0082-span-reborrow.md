@@ -1,5 +1,7 @@
 # 0082 · Reborrow immutable spans within a parent scope
 
+> **Current cross-reference.** A11 restricts the lifetime of a child view within an [A9 shared loan](0044-shared-views.md). [A10](0084-mutable-references.md) addresses exclusive access.
+
 ## Decision
 
 [Shared views](0044-shared-views.md) permit independent loans with arbitrary release order. Add one scoped path for a different use case. A caller lends part of its current view to a helper, which may lend a smaller view to another helper. All ancestors remain readable. The newest loan must return before its parent can issue a sibling or return.

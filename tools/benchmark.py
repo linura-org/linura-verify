@@ -268,6 +268,8 @@ def validate_run(record, *, live=True):
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
+    from tools import impact
+    impact.validate(observed)
     from tools import f5
     f5.validate(observed)
     from tools import f6
@@ -294,6 +296,8 @@ def validate_run(record, *, live=True):
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
     from tools import fifo_cancellation
     fifo_cancellation.validate(observed)
+    from tools import observed_cancellation
+    observed_cancellation.validate(observed)
     from tools import queue_publication
     queue_publication.validate(observed)
     from tools import queue_schedule

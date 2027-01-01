@@ -1,5 +1,7 @@
 # P0 · Can the specification distinguish the wrong implementation?
 
+> **Current cross-reference.** In ADR 0065, P0 means the [roadmap audit of existing guarantees](../../ROADMAP.md#p0--audit-existing-guarantees). [X5](../../ROADMAP.md#identifier-inventory) covers the counterexamples and specification mutations.
+
 ## Decision
 
 Run two experiments on the existing [credit](../../lean/Arithmetic.lean) and

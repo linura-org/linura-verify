@@ -1,5 +1,7 @@
 # 0030 · Check a length-prefixed binary field
 
+> **Current cross-reference.** [A8](../../ROADMAP.md#identifier-inventory) covers the indexed reads and slice bounds below. A13 tracks the additional connection from Rust parser expressions to those semantics.
+
 The [binary parser workload](../../ROADMAP.md#workloads-beyond-arithmetic) asks whether one read can deliver exactly the declared bytes, leave the rest available to the caller and detect overflow before truncation. For example, `01 00 2a 00 00 63` yields payload `2a`, consumes three bytes and leaves `00 00 63`. Reading again yields an empty payload and leaves `63`.
 
 ## Contract

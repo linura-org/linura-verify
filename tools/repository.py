@@ -89,6 +89,7 @@ def doctor(*, replay_only=False):
     if replay_only:
         return  # The consumer checks its own inputs and needs no producer checkout.
     for path in ("README.md", "contracts/claims.json", "examples/check_design.py",
+                 "tools/identifiers.py", "tests/test_identifiers.py",
                  "tests/test_repository.py", "tests/test_arithmetic.py", "contracts/arithmetic-v1.json",
                  "tests/test_evidence.py", "tools/evidence.py", "tools/source_decision.py", "tests/test_source_decision.py",
                  "tools/portable_bundle.py", "tools/portable_checks.py", "tests/test_portable_bundle.py",
@@ -107,6 +108,7 @@ def doctor(*, replay_only=False):
                  "tools/reproduction.py", "tools/reproduction_checks.py", "tests/test_reproduction.py",
                  "tools/release_coverage.py", "tools/release_checks.py", "examples/release_coverage.py",
                  "tests/test_release_coverage.py", "lean/ReleaseCoverage.lean", "lean/ReleaseCoverageTests.lean",
+                 "tools/release_guard.py", "tests/test_release_guard.py", "docs/decisions/0104-release-gate-snapshot.md",
                  "tools/i6.py", "lean/I6.lean", "lean/I6Replay.lean", "tests/test_i6.py",
                  "tools/i7.py", "lean/I7.lean", "lean/I7Replay.lean", "lean/I7Tests.lean", "tests/test_i7.py",
                  "tools/i5.py", "examples/history.py", "tests/test_i5.py",
@@ -117,6 +119,8 @@ def doctor(*, replay_only=False):
                  "profiles/publication/handoff.rs", "lean/QueuePublication.lean", "lean/QueuePublicationTests.lean",
                  "tools/queue_publication.py", "tests/test_queue_publication.py",
                  "profiles/queue/bounded.rs", "profiles/queue/schedule.rs",
+                 "profiles/cancellation/observe.rs", "profiles/cancellation/settlement.rs",
+                 "tools/observed_cancellation.py", "tests/test_observed_cancellation.py",
                  "tools/queue_schedule.py", "tests/test_queue_schedule.py",
                  "tools/fifo_history.py", "tools/fifo_checks.py", "examples/fifo_history.py",
                  "lean/FifoHistory.lean", "lean/FifoHistoryTests.lean", "tests/test_fifo_history.py",
@@ -132,8 +136,9 @@ def doctor(*, replay_only=False):
                  "tools/log_retry.py", "lean/LogRetry.lean", "lean/LogRetryTests.lean", "tests/test_log_retry.py",
                  "tools/prefix_log.py", "lean/PrefixLog.lean", "lean/PrefixLogTests.lean", "tests/test_prefix_log.py",
                  "tools/invalidation.py", "tools/compile_inventory.py", "tests/test_invalidation.py",
+                 "tools/import_components.py", "tests/test_import_components.py",
                  "tools/storage.py", "tests/test_storage.py", "tools/q14.py", "tools/incremental.py", "tests/test_q14.py",
-                 "tests/test_q14_parallel.py",
+                 "tests/test_q14_parallel.py", "tools/impact.py", "tests/test_impact.py", "lean/Impact.lean",
                  "lean/ProofWriter.lean", "lean/SourceBridge.lean", "tools/a1.py", "tests/test_a1.py",
                  "lean/A1Entries.lean", "lean/A1Corpus.lean", "lean/A1Replay.lean", "lean/A1Proofs.lean",
                  "lean/A3Integration.lean", "lean/A3Replay.lean", "tools/a3.py", "tests/test_a3.py",
@@ -197,6 +202,7 @@ def doctor(*, replay_only=False):
                  "tests/test_pipeline.py", "docs/decisions/0103-pipeline-latency.md",
                  "tools/benchmark.py", "tools/budget.py", "tests/test_benchmark.py",
                  "tools/h5.py", "tools/h5_calibration.py", "tests/test_h5.py",
+                 "tools/h5_workers.py", "tests/test_h5_workers.py",
                  "tools/measurement_scope.py", "tests/test_measurement_scope.py",
                  "tools/runner_capacity.py", "tests/test_runner_capacity.py",
                  "tools/runner_trial.py", "tests/test_runner_trial.py", ".github/workflows/runner-trial.yml",
@@ -299,6 +305,11 @@ def check_profiles(data):
                 "Trust entries must be single-line descriptions")
 
 
+def validation_gates():
+    """Permanent human IDs in original release-policy order. Keep v1 gate names on the wire."""
+    return dict(zip(("V1", "V2", "V3", "V4", "V5", "V6", "V7"), RELEASE_GATES, strict=True))
+
+
 def check_qualification_table(text, header, labels):
     """Check the entire Markdown block so a broken row cannot truncate the inventory."""
     name = header[0]
@@ -380,6 +391,8 @@ def badge(label, value, label_width, value_width):
 
 def delivery_plan(roadmap):
     """Read the single planning table. Its values carry no operational or release authority."""
+    from tools.identifiers import EFFORT, TARGETS
+
     sections = roadmap.split("\n### Delivery order\n")
     require(len(sections) == 2, "missing or repeated delivery order")
     section = sections[1].split("\n### ", 1)[0]
@@ -388,10 +401,10 @@ def delivery_plan(roadmap):
     table = section.split(header, 1)[1].strip().split("\n\n", 1)[0].splitlines()
     require(len(table) == 8 and table[0] == "| --- | --- | ---: | ---: |", "invalid effort table")
     plan = {}
-    for key, row in zip("ABCDEFG", table[1:], strict=True):
-        match = re.fullmatch(r"\| ([A-G]) \| ([^|]+) \| ([1-9][0-9]?)% \| ([1-9][0-9]?) \|", row)
-        require(match and match[1] == key and match[2].strip() == match[2]
-                and int(match[3]) == 5 * int(match[4]), "invalid planning row")
+    for key, percent, row in zip(EFFORT, TARGETS, table[1:], strict=True):
+        match = re.fullmatch(r"\| (W[1-7]) \| ([^|]+) \| ([1-9][0-9]?)% \| ([1-9][0-9]?) \|", row)
+        require(match and match[1] == key and match[2] == EFFORT[key]
+                and int(match[3]) == percent == 5 * int(match[4]), "invalid planning row")
         plan[key] = dict(purpose=match[2], target_percent=int(match[3]), initial_units=int(match[4]))
     require(sum(v["initial_units"] for v in plan.values()) == 20
             and len({v["purpose"] for v in plan.values()}) == len(plan), "incomplete planning allocation")
@@ -432,7 +445,16 @@ def progress(data, mapping, plan):
     ]
 
 
-def outputs(data, layers, mapping):
+def outputs(data, layers, mapping, *, pages=None):
+    from tools import identifiers
+
+    if pages is None:
+        pages = documents()
+    index = identifiers.inventory(pages[ROOT / "ARCHITECTURE.md"], pages[ROOT / "ROADMAP.md"],
+                                  pages[ROOT / "docs/qualification.md"], data)
+    identifiers.check_decisions(pages, index)
+    require(index["qualification_cases"] == mapping and list(index["layers"]) == layers,
+            "changed qualification inventory")
     profiles = data["profiles"]
     lines = [
         "# Project status", "",
@@ -444,7 +466,8 @@ def outputs(data, layers, mapping):
         "[Offline decisions](docs/decisions/0008-offline-interface.md) apply only to experimental evaluation. Production qualification remains open.", "",
         f"[CI on main]({CI}?query=branch%3Amain) · [Local checks](CONTRIBUTING.md#local-checks) · "
         "[Roadmap](ROADMAP.md) · [Registry](contracts/claims.json)", "",
-        *progress(data, mapping, delivery_plan((ROOT / "ROADMAP.md").read_text(encoding="utf-8"))),
+        *progress(data, mapping, index["effort"]),
+        *identifiers.status(index),
         "## Planned claims", "",
         f"Registry revision {data['revision']}. Each ID below names one design obligation. "
         "The [specification](docs/first-profile.md#obligations-for-the-example) defines the letters. "
@@ -507,10 +530,14 @@ def check_links(root, docs):
                 require(fragment in anchors, f"{path}: broken anchor {link}")
 
 
-def check_docs(write=False):
+def documents():
     files = [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md"),
              *(ROOT / "contracts").rglob("*.md"), *(ROOT / ".github").rglob("*.md")]
-    docs = {path: path.read_text(encoding="utf-8") for path in files}
+    return {path: path.read_text(encoding="utf-8") for path in files}
+
+
+def check_docs(write=False):
+    docs = documents()
     data = read_json(ROOT / "contracts/claims.json")
     check_registry(data, docs[ROOT / "docs/first-profile.md"])
     layers, mapping = check_mapping(docs[ROOT / "ARCHITECTURE.md"], docs[ROOT / "ROADMAP.md"],
@@ -521,7 +548,7 @@ def check_docs(write=False):
     readme = docs[ROOT / "README.md"]
     require((ROOT / ".github/workflows/ci.yml").is_file()
             and f"{CI}/badge.svg?branch=main&event=push" in readme, "Missing workflow or main CI badge")
-    for relative, content in outputs(data, layers, mapping).items():
+    for relative, content in outputs(data, layers, mapping, pages=docs).items():
         path = ROOT / relative
         require(path.resolve().is_relative_to(ROOT) and not path.is_symlink(),
                 f"Unexpected generated path: {relative}")
@@ -549,7 +576,8 @@ def run_tests():
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     epilog="Use status for the identifier index and docs to check references.")
     parser.add_argument("command", choices=COMMANDS)
     parser.add_argument("--runs", type=int, help="number of complete offline benchmark runs (default 1)")
     options = parser.parse_args()
@@ -579,6 +607,7 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT))
     try:
         main()
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:

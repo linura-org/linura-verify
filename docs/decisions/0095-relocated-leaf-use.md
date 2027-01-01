@@ -1,5 +1,7 @@
 # 0095 · Recheck the load window at a simulated F6 call
 
+> **Current cross-reference.** [F7](0094-object-relocation-loading.md) revalidates the load window at use. [F6](0071-native-leaves.md) supplies the modeled leaf behavior. This modeled call is a prerequisite for F9. Full source-to-native composition remains open.
+
 ## Decision
 
 A previously checked [F6 leaf](0071-native-leaves.md) may still replay when

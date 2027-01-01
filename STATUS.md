@@ -22,13 +22,50 @@ The [delivery plan](ROADMAP.md#delivery-order) gives adaptive shares of comparab
 
 | Purpose | Target | Initial units |
 | --- | ---: | ---: |
-| A · Rust semantics and source correspondence | 30% | 6 |
-| B · End-to-end verification and composition | 20% | 4 |
-| C · Compiler, native and hardware verification | 15% | 3 |
-| D · Verifier assurance and production qualification | 15% | 3 |
-| E · Real-world experiments and comparative research | 10% | 2 |
-| F · Performance and development infrastructure | 5% | 1 |
-| G · AI-assisted proof automation | 5% | 1 |
+| W1 · Rust semantics and source correspondence | 30% | 6 |
+| W2 · End-to-end verification and composition | 20% | 4 |
+| W3 · Compiler, native and hardware verification | 15% | 3 |
+| W4 · Verifier assurance and production qualification | 15% | 3 |
+| W5 · Real-world experiments and comparative research | 10% | 2 |
+| W6 · Performance and development infrastructure | 5% | 1 |
+| W7 · AI-assisted proof automation | 5% | 1 |
+
+## Identifier index
+
+Use the [milestone table](ROADMAP.md#identifier-inventory) for scope, prerequisites and layers. The [audit](ROADMAP.md#implementation-audit) and [release policy](docs/qualification.md) record limits. This index grants no qualification.
+
+| Track | Assigned milestones |
+| --- | --- |
+| A · Rust semantics and source correspondence | A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, A15 |
+| B · Unsafe Rust, ownership and interoperability | B1, B2, B3, B4, B5, B6, B7, B8 |
+| C · Concurrency and synchronization | C1, C2, C3, C4, C5 |
+| D · Resource correctness | D1, D2, D3, D4, D5, D6, D7 |
+| E · Embedded systems, persistence and protocols | E1, E2, E3, E4, E5, E6, E7, E8 |
+| F · Compiler and binary correctness | F1, F2, F3, F4, F5, F6, F7, F8, F9 |
+| G · Hardware, devices and environment | G1, G2, G3, G4, G5 |
+| H · AI-assisted proof automation | H1, H2, H3, H4, H5 |
+| I · Integration, scalability and tooling | I1, I2, I3, I4, I5, I6, I7, I8, I9, I10, I11, I12, I13, I14, I15, I16, I17 |
+| J · Verifier assurance | J1, J2, J3, J4, J5, J6, J7, J8, J9, J10, J11, J12, J13, J14, J15, J16, J17, J18, J19 |
+| X · Experimental research and validation | X1, X2, X3, X4, X5, X6, X7, X8 |
+
+### Release evidence
+
+Use the [frozen profile and platform](ROADMAP.md#s4--release-qualification) for every activity. The [validation gates](docs/qualification.md#validation-gate-identifiers) remain pending for every configuration.
+
+- **S4.1** · Support matrix, claim scope and performance budget freeze
+- **S4.2** · Qualification cases, validation gates and independent release evidence review
+- **S4.3** · Installation, migration, rollback, recovery, operating procedures and release evidence publication
+- **S4.4** · Scoped release authorization, maintenance and suspension
+
+| Validation gate | Existing record name |
+| --- | --- |
+| V1 | Soundness regression |
+| V2 | Coverage |
+| V3 | Repeatability |
+| V4 | Containment |
+| V5 | Serviceability |
+| V6 | Recovery |
+| V7 | Independence |
 
 ## Planned claims
 
