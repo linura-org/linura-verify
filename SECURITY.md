@@ -109,6 +109,8 @@ The [A4 inspector](docs/decisions/0019-rust-extraction.md) reads a stable, dedic
 
 The [control-flow comparison](docs/decisions/0066-control-flow.md) trusts the Rust extractor and the shared graph renderer. Its typed path theorem alone cannot establish source correspondence or safe ownership.
 
+The [cold scheduler](docs/decisions/0101-cold-consumers.md) trusts the same local build coordinator and Linux process isolation as the diagnostic pool. Keep the compiler archive and staged source stable. Each CLI authenticates its own compiler inputs. A sealed archive is a temporary copy of verified bytes. A worker cannot publish an approval or supply a cached verdict.
+
 The [Q14 replay comparison](docs/q14-parallel-replay.md) trusts the local coordinator, spawned Python process and interprocess channel. Never accept a worker callback or serialized process result from an external producer. Keep the staged compiler outputs stable and private. The isolated kernels may write only their own two replay outputs.
 
 The [call graph experiment](docs/decisions/0035-call-graph-replay.md) runs rustc only on the reviewed `profiles/relay` files and prescribed edits. Keep the table projection and worker selection under consumer control. The isolated worker has the two existing replay outputs. Never reuse its images or observations as authority for another request.

@@ -227,6 +227,17 @@ def validate_run(record, *, live=True):
                 "q14.interrupted", "q14.revoked", "q14.false_result", "s4.coverage"}
     required.update(("f4.lower", "f4.controls", "f4.replay"))
     require(required <= observed.keys(), "missing baseline phase")
+    from tools import cold
+    cold.validate(record["measurements"])
+    preparation = observed.get("diagnostic.objects", {})
+    mode = preparation.get("mode")
+    require(mode in ("individual", "compiled", "restored") and mode == observed["suite"].get("diagnostic_build")
+            and type(preparation.get("objects")) is int and "digest" in preparation and
+            ((mode == "individual" and preparation["objects"] == 0 and preparation["digest"] is None)
+             or (mode != "individual" and preparation["objects"] == 4 and
+                 isinstance(preparation["digest"], str) and len(preparation["digest"]) == 64
+                 and all(c in "0123456789abcdef" for c in preparation["digest"]))),
+            "inconsistent diagnostic object preparation")
     from tools import partial_buffer
     partial_buffer.validate(observed)
     cargo = [row for row in record["measurements"] if row["phase"].startswith("cargo.")]
@@ -263,6 +274,8 @@ def validate_run(record, *, live=True):
     f6.validate(observed)
     from tools import proof_coverage
     proof_coverage.validate(observed)
+    from tools import composition_coverage
+    composition_coverage.validate(observed)
     validate_conformance(observed)
     from tools import i7
     i7.validate(observed)

@@ -92,6 +92,8 @@ class Replay(unittest.TestCase):
         self.assertFalse(any("F6" in path or "f6.py" in path for path in native.CONSUMER_INPUTS))
         with self.assertRaises(ValueError):
             f6.compare(self.images, bytes(3 * f6.PAIRS - 1), changed=False)
+        with self.assertRaisesRegex(ValueError, "incomplete F6 comparison"):
+            f6.expected_stream(dict(reversed(self.images.items())), changed=False)
 
     def test_measurement_scope(self):
         scope = dict(checker="c" * 64, parents="1" * 64, images="2" * 64, changed="3" * 64,

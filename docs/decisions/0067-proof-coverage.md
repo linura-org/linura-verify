@@ -36,3 +36,5 @@ The [benchmark](0013-replay-measurements.md) links `j.coverage.r0` to the R0 pla
 ## Limits
 
 Trust the existing replay kernels, profile definitions, build inputs and execution host as before. Report accuracy additionally depends on the diagnostic mapping from checked propositions to row names. A saved transcript cannot establish proof validity. The adapter handles only complete positive observations from these two profiles. Missing and altered evidence controls operate on in-memory diagnostic copies. Failure of an actual worker still stops the build. The experiment adds no grammar, admission rule, qualified target or proof of arbitrary statement equivalence.
+
+[Composition coverage](0098-composition-coverage.md) adds four separate records under the heading `Composition coverage`. These trace the external theorem and the original F2 exports while keeping the incompatible image separate.

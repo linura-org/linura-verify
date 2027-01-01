@@ -1,0 +1,159 @@
+"""Diagnose independent F6 target observations without trusting reported agreement."""
+
+from hashlib import sha256
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools import f6, target_evidence as target, trust  # noqa: E402
+from tools.evidence import canonical  # noqa: E402
+
+REVISION = "1" * 40
+
+
+def corpus():
+    """Independent arithmetic fixture, including raw AL on fault and saved BL."""
+    data = bytearray()
+    for entry in ("add", "sub", "wrap"):
+        for x in range(256):
+            for y in range(256):
+                result = x - y if entry == "sub" else x + y
+                status = 2 if result < 0 else int(entry == "add" and result > 255)
+                data.extend((result % 256, status, 37))
+    return bytes(data)
+
+
+class TargetEvidence(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = corpus()
+        cls.scope, cls.images = target.plan(REVISION)
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def side(self, run, kind="physical", *, data=None, **changes):
+        path, stream = self.root / (run + ".json"), self.root / (run + ".bin")
+        raw = self.data if data is None else data
+        stream.write_bytes(raw)
+        record = dict(self.scope, format=target.FORMAT, run=run * 64, target=trust.digest(run.encode()),
+                      runtime="linux-test", result=sha256(raw).hexdigest())
+        path.write_bytes(canonical(record | changes))
+        return [path, sha256(path.read_bytes()).hexdigest(), kind, trust.digest(("site" + run).encode()), stream]
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tools/target_evidence.py"), *args],
+                              capture_output=True, timeout=15)
+
+    def test_cli_binds_real_repository_workload_and_rejects_bad_record(self):
+        result = self.cli("scope", REVISION)
+        self.assertEqual((result.returncode, result.stdout), (0, canonical(self.scope)))
+        inputs = f6.checker_inputs(ROOT)
+        self.assertEqual(inputs["lean/F6.lean"], (ROOT / "lean/F6.lean").read_bytes())
+        self.assertIn("lean/F6Corpus.lean", inputs)
+        first, repeat = self.side("a"), self.side("b")
+        result = self.cli("compare", REVISION, *first, *repeat)
+        self.assertEqual(result.returncode, 5)
+        report = json.loads(result.stdout)
+        self.assertTrue(report["match"])
+        self.assertFalse(report["gaps"])
+        self.assertTrue(report["diagnostic_only"])
+        self.assertEqual(report["qualification"], "INCONCLUSIVE")
+        self.assertFalse(report["hardware_authenticated"] or report["portability_established"])
+        self.assertEqual(report["scope"], self.scope)
+        repeat[0].write_bytes(b"{}\n")
+        for args in ((*first, *repeat), (*first, *repeat[:-1])):
+            bad = self.cli("compare", REVISION, *args)
+            self.assertEqual((bad.returncode, bad.stdout), (2, b""))
+            self.assertNotIn(b"Traceback", bad.stderr)
+
+    def test_matching_records_require_independent_targets_hosts_and_runs(self):
+        first, repeat = self.side("a"), self.side("b")
+        for other in (first, [*repeat[:3], first[3], repeat[4]],
+                      self.side("c", target=trust.digest(b"a"))):
+            with self.assertRaisesRegex(ValueError, "identities are not independent"):
+                target.compare(REVISION, first, other)
+        record = json.loads(repeat[0].read_bytes())
+        repeat[0].write_bytes(canonical(dict(record, run="a" * 64)))
+        repeat[1] = trust.digest(repeat[0].read_bytes())
+        with self.assertRaisesRegex(ValueError, "identities are not independent"):
+            target.compare(REVISION, first, repeat)
+        for revision in ("main", "0" * 40, "a" * 10, True):
+            with self.assertRaisesRegex(ValueError, "invalid revision identity"):
+                target.compare(revision, first)
+
+    def test_changed_pins_and_result_are_visible(self):
+        old = {field: "9" * len(value) for field, value in self.scope.items()}
+        damaged = self.data[:-1] + b"\0"
+        report = target.compare(REVISION, self.side("a"), self.side("b", "simulation", runtime="emu",
+                                                                   data=damaged, **old))
+        self.assertFalse(report["match"])
+        for field in (*self.scope, "physical_unconfirmed"):
+            self.assertIn(dict(side="repeat", field=field), report["gaps"])
+        self.assertIn(dict(field="runtime"), report["gaps"])
+        self.assertEqual(report["observations"]["repeat"]["reported_kind"], "simulation")
+        self.assertEqual(report["observations"]["repeat"]["runtime"], "emu")
+        fault = dict(entry="wrap", x=255, y=255, lane="bl", first=37, second=0)
+        self.assertIn(dict(field="result", difference=fault), report["gaps"])
+        self.assertIn(dict(side="repeat", field="oracle", difference=fault), report["gaps"])
+
+    def test_identical_wrong_results_do_not_mask_a_missing_borrow(self):
+        offset = (65536 + 1) * 3 + 1
+        wrong = self.data[:offset] + b"\0" + self.data[offset+1:]
+        report = target.compare(REVISION, self.side("a", data=wrong), self.side("b", data=wrong))
+        self.assertFalse(report["match"])
+        fault = dict(entry="sub", x=0, y=1, lane="dl", first=2, second=0)
+        self.assertEqual(report["gaps"], [dict(side=s, field="oracle", difference=fault)
+                                          for s in ("first", "repeat")])
+
+    def test_absence_and_unconfirmed_collection_remain_gaps(self):
+        report = target.compare(REVISION, self.side("a", "unverified"))
+        self.assertFalse(report["match"])
+        self.assertEqual(report["gaps"], [dict(side="first", field="physical_unconfirmed"),
+                                          dict(field="repeat_unavailable")])
+
+    def test_consumer_pins_and_strict_file_and_scope_limits(self):
+        first = self.side("a")
+        for slot, bad in ((1, "f" * 64), (2, "virtual"), (3, "site"), (4, first[0])):
+            with self.subTest(slot=slot), self.assertRaises(ValueError):
+                target.read([*first[:slot], bad, *first[slot+1:]])
+        for bad in (self.data[:-1], self.data + b"\0", self.data[::-1]):
+            first[4].write_bytes(bad)
+            with self.assertRaisesRegex(ValueError, "wrong F6 stream"):
+                target.read(first)
+        for change in (dict(runtime=" "), dict(runtime="a" * 129), dict(runtime=True), dict(extra=False),
+                       dict(artifact="abc"), dict(host="a" * 64), dict(format="other"), dict(result=False)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                target.read(self.side("b", **change))
+        for raw in (b" " * target.LIMIT + b"\n", b'{"a":1,"a":2}\n', b"[" * 1500 + b"]" * 1500 + b"\n",
+                    b"\xff\n", first[0].read_bytes() + b"\n"):
+            first[0].write_bytes(raw)
+            first[1] = trust.digest(raw)
+            with self.assertRaises(ValueError):
+                target.read(first)
+
+    def test_redirected_files_are_rejected(self):
+        for slot in (0, 4):
+            first = self.side("a")
+            link = self.root / ("link" + str(slot))
+            link.symlink_to(first[slot])
+            first[slot] = link
+            with self.assertRaises(ValueError):
+                target.read(first)
+
+    def test_scope_is_rechecked_after_comparison(self):
+        plans = [(self.scope, self.images), (dict(self.scope, workload="c" * 64), self.images)]
+        with patch.object(target, "plan", side_effect=plans), self.assertRaisesRegex(ValueError, "scope changed"):
+            target.compare(REVISION, self.side("a"))
+
+
+if __name__ == "__main__":
+    unittest.main()

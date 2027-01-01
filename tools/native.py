@@ -120,13 +120,41 @@ def bootstrap():
         download.replace(dest)
 
 
-def extract_lean(out, lean, digest, archive):
-    staged = out / archive
-    with staged.open("xb") as copy:
-        verify_archive(archive_path(archive), digest, copy)
-    subprocess.run(["tar", "--zstd", "-xf", archive, "--no-same-owner"], cwd=out,
-                   env={"PATH": "/usr/bin:/bin"}, check=True, timeout=180, stdout=2)
-    staged.unlink()
+REPLAY_TOOLCHAIN = ("4.37.1", "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1")
+
+
+def replay_members(lean, digest):
+    """Pinned Linux interpreter, shared libraries and complete module environments."""
+    if (lean, digest) != REPLAY_TOOLCHAIN:
+        return []
+    root = f"lean-{lean}-linux"
+    return ["--wildcards", "--wildcards-match-slash", f"{root}/bin/lean",
+            f"{root}/lib/lean/*.olean*", f"{root}/lib/lean/*.ir*",
+            f"{root}/lib/lean/libInit_shared.so",
+            f"{root}/lib/lean/libleanshared*.so"]
+
+
+def extract_lean(out, lean, digest, archive, *, consumer=False):
+    members = replay_members(lean, digest) if consumer else []
+    options = dict(cwd=out, env={"PATH": "/usr/bin:/bin"}, check=True, timeout=180, stdout=2)
+    if members and hasattr(os, "memfd_create"):
+        import fcntl
+
+        # No pathname shared with tar. Seal the exact stream that passed
+        # verification. Release the anonymous file before running Lean.
+        flags = os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING
+        with os.fdopen(os.memfd_create("lean-archive", flags), "w+b") as copy:
+            verify_archive(archive_path(archive), digest, copy)
+            copy.seek(0)
+            fcntl.fcntl(copy, fcntl.F_ADD_SEALS, fcntl.F_SEAL_SEAL | fcntl.F_SEAL_WRITE
+                        | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK)
+            subprocess.run(["tar", "--zstd", "-xf", "-", "--no-same-owner", *members], stdin=copy, **options)
+    else:
+        staged = out / archive
+        with staged.open("xb") as copy:
+            verify_archive(archive_path(archive), digest, copy)
+        subprocess.run(["tar", "--zstd", "-xf", archive, "--no-same-owner", *members], **options)
+        staged.unlink()
     return out / f"lean-{lean}-linux" / "bin" / "lean"
 
 
@@ -593,164 +621,11 @@ def check_source_output(output, *, planning):
     return plans
 
 
-def check_interface(root, env, packet, plans):
-    """Exercise the public CLI in the same producer-free checkout as the build commands."""
-    from tools import evidence, verification
-    from tools.benchmark import phase
-
-    def call(*args):
-        return run_tool([sys.executable, "-I", "-B", "tools/verify.py", *args, "--json"],
-                        env=env, cwd=root, timeout=600, limit=evidence.MAX_RECORD)
-
-    supplied = root / "reviewed.json"
-    original = read_packet(packet)
-    packet.rename(supplied)
-    try:
-        context = dict(plan=verification._plan_id(plans), entries=len(plans),
-                       goals=sum(len(p["graph"]["nodes"]) for p in plans.values()))
-        with phase("r0.plan", **context):
-            planned = call("plan")
-        (root / "plan.json").write_bytes(planned)
-        context.update(packet=sha256(original).hexdigest(), proof_bytes=len(original))
-        with phase("r0.direct_store", **context) as details:
-            checked = call("replay", "--packet", supplied.name, "--expect-plan", "plan.json", "--store", "evidence")
-            details["manifest_bytes"] = len(checked)
-        saved = root / "evidence" / storage.manifest_name(checked)
-        repository.require(saved.read_bytes() == checked, "stored manifest differs from replay")
-        from tools import portable_checks
-        transported = portable_checks.prepare(verification.inspect_snapshot(saved), original)
-        supplied.unlink()
-        with phase("r0.stored", **context, manifest_bytes=len(checked)):
-            restored = call("replay", "--from-store", str(saved.relative_to(root)))
-            repository.require(restored == checked, "stored and direct cold replay differ")
-        fresh = json.loads(restored, object_pairs_hook=repository.unique_object)
-        portable_checks.check(transported, fresh, original, plans)
-        print("Stored and direct cold replay agree without the producer or original packet.", flush=True)
-        from tools import reproduction_checks
-        reproduction_checks.exercise(checked, restored, original, context)
-        from tools import trust_checks
-
-        trust_checks.recover(root, call, saved, context)
-        repository.require(not packet.exists(), "replay installed or generated a packet")
-    finally:
-        if supplied.exists():
-            supplied.rename(packet)
-        else:
-            publish_packet(packet, original)
-    (root / "replay.json").write_bytes(checked)
-    for operation in ("plan", "replay"):
-        snapshot = verification.inspect_snapshot(root / f"{operation}.json")
-        repository.require(snapshot["operation"] == operation and snapshot["plans"] == plans,
-                           "CLI and build plans differ")
-    for args in (("explain", "replay.json"), ("diff", "plan.json", "replay.json")):
-        expected = getattr(verification, args[0])(*(root / name for name in args[1:]))
-        repository.require(call(*args) == evidence.canonical(expected), "CLI and library reports differ")
-    from tools import i4, i5
-    i4.check_interface(root, call)
-    i5.check_interface(root, call)
-    print("Offline CLI matched the library and replayed an explicit packet against the saved plan.", flush=True)
-    copy_inputs(root, ("ARCHITECTURE.md", "ROADMAP.md", "docs/qualification.md"))
-    try:
-        call("qualify", "--expect-plan", "plan.json", "--from-store", str(saved.relative_to(root)))
-    except subprocess.CalledProcessError as exc:
-        repository.require(exc.returncode == verification.STATUS["INCONCLUSIVE"]
-                           and exc.output == evidence.canonical(verification.qualification_gaps(snapshot)),
-                           "incorrect qualification report")
-        print("Qualification withheld after fresh replay.", flush=True)
-    else:
-        raise ValueError("experimental replay incorrectly qualified")
-
-    # Change a shared input without changing the arithmetic. The old manifest
-    # must fail before replay, but the proof bytes remain useful in a fresh run.
-    cases = root / "contracts/source-cases.json"
-    prior = cases.read_bytes()
-    try:
-        cases.write_bytes(prior + b"\n")
-        try:
-            call("replay", "--from-store", str(saved.relative_to(root)))
-        except subprocess.CalledProcessError as exc:
-            error = dict(format=verification.FORMAT, operation="error", reason="PLAN_MISMATCH")
-            repository.require(exc.returncode == 2 and exc.output == evidence.canonical(error),
-                               "stored replay failed outside the plan check")
-        else:
-            raise ValueError("stale replay passed")
-        revised = root / "revised.json"
-        revised.write_bytes(call("replay", "--store", "evidence"))
-        changes = verification.diff(saved, revised)["entries"]
-        portable_checks.reject_stale(transported, verification.inspect_snapshot(revised), original)
-        for entry in ENTRIES:
-            repository.require(set(changes[entry]["invalidated"]) == set(plans[entry]["statements"]),
-                               "partial invalidation of shared input")
-        repository.require(len(list(saved.parent.glob("proof-*.json"))) == 1 and saved.read_bytes() == checked,
-                           "identical proof duplicated or history changed")
-        print("Shared input changed. Both graphs rechecked with one stored proof.", flush=True)
-    finally:
-        cases.write_bytes(prior)
-
-
 def cold_replay(data):
-    """Run both public consumers after discarding all producer and compiler output."""
-    from tools.benchmark import phase
+    """Load scheduling only in the build. Cold consumers never import it."""
+    from tools import cold
 
-    with TemporaryDirectory(prefix="linura-consumer-") as work:
-        root = Path(work).resolve()
-        inputs = [*DRIVER_INPUTS, *(f"lean/{module}.lean" for module in CONSUMER)]
-        copy_inputs(root, inputs)
-        publish_packet(root / "target" / PACKET.name, data)
-        cli = [sys.executable, "-I", "-B", "tools/repository.py"]
-        env = {"HOME": str(Path.home()), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
-        with phase("m0.cold", packet=sha256(data).hexdigest(), proof_bytes=len(data)):
-            run_tool([*cli, "verify"], env=env, cwd=root, timeout=600)
-        copy_inputs(root, SOURCE_INPUTS)
-        absent = ("tools/benchmark.py", "tools/workgroup.py", "tools/platform_checks.py",
-                  "lean/Workgroup.lean", "lean/LaunchUse.lean", "lean/LaunchReplay.lean")
-        repository.require(all(not (root / name).exists() for name in absent),
-                           "cold source replay depends on G1 or measurement tools")
-        env.update({key: os.environ[key] for key in ("PATH", "RUSTUP_HOME") if key in os.environ})
-        # Planning needs neither a packet nor the proof producer. Compare the
-        # two public paths as a regression only. Console output is never proof.
-        packet = root / "target" / PACKET.name
-        packet.unlink()
-
-        def exercise(command):
-            output = run_tool([*cli, command], env=env, cwd=root, timeout=600, limit=256 * 1024)
-            print(output.decode("utf-8"), end="", flush=True)
-            plan = check_source_output(output, planning=command == "plan-source")
-            line, = (line for line in output.splitlines() if line.startswith(b"R0 plan "))
-            return plan, line
-
-        planned, original = exercise("plan-source")
-        publish_packet(packet, data)
-        from tools import verification
-        with phase("r0.cold", packet=sha256(data).hexdigest(), proof_bytes=len(data),
-                   plan=verification._plan_id(planned)):
-            _, replayed = exercise("verify-source")
-            repository.require(replayed == original, "standalone and replay plans differ")
-
-        check_interface(root, env, packet, planned)
-
-        # The very same proof packet must not authorize a changed, false
-        # contract. Only alter the disposable consumer's copy.
-        path = root / "contracts/source-cases.json"
-        changed = repository.read_json(path, integer_only=True)
-        row = changed["remaining"][0]
-        row[2] = (row[2] + 1) % 256
-        path.write_text(json.dumps(changed), encoding="ascii")
-        try:
-            run_tool([*cli, "verify-source"], env=env, cwd=root, timeout=600, limit=256 * 1024,
-                     capture_errors=True)
-        except subprocess.CalledProcessError as exc:
-            output = exc.output or b""
-            revised = check_source_output(output, planning=True)["remaining"]
-            repository.require(b"unproved remaining clause" in output
-                               and revised["request"]["contract"] != planned["remaining"]["request"]["contract"]
-                               and revised["statements"]["F"]["cases"] == changed["remaining"]
-                               and b"R0 correspondence " not in output
-                               and b"R0 evaluations " not in output and b"ACCEPTED" not in output,
-                               "changed contract failed outside the clause check or leaked a decision")
-            print("Changed remaining contract rejected without a source decision.", flush=True)
-        else:
-            raise ValueError("wrong required result passed source replay")
+    cold.exercise(data)
 
 
 def check_version(tool, expected, env, cwd):
@@ -765,10 +640,15 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
     repository.require(expected_plans is None or command == "verify-source", "unexpected plan constraint")
     with TemporaryDirectory(prefix="linura-verify-") as work:
         out = Path(work).resolve()
-        if command != "plan-source":
+
+        def fresh_lean():
             lean, digest, archive = lean_pin()
-            compiler = extract_lean(out, lean, digest, archive)
+            compiler = extract_lean(out, lean, digest, archive, consumer=command in ("verify", "verify-source"))
             check_version(compiler, f"Lean (version {lean},", {"PATH": "/usr/bin:/bin"}, out)
+            return compiler
+
+        if command not in ("plan-source", "verify-source"):
+            compiler = fresh_lean()
         if command in ("proofs", "verify"):
             proof_commands(compiler, ROOT / "lean", out, command)
             return
@@ -809,6 +689,10 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
                           f"Required results [x, y, output] {item['statements']['F']['cases']}", flush=True)
             if command == "plan-source":
                 return plans, None
+            # Reject a stale plan before staging a compiler. Every eligible
+            # attempt still authenticates the full archive before extraction.
+            compiler = fresh_lean()
+            check_snapshot(root, snapshot)
             path = PACKET if packet_path is None else packet_path
             report = proof_commands(compiler, root / "lean", out, command, build=build, packet_path=path)
             results = source_decision.complete(root, plans, read_packet(path), report, checker, HOST, ENTRIES)
