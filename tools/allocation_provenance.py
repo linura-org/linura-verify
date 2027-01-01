@@ -140,3 +140,59 @@ def validate_controls():
             continue
         _fail(f"control accepted: {name}")
     return True
+
+
+def audit_handles(events):
+    """Refine a single owner's prefix with generations and linear alias names.
+
+    Every triple carries the *input* generation (zero before creation).
+    The last field is a fresh serial, a prior serial, a size or zero on drop.
+    The original audit remains responsible for allocation state and sizes.
+    """
+    if type(events) is not tuple or not 1 <= len(events) <= MAX_EVENTS:
+        _fail("invalid trace type or length")
+    projected = []
+    readers = set()
+    writer = None
+    issued = epoch = 0
+    closed = False
+    for index, event in enumerate(events):
+        if (type(event) is not tuple or len(event) != 3 or type(event[0]) is not str
+                or type(event[1]) is not int or type(event[2]) is not int):
+            _fail("malformed handle event")
+        op, generation, arg = event
+        if closed or generation != epoch or (op == "alloc") != (index == 0):
+            _fail("inactive or stale allocation")
+        if op in ("alloc", "grow", "drop"):
+            if readers or writer is not None:
+                _fail("owner with live handles")
+            if op == "drop":
+                if arg != 0:
+                    _fail("unexpected drop argument")
+                closed = True
+                item = ("release", "buf", "owner")
+            else:
+                epoch += 1
+                item = ("alloc" if op == "alloc" else "realloc", "buf", arg)
+        elif op in ("share", "borrow"):
+            if arg != issued + 1 or writer is not None or (op == "borrow" and readers):
+                _fail("nonfresh or conflicting handle")
+            issued += 1
+            if op == "share":
+                readers.add(arg)
+                item = ("shared", "buf")
+            else:
+                writer = arg
+                item = ("mutable", "buf")
+        elif op == "finish" and arg in readers:
+            readers.remove(arg)
+            item = ("release", "buf", "shared")
+        elif op == "write" and arg == writer:
+            item = ("write", "buf")
+        elif op == "close" and arg == writer:
+            writer = None
+            item = ("release", "buf", "mutable")
+        else:
+            _fail("unknown operation or inactive handle")
+        projected.append(item)
+    return audit(tuple(projected))["buf"]

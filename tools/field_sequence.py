@@ -46,9 +46,9 @@ def cases():
     yield 33, nested
 
 
-def observe(depth, data, *, reset=False, ignore=False):
+def logical(depth, data, *, reset=False, ignore=False):
     """Use mathematical offsets into a single array and explicit upper bounds."""
-    records = bytearray()
+    fields = []
 
     def scan(level, pos, limit):
         while pos < limit:
@@ -60,8 +60,7 @@ def observe(depth, data, *, reset=False, ignore=False):
                 return 1, level, pos
             if end > limit:
                 return 2, level, pos
-            records.extend((3, level))
-            records.extend(pos.to_bytes(4, "little") + size.to_bytes(2, "little"))
+            fields.append((level, pos, size))
             if level:
                 fault = scan(level - 1, pos + 2, end)
                 if fault and not ignore:
@@ -70,8 +69,18 @@ def observe(depth, data, *, reset=False, ignore=False):
         return None
 
     tag, level, pos = scan(depth, 0, len(data)) or (4, 0, len(data))
+    return fields, (tag, level, 0 if reset and tag != 4 else pos)
+
+
+def observe(depth, data, *, reset=False, ignore=False):
+    """Serialize the independent oracle without consulting the candidate readers."""
+    fields, (tag, level, pos) = logical(depth, data, reset=reset, ignore=ignore)
+    records = bytearray()
+    for remaining, offset, size in fields:
+        records.extend((3, remaining))
+        records.extend(offset.to_bytes(4, "little") + size.to_bytes(2, "little"))
     records.extend((tag, level))
-    records.extend((0 if reset and tag != 4 else pos).to_bytes(4, "little"))
+    records.extend(pos.to_bytes(4, "little"))
     return bytes(records)
 
 
@@ -150,9 +159,10 @@ def exercise(compiler, root, work, run):
         require(debug == optimized == answer, "sequence parser mismatch")
         require(path.read_bytes() == data and unit.read_bytes() == code and field.read_bytes() == files["field.rs"],
                 "sequence inputs changed")
+        return debug
 
     with phase("sequence.rust", **scope):
-        check(source, expected)
+        original = check(source, expected)
         binary = work / "tests"
         run("rustc", "--edition=2024", "--target", native.HOST, "--test", work / "__driver.rs",
             "-o", binary, cwd=work)
@@ -162,9 +172,12 @@ def exercise(compiler, root, work, run):
     from tools import linked_scanner
     linked_scanner.exercise(files, subject, work, stage, build, execute, run)
     with phase("sequence.controls", **scope):
+        compared = []
         for code, answer in zip(controls(source), (reset, ignore), strict=True):
             require(answer != expected, "ineffective sequence control")
-            check(code, answer)
+            compared.append(check(code, answer))
+    from tools import scan_adequacy
+    scan_adequacy.exercise(source, scope, data, original, compared, check, work, stage, execute)
     from tools import result_patterns
     result_patterns.exercise(files, subject, work, stage, build, execute, run, data, expected)
     require(a4.read_crate(folder) == files and all((native.ROOT / p).read_bytes() == raw for p, raw in inputs.items()),
