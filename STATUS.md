@@ -6,6 +6,30 @@
 
 [CI on main](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml?query=branch%3Amain) · [Local checks](CONTRIBUTING.md#local-checks) · [Roadmap](ROADMAP.md) · [Registry](contracts/claims.json)
 
+## Progress and evidence
+
+The registry names 12 design obligations for 2 arithmetic functions. The qualification plan assigns 21 cases and requires 7 release gates. No profile and target combination has qualified.
+
+| Question | Evidence and remaining limit |
+| --- | --- |
+| What has checked source coverage? | Run `make check`. The [six coverage views](docs/decisions/0067-proof-coverage.md) report matched obligations, missing bridges and excluded layers. Read the R0 progress counts only for that replay. Native execution remains outside R0. |
+| Which paths need a bridge? | The [implementation audit](ROADMAP.md#implementation-audit) separates model proofs and Rust comparisons. Prioritize parser, nested sequence and buffer correspondence before claiming complete source paths. |
+| What replays independently? | Run `make proofs`, then `make verify` and `make verify-source` offline. Compare [trust paths](docs/decisions/0068-trust-paths.md) and retained assumptions. Independent clean-host reproduction and release evidence are separate. |
+| What has been reproduced? | Use the [experiment record](docs/research.md#experiment-record) for external workloads, held-out revisions and matched comparisons. A completed external study with two alternatives remains open. |
+| How is development progressing? | Measure [effort and verified throughput](docs/decisions/0109-obligation-priorities.md) on the same captured window. Missing measurements remain unknown. Throughput cannot establish a stronger claim. |
+
+The [delivery plan](ROADMAP.md#delivery-order) gives adaptive shares of comparable effort. These targets are independent of PR volume and merge order.
+
+| Purpose | Target | Initial units |
+| --- | ---: | ---: |
+| A · Rust semantics and source correspondence | 30% | 6 |
+| B · End-to-end verification and composition | 20% | 4 |
+| C · Compiler, native and hardware verification | 15% | 3 |
+| D · Verifier assurance and production qualification | 15% | 3 |
+| E · Real-world experiments and comparative research | 10% | 2 |
+| F · Performance and development infrastructure | 5% | 1 |
+| G · AI-assisted proof automation | 5% | 1 |
+
 ## Planned claims
 
 Registry revision 2. Each ID below names one design obligation. The [specification](docs/first-profile.md#obligations-for-the-example) defines the letters. R0 requires all M0 claims for the same function plus B. The dependencies column lists direct prerequisites. Pending refers to release qualification.

@@ -156,12 +156,27 @@ class DocumentationTests(unittest.TestCase):
             with self.subTest(link=link), self.assertRaisesRegex(ValueError, "broken"):
                 repo.check_links(ROOT, {path: f"[link]({link})"})
 
+    def test_delivery_mix_is_adaptive_but_complete(self):
+        table = repo.delivery_plan(self.roadmap)
+        self.assertEqual([x["target_percent"] for x in table.values()], [30, 20, 15, 15, 10, 5, 5])
+        self.assertEqual([x["initial_units"] for x in table.values()], [6, 4, 3, 3, 2, 1, 1])
+        for bad in (self.roadmap + self.roadmap, self.roadmap.replace("30% | 6", "25% | 6"),
+                    self.roadmap.replace("30% | 6", "25% | 5"),
+                    self.roadmap.replace("| B | End-to-end", "| A | End-to-end"),
+                    self.roadmap.replace("### Delivery order", "### Other")):
+            with self.assertRaises(ValueError):
+                repo.delivery_plan(bad)
+
     def test_generated_inventory(self):
         data = repo.read_json(ROOT / "contracts/claims.json")
         generated = repo.outputs(data, *self.mapping())
         self.assertEqual(generated, repo.outputs(data, *self.mapping()))
         status = generated.pop("STATUS.md")
         self.assertEqual(12, status.count("| Pending |"))
+        self.assertIn("12 design obligations for 2 arithmetic functions", status)
+        self.assertIn("21 cases and requires 7 release gates", status)
+        self.assertIn("No profile and target combination has qualified", status)
+        self.assertIn("A · Rust semantics and source correspondence | 30% | 6", status)
         self.assertIn("credit.M0.T, credit.M0.S", status)
         self.assertIn("remaining.M0.D, remaining.M0.T", status)
         for name, svg in generated.items():

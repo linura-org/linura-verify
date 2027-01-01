@@ -44,7 +44,7 @@ or forecast samples explicitly when a full export would exceed that limit.
 
 | Array | Projection |
 | --- | --- |
-| `timings` | One object per observed pull with integer `number` and `events`, the ordered list of literal timing bullets from its body. |
+| `timings` | One object per observed pull with integer `number` and `events`, the ordered list of literal timing bullets from its body. The optional [effort](0109-obligation-priorities.md#record-observed-effort) projection preserves three descriptive lines separately. |
 | `runners` | Selected entries of `runs` from the [standard runner capture](0090-runner-capacity.md). Include every required job and step for each selected successful run. Match the attempt, revision, branch, status and clocks to `runs.json`. |
 | `profiles` | One object per instrumented job with numeric `job` ID, `objects`, `fallback`, `comparison`, `cold_ms`, `integration_ms` and `pressure_waits`. Use null for individual unknowns. |
 | `forecasts` | One object per selected FIFO workflow run with `id`, `attempt`, `base` from head SHA, `started_at` from run start, `updated_at`, `conclusion`, `result` and `pair`. Include only completed in-window runs against observed main commits. |

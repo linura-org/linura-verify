@@ -378,6 +378,60 @@ def badge(label, value, label_width, value_width):
 """
 
 
+def delivery_plan(roadmap):
+    """Read the single planning table. Its values carry no operational or release authority."""
+    sections = roadmap.split("\n### Delivery order\n")
+    require(len(sections) == 2, "missing or repeated delivery order")
+    section = sections[1].split("\n### ", 1)[0]
+    header = "| Effort | Primary purpose | Target | Initial units |"
+    require(roadmap.count(header) == 1 and header in section, "missing or repeated effort plan")
+    table = section.split(header, 1)[1].strip().split("\n\n", 1)[0].splitlines()
+    require(len(table) == 8 and table[0] == "| --- | --- | ---: | ---: |", "invalid effort table")
+    plan = {}
+    for key, row in zip("ABCDEFG", table[1:], strict=True):
+        match = re.fullmatch(r"\| ([A-G]) \| ([^|]+) \| ([1-9][0-9]?)% \| ([1-9][0-9]?) \|", row)
+        require(match and match[1] == key and match[2].strip() == match[2]
+                and int(match[3]) == 5 * int(match[4]), "invalid planning row")
+        plan[key] = dict(purpose=match[2], target_percent=int(match[3]), initial_units=int(match[4]))
+    require(sum(v["initial_units"] for v in plan.values()) == 20
+            and len({v["purpose"] for v in plan.values()}) == len(plan), "incomplete planning allocation")
+    return plan
+
+
+def progress(data, mapping, plan):
+    """Generated inventory and evidence pointers. Never extrapolate release status from counts."""
+    functions = len(data["functions"])
+    obligations = sum(len(p["claims"]) for p in data["profiles"].values()) * functions
+    cases = sum(map(len, mapping.values()))
+    return [
+        "## Progress and evidence", "",
+        f"The registry names {obligations} design obligations for {functions} arithmetic functions. "
+        f"The qualification plan assigns {cases} cases and requires {len(RELEASE_GATES)} release gates. "
+        "No profile and target combination has qualified.", "",
+        "| Question | Evidence and remaining limit |", "| --- | --- |",
+        "| What has checked source coverage? | Run `make check`. The [six coverage views]"
+        "(docs/decisions/0067-proof-coverage.md) report matched obligations, missing bridges and excluded "
+        "layers. Read the R0 progress counts only for that replay. Native execution remains outside R0. |",
+        "| Which paths need a bridge? | The [implementation audit](ROADMAP.md#implementation-audit) "
+        "separates model proofs and Rust comparisons. Prioritize parser, nested sequence and buffer "
+        "correspondence before claiming complete source paths. |",
+        "| What replays independently? | Run `make proofs`, then `make verify` and `make verify-source` "
+        "offline. Compare [trust paths](docs/decisions/0068-trust-paths.md) and retained assumptions. "
+        "Independent clean-host reproduction and release evidence are separate. |",
+        "| What has been reproduced? | Use the [experiment record](docs/research.md#experiment-record) "
+        "for external workloads, held-out revisions and matched comparisons. A completed external "
+        "study with two alternatives remains open. |",
+        "| How is development progressing? | Measure [effort and verified throughput]"
+        "(docs/decisions/0109-obligation-priorities.md) on the same captured window. Missing measurements "
+        "remain unknown. Throughput cannot establish a stronger claim. |", "",
+        "The [delivery plan](ROADMAP.md#delivery-order) gives adaptive shares of comparable effort. "
+        "These targets are independent of PR volume and merge order.", "",
+        "| Purpose | Target | Initial units |", "| --- | ---: | ---: |",
+        *(f"| {key} · {row['purpose']} | {row['target_percent']}% | {row['initial_units']} |"
+          for key, row in plan.items()), "",
+    ]
+
+
 def outputs(data, layers, mapping):
     profiles = data["profiles"]
     lines = [
@@ -390,6 +444,7 @@ def outputs(data, layers, mapping):
         "[Offline decisions](docs/decisions/0008-offline-interface.md) apply only to experimental evaluation. Production qualification remains open.", "",
         f"[CI on main]({CI}?query=branch%3Amain) · [Local checks](CONTRIBUTING.md#local-checks) · "
         "[Roadmap](ROADMAP.md) · [Registry](contracts/claims.json)", "",
+        *progress(data, mapping, delivery_plan((ROOT / "ROADMAP.md").read_text(encoding="utf-8"))),
         "## Planned claims", "",
         f"Registry revision {data['revision']}. Each ID below names one design obligation. "
         "The [specification](docs/first-profile.md#obligations-for-the-example) defines the letters. "

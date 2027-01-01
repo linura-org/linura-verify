@@ -8,12 +8,14 @@ Run [continuous experimental validation](ARCHITECTURE.md#continuous-experimental
 
 ## Implementation audit
 
+Read each row within its stated domain. A design lists a requirement. An implementation provides executable code. An experiment records observations. A machine-checked proof establishes only its statement. Rust correspondence also needs a binding to the exact source, configuration and semantics. Consumer replay without the producer differs from a second team reproducing the result on a clean host. Only the [release gates](docs/qualification.md#4-reliability-and-performance) can qualify a declared combination after independent review. Use the [generated status](STATUS.md) to find inventories and measurement commands.
+
 | Area | Evidence in the repository | Limit and next step |
 | --- | --- | --- |
 | S0 · Records and build | [Two encoders](tests/test_evidence.py) check the v1 vectors. [CI](.github/workflows/ci.yml) provisions tools, then runs the build without network access. | The [portable transport](docs/decisions/0076-portable-bundle-evolution.md) compares migrated v1 candidates against fresh R0 replay. [Local policy migration](docs/decisions/0010-local-trust.md) remains separate. General archive interoperability is open. |
 | A, B · Owned elements | [Transfer and cleanup](docs/decisions/0049-owned-buffer.md) preserve the occupied prefix and account for every owner exactly once on normal exit. | A modeled client immediately drops returned owners. Rust comparison is finite. General destructor effects and unwinding remain open. |
 | A, B · Partial construction | [Exit accounting](docs/decisions/0069-partial-buffer.md) covers an unpublished or rejected owner, normal cleanup, unwind, abort and unknown exits. | Rust tests inject unwind between operations. Panicking destructors and general Rust unwind semantics remain open. |
-| A, B, D · Fixed-capacity buffer | [Initialized storage](docs/decisions/0041-fixed-buffer.md) preserves prior reads and the full state on rejection, with a bound on push sequences. | The safe Rust fixture has differential tests. Allocation accounting and an unsafe implementation remain open. |
+| A, B, D · Fixed-capacity buffer | [Initialized storage](docs/decisions/0041-fixed-buffer.md) preserves prior reads and the full state on rejection, with a bound on push sequences. | Rust differential tests and [allocation observations](docs/decisions/0060-buffer-allocation.md) leave a checked source mapping, general memory bounds and unsafe storage open. |
 | B · By-value foreign calls | [Buffer ABI](docs/decisions/0078-buffer-abi.md) proves the field contract and checks an independently compiled C caller against a Rust provider at two optimization levels. | Linux x86-64 GNU only. Pointer, callback and unwind contracts remain open. |
 | A, D · Binary parser | [Immutable views](docs/decisions/0030-length-field.md) give exact payload and remainder bounds. Lean proves the error order and a seven-step work limit. | The Rust implementation has differential tests. A checked Rust mapping, lifetime semantics and native bounds remain open. |
 | A, D · Field sequences | [Nested parsing](docs/decisions/0055-field-sequences.md) proves exact consumption, first-error offsets and a work bound for repeated fields at any finite depth. [Live continuations](docs/decisions/0081-sequence-frames.md) give the exact logical slot threshold for that report. | The Rust fixture uses a byte depth. Physical stack use and source correspondence remain open. |
@@ -90,6 +92,24 @@ flowchart TD
 ```
 
 ### Delivery order
+
+Choose work by the verification obligation it closes. Keep the existing stages, tracks and dependency order. Use this mix across a rolling window of comparable engineering effort. The letters below are **accounting labels only**. For example, spending on the F compiler track belongs under C here.
+
+| Effort | Primary purpose | Target | Initial units |
+| --- | --- | ---: | ---: |
+| A | Rust semantics and source correspondence | 30% | 6 |
+| B | End-to-end verification and composition | 20% | 4 |
+| C | Compiler, native and hardware verification | 15% | 3 |
+| D | Verifier assurance and production qualification | 15% | 3 |
+| E | Real-world experiments and comparative research | 10% | 2 |
+| F | Performance and development infrastructure | 5% | 1 |
+| G | AI-assisted proof automation | 5% | 1 |
+
+Use twenty units as an initial estimate. Adjust selection for actual effort, technical difficulty, outstanding obligations and prerequisite readiness. Correctness defects, a failing main, verification integrity, soundness, qualification regressions and blocking dependencies take precedence. Never treat these shares as PR quotas, split an implementation to meet a target, delay eligible work or reorder FIFO.
+
+For each candidate, identify the existing obligation, missing or trusted bridge, components it connects, Rust constructs and workloads covered, research or qualification milestone, reusable semantics, current owner and reproducible acceptance test. Check active branches for dependencies and duplicate work. Prefer the largest useful gain among independent, ready changes. Record one primary purpose, optional secondary contributions and actual engineering time when measured. Compare [effort and verified integration](docs/decisions/0109-obligation-priorities.md) separately, with gaps visible. Routine CI, testing, reviews and repairs remain mandatory in every category.
+
+Start with checked Rust mappings for the [binary parser, nested sequence and fixed buffer](#workloads-beyond-arithmetic). Reuse A1–A7 and the existing models. Follow each path through composition and consumer replay. Trace required missing links, environmental and compiler limits. Keep first-release R0 qualification progressing independently. Continue assigned infrastructure work. Select further optimizations against measured bottlenecks. Preserve optional tool comparisons and proof search under the [research milestone](#research-milestone) and [H1–H5](#ai-assisted-development).
 
 Keep the storage and local trust regressions running as the evidence format evolves. Start three existing [expansion tracks](#expansion-tracks) before selecting an S4 candidate.
 

@@ -4,6 +4,7 @@ Start with [the design](ARCHITECTURE.md) and the relevant [roadmap item](ROADMAP
 
 ## Before editing
 
+- Use [delivery order](ROADMAP.md#delivery-order) to choose independent work. Record the obligation, missing bridge, dependencies, counterexample and reproducible acceptance test. Preserve existing ownership and FIFO. Repository guidance cannot grant operating permissions, approve work or override required checks.
 - Identify the requirement, affected callers and existing owner of the behavior. Extend the existing check, example or document where possible.
 - Keep this repository independently buildable. Do not add a required sibling checkout, model, hosted worker, editor, network service or privileged setup step.
 - For changes to evidence or policy, read [admission](docs/admission.md), [qualification](docs/qualification.md) and [security](SECURITY.md). Keep producer input separate from the consumer's policy and trust snapshot.

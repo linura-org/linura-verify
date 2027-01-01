@@ -31,3 +31,26 @@ For each candidate publish the pinned revision, license and deployment constrain
 The [scalar repeat procedure](decisions/0097-scalar-repeat.md) preserves raw Rust calls, executable identities and minimized controls for a second observer. Report missing hardware and unverified collection sites alongside disagreements.
 
 Keep an adapter experimental until it passes both its own conformance cases and the common [qualification matrix](qualification.md). If the integration needs an unapproved assumption, retain the result as a diagnostic or propose a separately reviewed profile. A new tool should remove a demonstrated limitation or reduce measured cost without weakening the requested claim.
+
+### Reproduce a progress observation
+
+Pin a clean checkout, toolchains and held-out workload revisions. Run
+`make check`, then `make benchmark` using the [repetition protocol](decisions/0013-replay-measurements.md).
+Retain the [per-scope counts](decisions/0109-obligation-priorities.md#read-the-evidence),
+all raw I1 samples, accepted and rejected implementations, timeouts,
+unsupported paths, false admissions, disagreements and minimized
+counterexamples. Include machine, CPU, peak memory, proof and evidence
+sizes, premise and checker inventories, measured authoring time when
+available, incremental invalidation and repair costs. Use `make proofs`
+followed by `make verify` and `make verify-source` on a separate clean
+consumer with the pinned inputs and original packet to check offline
+replay without a producer.
+
+For independent reproduction repeat the full study and regenerate the
+tables from raw data. Include a separately selected third-party workload,
+its license, upstream revision and changed version. For at least two
+applicable alternatives record exact commands, tools, claims, resource
+ceilings, bounds, exclusions and assumptions. Keep unmatched semantics
+outside comparisons and unsupported cases in the denominator. Preserve
+failures alongside successes. Keep packages private until separately
+authorized for release. No external tool is a required build dependency.

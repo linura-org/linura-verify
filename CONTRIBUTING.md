@@ -45,6 +45,8 @@ For direct access to source verification, see the [offline CLI and library](docs
 
 ## Review
 
+Follow the [delivery order](ROADMAP.md#delivery-order). Record the primary purpose, optional secondary purposes and [measured effort or unknown](docs/decisions/0109-obligation-priorities.md) separately from the evidence. Identify the requirement, source and configuration, proof obligation, acceptance and rejection checks, replay command, remaining assumptions and qualification impact. Review this chain again after corrections. Preserve earlier evidence history and invalidate results on revision changes.
+
 Keep one concern per change. Include the affected requirements and a failing case where possible. For a change to semantics, trust, a public interface or a required dependency, explain the alternatives and consequences in a short [decision record](docs/decisions/0001-replay.md). Routine edits do not need one.
 
 The [design registry](contracts/claims.json) records planned obligations. Update the contract and registry together when their meaning changes. Preserve IDs for unchanged claims. Introduce a new revision for changed meaning. Run `make status` and review what changed. Generated counts cannot establish proof or release status.

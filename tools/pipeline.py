@@ -4,8 +4,8 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 import re
 
-from tools import benchmark, runner_capacity, throughput
-from tools.pipeline_timing import measure, stats, supply
+from tools import benchmark, repository, runner_capacity, throughput
+from tools.pipeline_timing import allocation, measure, stats, supply
 from tools.repository import require
 from tools.throughput import DAY, TARGETS, oid, positive, stamp, utc
 
@@ -287,7 +287,11 @@ def summarize(data, tip, start, end, landings, pushes, by_ref, windows):
                   necessary_wait_s={key: sum(samples[key]) if samples[key] else None
                                     for key in ("fifo_before_eligible", "preceding_main_only")},
                   external_queue_s=sum(samples["runner_queue"]) if jobs else None)
-    return dict(format=REPORT, diagnostic_only=True, repository=throughput.REPO, main=tip,
+    plan = repository.delivery_plan((repository.ROOT / "ROADMAP.md").read_text(encoding="utf-8"))
+    effort = allocation(timed, plan, start, end)
+    effort["missing_histories"] = queue["missing"]
+    effort["left_truncated_histories"] = queue["left_truncated"]
+    return dict(format=REPORT, diagnostic_only=True, repository=throughput.REPO, main=tip, effort=effort,
                 snapshot_sha256=sha256(benchmark.comparable(data).encode()).hexdigest(), waiting=delays,
                 concurrent_service=ratio(sum(value > 0 for value in samples["job_overlap"]),
                                          len(samples["job_overlap"])),
