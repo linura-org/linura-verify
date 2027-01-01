@@ -189,6 +189,7 @@ def doctor(*, replay_only=False):
                  "tests/test_image_imports.py",
                  "lean/DispositionTable.lean", "lean/DispositionReplay.lean",
                  "tools/trust_refinement.py", "tests/test_trust_refinement.py",
+                 "tools/checker_independence.py", "tests/test_checker_independence.py",
                  "lean/StatementBinding.lean", "tools/statement_checks.py", "lean/StatementConstruction.lean",
                  "lean/StatementConstructionTests.lean", "tools/construction_checks.py",
                  "tools/incremental_build.py", "tests/test_incremental_build.py",
