@@ -1,142 +1,139 @@
-"""Compose S4 release evidence without turning diagnostics into approval."""
-
-from __future__ import annotations
+"""Cross-check an S4 simulation plan against G1 withdrawal and independent R0 inputs."""
 
 import argparse
-import hashlib
-import json
 from pathlib import Path
-from typing import Any
+import sys
 
-FORMAT = "linura-verify.release-guard/v1"
-GATES = ("Soundness regression", "Coverage", "Repeatability", "Containment",
-         "Serviceability", "Recovery", "Independence")
-HEX = set("0123456789abcdef")
-MAX_RECORD = 1 << 20
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools import evidence, native, platform_checks, release_coverage, replay, reproduction  # noqa: E402
+from tools import repository, storage, trust, verification  # noqa: E402
+from tools.evidence import canonical  # noqa: E402
+from tools.repository import require  # noqa: E402
+from tools.reproduction import fingerprint  # noqa: E402
 
-def _fail(message: str) -> None:
-    raise ValueError(message)
-
-
-def digest(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
+FORMAT = "linura-verify.release-guard-report/v1"
+SOURCE = "lean/Workgroup.lean"
 
 
-def identity(value: Any, label: str) -> str:
-    if type(value) is not str or len(value) not in (40, 64) or set(value) - HEX:
-        _fail(f"invalid {label} identity")
-    return value
+def configurations(source, inventory, r0_plan, packet):
+    """Derive the two supported G1 configurations and their distinct Q13 and Q20 projections."""
+    inputs = platform_checks.inputs(native.ROOT)
+    require(source == inputs[SOURCE] and trust.identity(r0_plan) and trust.identity(packet),
+            "different G1 source or invalid R0 pins")
+    details, (first, transitions, cold) = platform_checks.corpus(replay.identity(inputs))
+    history, outputs = first[0]["history"], first[1][0]
+    require(cold[0]["history"] == history[::-1] and cold[1][0] == outputs[::-1],
+            "changed G1 historical observation")
+    baseline = {request["scope"]: value for request, value in zip(history, outputs, strict=True)}
+    require(len(baseline) == len(history) and baseline.keys() == details["scopes"].keys(),
+            "incomplete G1 histories")
+    result = {}
+    for (label, trial), recorded, pair in zip(platform_checks.controls(history),
+                                             transitions[0]["trials"], transitions[1][1], strict=True):
+        require(canonical(trial) == canonical(recorded), "changed G1 trial")
+        if label != "two-slots":
+            continue
+        request = trial["request"]
+        scope = request["scope"]
+        platform = details["scopes"][scope]
+        context = platform["context"]
+        before, after = pair
+        require(context["inventory"] == inventory and request["action"] == "simulate"
+                and before is not None and canonical(before) == canonical(baseline[scope])
+                and canonical(after) == canonical(before if context["slots"] == 2 else None),
+                "incorrect withdrawal result")
+        configuration = context["configuration"]
+        require(configuration not in result, "duplicate G1 configuration")
+        pins = dict(profile=context["profile"], target=context["target"], checker=context["checker"],
+                    toolchain=fingerprint(context["toolchain"]), artifact=trust.digest(source),
+                    configuration=configuration, plan=fingerprint(dict(scope=scope, corpus=details["corpus"],
+                                                                      r0_plan=r0_plan, packet=packet)))
+        observations = dict(Q13=fingerprint(dict(request=request, historical=before)),
+                            Q20=fingerprint(dict(trial=trial, answers=pair)))
+        result[configuration] = dict(pins=pins, observations=observations, platform_scope=scope,
+                                     slots=context["slots"], action="simulate", withheld=after is None)
+    require(len(result) == len(baseline) and {r["slots"] for r in result.values()} == {2, 3},
+            "incomplete withdrawal matrix")
+    return result
 
 
-def canonical(value: Any) -> bytes:
-    return (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode("ascii")
+def bind(plan, revision, matrix):
+    """Every selected environment and policy needs both configurations on the same revision."""
+    groups, rows = {}, []
+    for item in plan["scopes"]:
+        context = item["context"]
+        case = matrix.get(context["configuration"])
+        require(case and context["revision"] == revision and revision != "0"*len(revision)
+                and all(context[key] == value for key, value in case["pins"].items()),
+                "wrong release context")
+        for label, value in case["observations"].items():
+            require(item["controls"][label]["result"] == trust.digest(value.encode("ascii")),
+                    "plan disagrees with G1 control")
+        group = groups.setdefault((context["environment"], context["policy"]), set())
+        require(context["configuration"] not in group, "duplicate platform scope")
+        group.add(context["configuration"])
+        rows.append(dict(scope=release_coverage.scope_id(context),
+                         **{key: case[key] for key in ("platform_scope", "slots", "action", "withheld")}))
+    require(groups and all(group == matrix.keys() for group in groups.values()), "split platform matrix")
+    return sorted(rows, key=lambda row: row["scope"])
 
 
-def _digest64(value: Any, label: str) -> str:
-    if type(value) is not str or len(value) != 64 or set(value) - HEX:
-        _fail(f"invalid {label} digest")
-    return value
+def inspect(plan, observations, before, after, packet, *, revision, source, inventory,
+            expect_plan, expect_r0_plan, expect_packet):
+    """Compare complete reports. Never accept a caller's summary of counts, gates or decisions."""
+    coverage = release_coverage.inspect(plan, observations, expect_plan=expect_plan)
+    # Retain exactly the plan validated by the coverage reader, even if the file changed.
+    selected = trust.read_record(plan, evidence.MAX_RECORD, "release plan")
+    require(fingerprint(selected) == expect_plan and coverage["inventory"] == inventory, "changed plan or inventory")
+    source_bytes = storage.read_regular(Path(source).absolute(), native.MAX_PACKET, "G1 source")
+    matrix = configurations(source_bytes, inventory, expect_r0_plan, expect_packet)
+    platform = bind(selected, revision, matrix)
+    data = storage.read_regular(Path(packet).absolute(), native.MAX_PACKET, "R0 packet")
+    unrelated = reproduction.compare(verification.inspect_snapshot(before), verification.inspect_snapshot(after),
+                                     data, expect_plan=expect_r0_plan, expect_packet=expect_packet)
+    require(coverage["qualification"] == unrelated["qualification"] == "INCONCLUSIVE"
+            and coverage["diagnostic_only"] is True and unrelated["diagnostic_only"] is True,
+            "unsupported release diagnostics")
+    # A retained pin identifies only the bytes read. Recheck every input
+    # after composition and before returning the combined observation.
+    for path, digest in ((source, trust.digest(source_bytes)), (packet, expect_packet),
+                         (plan, expect_plan), (observations, coverage["observations"]),
+                         (before, unrelated["first"]["report"]), (after, unrelated["second"]["report"])):
+        live = storage.read_regular(Path(path).absolute(), evidence.MAX_RECORD, "release input")
+        require(0 < len(live) <= evidence.MAX_RECORD and trust.digest(live) == digest, "changed release input")
+    checker = replay.identity(platform_checks.inputs(native.ROOT))
+    toolchain = fingerprint(native.lean_pin()[:2])
+    require(release_coverage.inventory()[0] == inventory and all(
+            row["pins"]["checker"] == checker and row["pins"]["toolchain"] == toolchain
+            for row in matrix.values()),
+            "changed release matrix")
+    return dict(format=FORMAT, diagnostic_only=True, ready=False, qualification="INCONCLUSIVE",
+                revision=revision, source=trust.digest(source_bytes), inventory=inventory,
+                gates={gate: "pending" for gate in repository.RELEASE_GATES},
+                coverage=coverage, platform=platform, unrelated=unrelated)
 
 
-def decode(data: bytes) -> dict[str, Any]:
-    if type(data) is not bytes or not 0 < len(data) <= MAX_RECORD or not data.endswith(b"\n"):
-        _fail("invalid release guard record")
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    for name in ("plan", "observations", "before", "after", "packet"):
+        parser.add_argument(name, type=Path)
+    for name in ("revision", "source", "inventory", "expect-plan", "expect-r0-plan", "expect-packet"):
+        parser.add_argument("--" + name, action="append", required=True)
+    args = vars(parser.parse_args(argv))
+    for key, value in args.items():
+        if isinstance(value, list):
+            if len(value) != 1:
+                parser.error("supply each consumer input once")
+            args[key] = value[0]
     try:
-        value = json.loads(data)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError("invalid release guard JSON") from exc
-    if type(value) is not dict or canonical(value) != data:
-        _fail("noncanonical release guard")
-    required = {"format", "revision", "source", "inventory", "gates", "scopes", "platform", "unrelated"}
-    if set(value) != required or value["format"] != FORMAT:
-        _fail("invalid release guard fields")
-    identity(value["revision"], "revision")
-    for key in ("source", "inventory"):
-        _digest64(value[key], key)
-    gates = value["gates"]
-    if type(gates) is not dict or set(gates) != set(GATES) or set(gates.values()) != {"pending"}:
-        _fail("release gates must remain pending")
-    scopes = value["scopes"]
-    if type(scopes) is not list or not scopes:
-        _fail("missing release scopes")
-    seen = set()
-    for row in scopes:
-        if type(row) is not dict or set(row) != {"scope", "coverage", "gaps"}:
-            _fail("invalid coverage scope")
-        _digest64(row["scope"], "scope")
-        if row["scope"] in seen or row["coverage"] != "INCONCLUSIVE" or type(row["gaps"]) is not int or row["gaps"] < 0:
-            _fail("invalid or duplicate coverage scope")
-        seen.add(row["scope"])
-    platform = value["platform"]
-    if type(platform) is not list or not platform:
-        _fail("missing platform evidence")
-    for row in platform:
-        if type(row) is not dict or set(row) != {"scope", "target_report", "action", "withdrawn"}:
-            _fail("invalid platform evidence")
-        _digest64(row["scope"], "platform scope")
-        _digest64(row["target_report"], "target report")
-        if row["action"] not in ("simulate", "observe") or type(row["withdrawn"]) is not bool:
-            _fail("invalid platform withdrawal")
-        if row["action"] == "observe" and row["withdrawn"]:
-            _fail("observed platform cannot be withdrawn")
-    unrelated = value["unrelated"]
-    if type(unrelated) is not dict or set(unrelated) != {"before", "after"}:
-        _fail("invalid unrelated profile comparison")
-    for side in ("before", "after"):
-        rows = unrelated[side]
-        if type(rows) is not list:
-            _fail("invalid unrelated profile list")
-        for row in rows:
-            if type(row) is not dict or set(row) != {"profile", "subject", "decision"}:
-                _fail("invalid unrelated profile")
-            if type(row["profile"]) is not str or not row["profile"]:
-                _fail("invalid unrelated profile name")
-            _digest64(row["subject"], "unrelated subject")
-            _digest64(row["decision"], "unrelated decision")
-    return value
-
-
-def inspect(record: dict[str, Any], *, expected_revision: str, expected_source: str,
-            expected_inventory: str) -> dict[str, Any]:
-    record = decode(canonical(record))
-    identity(expected_revision, "expected revision")
-    for value, label in ((expected_source, "expected source"), (expected_inventory, "expected inventory")):
-        _digest64(value, label)
-    gaps = []
-    for field, expected in (("revision", expected_revision), ("source", expected_source), ("inventory", expected_inventory)):
-        if record[field] != expected:
-            gaps.append({"field": field})
-    before = {(r["profile"], r["subject"]): r["decision"] for r in record["unrelated"]["before"]}
-    after = {(r["profile"], r["subject"]): r["decision"] for r in record["unrelated"]["after"]}
-    if before != after:
-        gaps.append({"field": "unrelated", "changed": sorted(set(before) ^ set(after) | {k for k in before.keys() & after.keys() if before[k] != after[k]})})
-    return {"format": "linura-verify.release-guard-report/v1", "diagnostic_only": True,
-            "qualification": "INCONCLUSIVE", "ready": False, "revision": expected_revision,
-            "coverage_scopes": len(record["scopes"]), "platform_cases": len(record["platform"]),
-            "gaps": gaps}
-
-
-def read(path: Path) -> dict[str, Any]:
-    if not path.is_file() or path.is_symlink():
-        _fail("release guard is not a regular file")
-    return decode(path.read_bytes())
-
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(description="inspect an offline S4 release-gate snapshot")
-    parser.add_argument("record", type=Path)
-    parser.add_argument("--revision", required=True)
-    parser.add_argument("--source", type=Path, required=True)
-    parser.add_argument("--inventory", required=True)
-    args = parser.parse_args(argv)
-    if not args.source.is_file() or args.source.is_symlink():
-        raise ValueError("source is not a regular file")
-    report = inspect(read(args.record), expected_revision=args.revision, expected_source=digest(args.source.read_bytes()),
-                     expected_inventory=args.inventory)
-    print(canonical(report).decode(), end="")
+        report = inspect(**args)
+    except (OSError, ValueError, RecursionError, RuntimeError):
+        parser.exit(2, "Incomplete or inconsistent release inputs. No snapshot issued.\n")
+    sys.stdout.buffer.write(canonical(report))
     return 5
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main(sys.argv[1:]))
