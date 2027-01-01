@@ -181,7 +181,7 @@ def run_fixture(compiler, root, work, run, fixture, trials, variants, *, imports
         run(tests, cwd=work)
     if fixture is FIXTURE:
         from tools import buffer_program
-        buffer_program.exercise(source, scope["subject"], work, stage, execute, run, check, answer)
+        buffer_program.exercise(source, scope["subject"], work, stage, build, execute, run, check, answer)
     transcripts = {}
     with phase(control_phase, **scope):
         for code, expected in zip(variants(source), (first, second), strict=True):
