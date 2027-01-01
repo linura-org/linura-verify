@@ -154,15 +154,16 @@ class TargetEvidence(unittest.TestCase):
         with patch.object(target, "plan", side_effect=plans), self.assertRaisesRegex(ValueError, "scope changed"):
             target.compare(REVISION, self.side("a"))
 
-
-    def campaign_side(self, run, host, kind="physical", *, data=None, toolchain="9"*40):
+    def campaign_side(self, run, host, kind="physical", *, data=None, toolchain="9"*64, **changes):
         path, stream = self.root / (run + "-campaign.json"), self.root / (run + "-campaign.bin")
         raw = self.data if data is None else data
         stream.write_bytes(raw)
         record = dict(self.scope, format=target.CAMPAIGN_FORMAT, run=run * 64,
-                      target=run * 64, runtime="linux-test", host=host * 64, toolchain=toolchain,
+                      target=trust.digest(run.encode()), runtime="linux-test", host=host * 64, toolchain=toolchain,
+                      source=trust.digest(("source"+run).encode()), platform="x86_64", kind=kind,
+                      configuration="lab-1", kernel="linux-test",
                       result=sha256(raw).hexdigest())
-        path.write_bytes(canonical(record))
+        path.write_bytes(canonical(record | changes))
         return [path, sha256(path.read_bytes()).hexdigest(), kind,
                 trust.digest(("site" + run).encode()), stream]
 
@@ -175,7 +176,7 @@ class TargetEvidence(unittest.TestCase):
         same_host = self.campaign_side("c", "a")
         with self.assertRaisesRegex(ValueError, "not independent"):
             target.compare_campaign(REVISION, first, same_host)
-        different_toolchain = self.campaign_side("d", "c", toolchain="a"*40)
+        different_toolchain = self.campaign_side("d", "c", toolchain="a"*64)
         report = target.compare_campaign(REVISION, first, different_toolchain)
         self.assertFalse(report["match"])
         self.assertIn({"field": "toolchain"}, report["gaps"])
@@ -190,6 +191,83 @@ class TargetEvidence(unittest.TestCase):
         first[1] = sha256(first[0].read_bytes()).hexdigest()
         with self.assertRaisesRegex(ValueError, "invalid F6 campaign"):
             target.compare_campaign(REVISION, first, repeat)
+
+    def test_campaign_requires_nonzero_digests_and_detects_conflicting_labels(self):
+        for field in ("run", "source", "target", "toolchain", "host", "result"):
+            for value in ("0" * 64, "9" * 40, "g" * 64, True):
+                side = self.campaign_side("a", "a")
+                record = json.loads(side[0].read_bytes())
+                side[0].write_bytes(canonical(record | {field: value}))
+                side[1] = trust.digest(side[0].read_bytes())
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    target.read_campaign(side)
+        for key in ("runtime", "platform", "kernel", "configuration"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "simulator"):
+                target.read_campaign(self.campaign_side("a", "a", **{key: "x86-QEMU8"}))
+        for key in ("host", "toolchain", "source", "kind"):
+            side = self.campaign_side("a", "a")
+            record = json.loads(side[0].read_bytes())
+            del record[key]
+            side[0].write_bytes(canonical(record))
+            side[1] = trust.digest(side[0].read_bytes())
+            with self.assertRaises(ValueError):
+                target.read_campaign(side)
+
+    def test_campaign_requires_independent_files_and_each_identity(self):
+        first = self.campaign_side("a", "c")
+        record = target.read_campaign(first)[0]
+        for field in ("run", "target", "source", "host", "site"):
+            second = self.campaign_side("b", "d")
+            if field == "site":
+                second[3] = first[3]
+            else:
+                changed = json.loads(second[0].read_bytes()) | {field: record[field]}
+                second[0].write_bytes(canonical(changed))
+                second[1] = trust.digest(second[0].read_bytes())
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "not independent"):
+                target.compare_campaign(REVISION, first, second)
+        second = self.campaign_side("b", "d")
+        linked = self.root / "hardlink"
+        linked.hardlink_to(first[4])
+        for path in (linked, first[4]):
+            with self.assertRaisesRegex(ValueError, "reuses one stream"):
+                target.compare_campaign(REVISION, first, [*second[:-1], path])
+        with self.assertRaises(ValueError):
+            target.compare_campaign(REVISION, first, None)
+
+    def test_campaign_mixed_scopes_and_shared_oracle_fault(self):
+        damaged = self.data[:-1] + b"\0"
+        first = self.campaign_side("a", "c", data=damaged)
+        second = self.campaign_side("b", "d", kind="simulation", data=damaged,
+                                    revision="e"*40, platform="other", kernel="other", runtime="other",
+                                    configuration="other", workload="f"*64)
+        second[2] = "physical"
+        report = target.compare_campaign(REVISION, first, second)
+        self.assertFalse(report["match"])
+        self.assertEqual({gap["field"] for gap in report["gaps"]},
+                         {"platform", "kernel", "configuration", "runtime", "revision", "workload",
+                          "classification", "physical_unconfirmed", "oracle"})
+        fault = dict(entry="wrap", x=255, y=255, lane="bl", first=37, second=0)
+        for side in ("first", "repeat"):
+            self.assertIn(dict(side=side, field="oracle", difference=fault), report["gaps"])
+
+    def test_campaign_real_cli_and_closed_record_versions(self):
+        first, second = self.campaign_side("a", "c"), self.campaign_side("b", "d")
+        result = self.cli("campaign", REVISION, *first, *second)
+        self.assertEqual(result.returncode, 5)
+        report = json.loads(result.stdout)
+        self.assertTrue(report["match"] and report["diagnostic_only"])
+        self.assertFalse(report["hardware_authenticated"] or report["portability_established"])
+        self.assertEqual(report["qualification"], "INCONCLUSIVE")
+        with self.assertRaises(ValueError):
+            target.read(first)
+        with self.assertRaises(ValueError):
+            target.read_campaign(self.side("e"))
+        second[4].write_bytes(self.data[:-1])
+        for args in ((*first, *second), (*first, *second[:-1])):
+            failure = self.cli("campaign", REVISION, *args)
+            self.assertEqual((failure.returncode, failure.stdout), (2, b""))
+            self.assertNotIn(b"Traceback", failure.stderr)
 
 
 if __name__ == "__main__":
