@@ -8,25 +8,27 @@ Run [continuous experimental validation](ARCHITECTURE.md#continuous-experimental
 
 ## Implementation audit
 
+Read each row within its stated domain. A design lists a requirement. An implementation provides executable code. An experiment records observations. A machine-checked proof establishes only its statement. Rust correspondence also needs a binding to the exact source, configuration and semantics. Consumer replay without the producer differs from a second team reproducing the result on a clean host. Only the [release gates](docs/qualification.md#4-reliability-and-performance) can qualify a declared combination after independent review. Use the [generated status](STATUS.md) to find inventories and measurement commands.
+
 | Area | Evidence in the repository | Limit and next step |
 | --- | --- | --- |
 | S0 · Records and build | [Two encoders](tests/test_evidence.py) check the v1 vectors. [CI](.github/workflows/ci.yml) provisions tools, then runs the build without network access. | The [portable transport](docs/decisions/0076-portable-bundle-evolution.md) compares migrated v1 candidates against fresh R0 replay. [Local policy migration](docs/decisions/0010-local-trust.md) remains separate. General archive interoperability is open. |
-| A, B · Owned elements | [Transfer and cleanup](docs/decisions/0049-owned-buffer.md) preserve the occupied prefix and account for every owner exactly once on normal exit. | A modeled client immediately drops returned owners. Rust comparison is finite. General destructor effects and unwinding remain open. |
-| A, B · Partial construction | [Exit accounting](docs/decisions/0069-partial-buffer.md) covers an unpublished or rejected owner, normal cleanup, unwind, abort and unknown exits. | Rust tests inject unwind between operations. Panicking destructors and general Rust unwind semantics remain open. |
-| A, B, D · Fixed-capacity buffer | [Initialized storage](docs/decisions/0041-fixed-buffer.md) preserves prior reads and the full state on rejection, with a bound on push sequences. | The safe Rust fixture has differential tests. Allocation accounting and an unsafe implementation remain open. |
-| B · By-value foreign calls | [Buffer ABI](docs/decisions/0078-buffer-abi.md) proves the field contract and checks an independently compiled C caller against a Rust provider at two optimization levels. | Linux x86-64 GNU only. Pointer, callback and unwind contracts remain open. |
-| A, D · Binary parser | [Immutable views](docs/decisions/0030-length-field.md) give exact payload and remainder bounds. Lean proves the error order and a seven-step work limit. | A [checked expression projection](docs/decisions/0110-checked-slice-projection.md) covers the field body. Rust extraction and library semantics remain trusted. Lifetimes and native bounds remain open. |
-| A, D · Field sequences | [Nested parsing](docs/decisions/0055-field-sequences.md) proves exact consumption, first-error offsets and a work bound for repeated fields at any finite depth. [Live continuations](docs/decisions/0081-sequence-frames.md) give the exact logical slot threshold for that report. | The Rust fixture uses a byte depth. Physical stack use and source correspondence remain open. |
-| A · Shared views | [Borrowed spans](docs/decisions/0044-shared-views.md) stay readable through other returns. Expired loans cannot revive, and live loans exclude mutation and drop. | [Scoped reborrowing](docs/decisions/0082-span-reborrow.md) covers one nested path with sequential siblings. Mutable references and a proof of Rust lifetime inference remain open. |
-| B, D · Allocation observations | [Allocator callbacks](docs/decisions/0060-buffer-allocation.md) cover byte buffer success, rejection, iteration, indexing and cleanup on ordinary exit and caller unwind. | Finite checks detect temporary allocations. General memory bounds and an unsafe buffer implementation remain open. |
-| A, B, C · Lifetime across calls | [Helper effects](docs/decisions/0070-helper-lifetime.md) can invalidate a borrowed view or a FIFO head ticket despite dominating acquisition. | Finite schedules make outside interference explicit. Unobserved transitions and general program coverage remain open. |
+| B1 · Owned elements | [Transfer and cleanup](docs/decisions/0049-owned-buffer.md) preserve the occupied prefix and account for every owner exactly once on normal exit. | A modeled client immediately drops returned owners. Rust comparison is finite. General destructor effects and unwinding remain open. |
+| B3, B4 · Partial construction | [Exit accounting](docs/decisions/0069-partial-buffer.md) covers an unpublished or rejected owner, normal cleanup, unwind, abort and unknown exits. | Rust tests inject unwind between operations. Panicking destructors and general Rust unwind semantics remain open. |
+| B2, D5 · Fixed-capacity buffer | [Initialized storage](docs/decisions/0041-fixed-buffer.md) preserves prior reads and the full state on rejection, with a bound on push sequences. | Rust differential tests and [allocation observations](docs/decisions/0060-buffer-allocation.md) leave a checked source mapping, general memory bounds and unsafe storage open. |
+| B6, B7 · By-value foreign calls | [Buffer ABI](docs/decisions/0078-buffer-abi.md) proves the field contract and checks an independently compiled C caller against a Rust provider at two optimization levels. | Linux x86-64 GNU only. Pointer, callback and unwind contracts remain open. |
+| A8, A13 · Binary parser | [Immutable views](docs/decisions/0030-length-field.md) give exact payload and remainder bounds. Lean proves the error order and a seven-step work limit. | A [checked expression projection](docs/decisions/0110-checked-slice-projection.md) covers the field body. Rust extraction and library semantics remain trusted. Lifetimes and native bounds remain open. |
+| A14, D6 · Field sequences | [Nested parsing](docs/decisions/0055-field-sequences.md) proves exact consumption, first-error offsets and a work bound for repeated fields at any finite depth. [Live continuations](docs/decisions/0081-sequence-frames.md) give the exact logical slot threshold for that report. | The Rust fixture uses a byte depth. Physical stack use and source correspondence remain open. |
+| A9, A11 · Shared views | [Borrowed spans](docs/decisions/0044-shared-views.md) stay readable through other returns. Expired loans cannot revive, and live loans exclude mutation and drop. | [Scoped reborrowing](docs/decisions/0082-span-reborrow.md) covers one nested path with sequential siblings. A10 covers a separate mutable model. General Rust lifetime inference remains open. |
+| B5, D5 · Allocation observations | [Allocator callbacks](docs/decisions/0060-buffer-allocation.md) cover byte buffer success, rejection, iteration, indexing and cleanup on ordinary exit and caller unwind. | Finite checks detect temporary allocations. General memory bounds and an unsafe buffer implementation remain open. |
+| A11, C1 · Lifetime across calls | [Helper effects](docs/decisions/0070-helper-lifetime.md) can invalidate a borrowed view or a FIFO head ticket despite dominating acquisition. | Finite schedules make outside interference explicit. Unobserved transitions and general program coverage remain open. |
 | S1 · Model | [Lean proofs](lean/ArithmeticProofs.lean) cover both arithmetic models. [Replay tests](lean/ReplayTests.lean) challenge the expected statements and axioms. | Replay runs without the producer but uses the same Lean kernel. Track J evaluates a second kernel separately from the admission rules. |
 | S1 · Proof workers | [Scripted assembly](docs/decisions/0032-frozen-goals.md) compares bounded attempts against the same three consumer goals and repeats replay after producer removal. | Both paths share the authored lemmas. Human effort and independent discovery remain unmeasured. |
 | S2 · Source | [Preservation](lean/R0.lean) applies to resolved R0 syntax. The [source consumer](lean/SourceReplay.lean) checks exact text against [two reviewed trees](lean/SourceUnits.lean) and derives each [caller guarantee](docs/decisions/0006-source-correspondence.md#reviewing-the-caller-guarantee). | The [driver](tools/native.py), [registry checks](tools/repository.py) and [goal table](lean/ProofReplay.lean) name the examples. [Adding cases](docs/decisions/0007-source-decisions.md#try-a-contract-change) leaves the universal formulas fixed. A1 exercises entry selection separately. |
 | S3.1 · Decisions | [Interface tests](tests/test_interface.py) cover pinned plans, partial results and interruptions. [Decision tests](tests/test_evidence.py) cover conflicting findings and attempts to pool targets. | The [Python evaluator](tools/evidence.py) remains trusted. J1 proves invariants of the typed model. |
 | S3.2 · Recovery | [Storage tests](tests/test_storage.py) cover killed writers, synchronization failures and named attempts. [Cold replay](tools/native.py) removes the original packet and checks both graphs again. | The reservation survives only while its local marker is retained. [Q14](#selective-replay) compares selective and full replay in one process. Stored replay still checks the entire request. |
 | J1 · Admission | [Typed proofs and differential cases](docs/decisions/0011-admission-model.md) check acceptance and precedence. | J2 checks reference equality. The Python implementation still needs a refinement proof. |
-| J · Proof coverage | [Six views](docs/decisions/0067-proof-coverage.md) trace R0 requirements and two A2 callers to checked roots, bridges and shared premises. | [Composition coverage](docs/decisions/0098-composition-coverage.md) follows distance to three F2 exports and separates the refuted image. Broader profiles and trust changes across revisions remain open. |
+| J16 · Proof coverage | [Six views](docs/decisions/0067-proof-coverage.md) trace R0 requirements and two A2 callers to checked roots, bridges and shared premises. | [Composition coverage](docs/decisions/0098-composition-coverage.md) follows distance to three F2 exports and separates the refuted image. Broader profiles and trust changes across revisions remain open. |
 | J2 · Reference binding | [Full references](docs/decisions/0011-admission-model.md#j2-reference-binding) bind six metadata links, required statements and checked candidates. | J3 checks individual reference bytes. |
 | J3 · Reference decoding | [Bounded decoding](docs/decisions/0011-admission-model.md#j3-bounded-reference-decoding) checks canonical reference slices and their six links to the typed model. | J4 covers the converse for canonical encodings. |
 | J4 · Reference completeness | [Round-trip proofs](docs/decisions/0011-admission-model.md#j4-reference-completeness) cover all permitted embedded reference encodings and both directions of byte-checked acceptance. | J5 checks where those links occur in accepted records. |
@@ -38,10 +40,10 @@ Run [continuous experimental validation](ARCHITECTURE.md#continuous-experimental
 | J10 · Bounded object reads | [Acquisition proofs and local tests](docs/decisions/0011-admission-model.md#j10-bounded-object-reads) check declared limits before opening external objects and bind reachable bytes to the consumer reader. | J11 binds the statements in this snapshot. |
 | J11 · Statement binding | [Selection proofs](docs/decisions/0011-admission-model.md#j11-statement-binding) connect each checked row to the consumer's exact statement bytes for the request. | J12 constructs the R0 selection from typed inputs. |
 | J12 · Statement construction | [Projection proofs and planner comparisons](docs/decisions/0031-statement-construction.md) bind the R0 statements and the arithmetic contract to one snapshot. | Verify the projection rules against kernel propositions and the concrete decoders. Connect public replay and identity computation to the model, enforce host quotas and check schema validation and non-accepted results. |
-| J13 · Object dependency decoding | [Exact decoding and snapshot proofs](docs/decisions/0040-object-decoder.md) recover every ordered use in a development index and source-only I5 mappings. | Extend coverage to image and proof dependencies. Verify the remaining consumer decoders and their relationship to public replay. |
+| J13 · Object dependency decoding | [Exact decoding and snapshot proofs](docs/decisions/0040-object-decoder.md) recover every ordered use in a development index and source-only I5 mappings. | J14 extends this historical mapping to image imports. Proof imports remain open. Verify the remaining consumer decoders and their relationship to public replay. |
 | J14 · Image imports | [Stack descriptor proofs](docs/decisions/0056-image-imports.md) recover the I5 artifact and ordered source uses and bind the image under J8 resolution. | Separate historical profile. Public admission and proof imports remain open. |
 | S3.3 · Trust | [Policy tests](tests/test_trust.py) and [recovery](tools/trust_checks.py) exercise Q12, Q16 and Q20 against the [local policy](docs/decisions/0010-local-trust.md). | The consumer must protect its policy directory and clock independently of the evidence store. Only experimental evaluation is supported. |
-| Q12, Q14 · Trust paths | [Historical inspection and selective replay](docs/decisions/0068-trust-paths.md) trace both uses of a shared premise through a proof replacement, changed meaning and separate revocation. | The replacement applies to an experimental M0 client. The R0 registry and full public replay remain unchanged. |
+| J17, Q12, Q14 · Trust paths | [Historical inspection and selective replay](docs/decisions/0068-trust-paths.md) trace both uses of a shared premise through a proof replacement, changed meaning and separate revocation. | The replacement applies to an experimental M0 client. The R0 registry and full public replay remain unchanged. |
 | A1 · Entry selection | A [typed inventory](docs/decisions/0012-entry-inventory.md) drives offline source replay for the two arithmetic functions and a strict threshold. | The closed grammar and public R0 scope remain fixed. Imports and calls are excluded. |
 | A2 · Direct calls | [Two callers](docs/decisions/0015-shared-contracts.md) share a versioned contract. Replay checks provider replacement, changed imports and rejection of a locally correct but incompatible provider. | One direct tail call to a closed provider. A3 composes these calls under a restricted intermediate contract. |
 | A3 · Component composition | [System replay](docs/decisions/0016-component-composition.md) discharges intermediate preconditions, directional compatibility and the external goal for both A2 providers and revisions. The [incompatible import experiment](docs/decisions/0034-incompatible-components.md) checks local results, a reachable failure and the restored F2 image. | One acyclic graph of byte functions. A4 extends extraction to other layouts. |
@@ -50,14 +52,14 @@ Run [continuous experimental validation](ARCHITECTURE.md#continuous-experimental
 | A5 · Scalar signatures | [Typed frames](docs/decisions/0020-scalar-signatures.md) check fixed-width integers, booleans and unit across variable-arity calls and returns. | Ordered signatures and value ranges in the interpreter. General source correspondence, aggregates and borrowing remain open. |
 | A6 · Guarded returns | [Control flow](docs/decisions/0026-guarded-returns.md) preserves the first return or fault through lowering and direct calls. | The proof starts at the typed table. Mutation, loops and a general Rust correspondence proof remain open. |
 | A7 · Terminating loops | [Invariant and rank proofs](docs/decisions/0037-terminating-loops.md) cover a byte state and guarded updates with preserved F3 outcomes. | Typed model and differential Rust fixtures. Loop extraction and general mutable references remain open. |
-| A · Mutable leases | [Disjoint mutable spans](docs/decisions/0084-mutable-references.md) permit local writes while preserving other leases and excluding owner-wide updates. | The safe Rust fixture issues up to two leases. Mixed shared and mutable loans, general lifetime inference and source correspondence remain open. |
+| A10 · Mutable leases | [Disjoint mutable spans](docs/decisions/0084-mutable-references.md) permit local writes while preserving other leases and excluding owner-wide updates. | The safe Rust fixture issues up to two leases. Mixed shared and mutable loans, general lifetime inference and source correspondence remain open. |
 | F1 · Checked lowering | [Stack code](docs/decisions/0017-checked-lowering.md) preserves byte results, first faults and traces for the pure grammar. Replay checks the rendered target for every A1 entry. | One structured pass for arithmetic leaves. F2 handles direct calls. |
 | F2 · Call lowering | [Ordered tables](docs/decisions/0018-call-lowering.md) preserve every entry and bind both direct callers and the composed result to one module. | Pure binary byte functions. F3 handles the A5 scalar grammar. |
 | F3 · Scalar lowering | [Linked stack blocks](docs/decisions/0021-scalar-lowering.md) preserve results, first faults and traces across all A5 signatures. | The proof starts at normalized A5 and ends at the structured target. Native compilation and loaded images remain open. |
 | F4 · Register lowering | [A flat register machine](docs/decisions/0036-register-machine.md) preserves observations for F1 programs that fit sixteen byte registers. Replay binds both images per A1 entry. | Forward branches and pure byte functions. Native encoding, linking and loading remain open. |
 | F5 · Binary images | [Canonical encoding](docs/decisions/0045-binary-images.md) binds F4 instructions to exact bytes with round-trip, framing and execution proofs. | One abstract image with a single final return and up to 65,535 words. Physical encodings and loaders remain open. |
 | F6 · Native instruction subset | [Arithmetic leaves](docs/decisions/0071-native-leaves.md) preserve F5 byte results, faults and caller state in an x86-64 model. Q05 rejects stale bytes before a fresh clobber refutation. | Three register-only leaves with a private convention. No platform ABI, loading or hardware execution evidence. |
-| F, S4 · Relocated calls | [Consumer revalidation](docs/decisions/0095-relocated-leaf-use.md) checks an inert entry vector and withholds a modeled call after load-window withdrawal while retaining historical replay. | The platform observation and Python extraction remain trusted. Real loading and hardware qualification remain open. |
+| F7, S4 · Relocated calls | [Consumer revalidation](docs/decisions/0095-relocated-leaf-use.md) checks an inert entry vector and withholds a modeled call after load-window withdrawal while retaining historical replay. | The platform observation and Python extraction remain trusted. Real loading and hardware qualification remain open. |
 | D1 · Resource bounds | [Metered F3 execution](docs/decisions/0027-f3-resources.md) preserves outcomes and bounds work and logical frame allocation on every input. | Native time, peak live storage, allocation bytes and stack limits need target evidence. |
 | D2 · Peak storage | [Live F3 slots](docs/decisions/0033-peak-storage.md) bound operand and frame occupancy across nested calls on every input. | Native layout, scratch space and physical stack sizing remain open. |
 | D4 · Slot arena | [Byte reservations](docs/decisions/0053-slot-arena.md) cover every D2 sample under a consumer-selected layout and budget. | Relative addresses and a fixed 16-byte stride. No native stack or allocator guarantee. |
@@ -68,7 +70,7 @@ Run [continuous experimental validation](ARCHITECTURE.md#continuous-experimental
 | I5 · Historical identity | [Pinned revision matrices](docs/decisions/0023-historical-implementations.md) bind complete A5 sources and F3 images to the reviewed interpretation. | I6 checks bounded range contracts. Publisher provenance and native binaries remain open. |
 | I6 · Implementation conformance | [Range replay](docs/decisions/0029-implementation-conformance.md) proves or refutes each normalized program against its own contract and transports the result to the exact F3 image. | Up to 32 scalar input tuples per root. Wider domains and general source correspondence remain open. |
 | I7 · Partitioned conformance | [Adjacent intervals](docs/decisions/0051-domain-partitions.md) cover every input of a unary byte contract exactly once and compose the I6 claims on one A5 table and F3 image. | Offline experiment with at most sixteen intervals per goal. Wider types and multiple inputs remain open. |
-| S4 · Release | [Qualification reporting](tools/verification.py) returns `INCONCLUSIVE` after replay and lists the outstanding gates. The [Q01 comparison](docs/decisions/0043-reproduction.md) checks two replay reports against independent pins. [Coverage comparisons](docs/decisions/0028-release-coverage.md) check observations against each scope’s complete inventory. | Independent host recovery, observed result validation, measured budgets and independent qualification of a release artifact remain open. |
+| S4.2 · Release | [Qualification reporting](tools/verification.py) returns `INCONCLUSIVE` after replay and lists the outstanding gates. The [Q01 comparison](docs/decisions/0043-reproduction.md) checks two replay reports against independent pins. [Coverage comparisons](docs/decisions/0028-release-coverage.md) check observations against each scope’s complete inventory. | Independent host recovery, observed result validation, measured budgets and independent qualification of a release artifact remain open. |
 
 ## First release
 
@@ -90,6 +92,24 @@ flowchart TD
 ```
 
 ### Delivery order
+
+Choose work by the verification obligation it closes. Keep the existing stages, tracks and dependency order. Use this mix across a rolling window of comparable engineering effort. W1–W7 classify effort. For example, work on F7 normally counts toward W3. The [identifier inventory](#identifier-inventory) keeps implementation ownership separate from planning.
+
+| Effort | Primary purpose | Target | Initial units |
+| --- | --- | ---: | ---: |
+| W1 | Rust semantics and source correspondence | 30% | 6 |
+| W2 | End-to-end verification and composition | 20% | 4 |
+| W3 | Compiler, native and hardware verification | 15% | 3 |
+| W4 | Verifier assurance and production qualification | 15% | 3 |
+| W5 | Real-world experiments and comparative research | 10% | 2 |
+| W6 | Performance and development infrastructure | 5% | 1 |
+| W7 | AI-assisted proof automation | 5% | 1 |
+
+Use twenty units as an initial estimate. Adjust selection for actual effort, technical difficulty, outstanding obligations and prerequisite readiness. Correctness defects, a failing main, verification integrity, soundness, qualification regressions and blocking dependencies take precedence. Never treat these shares as PR quotas, split an implementation to meet a target, delay eligible work or reorder FIFO.
+
+For each candidate, identify the existing obligation, missing or trusted bridge, components it connects, Rust constructs and workloads covered, research or qualification milestone, reusable semantics, current owner and reproducible acceptance test. Check active branches for dependencies and duplicate work. Prefer the largest useful gain among independent, ready changes. Record one primary purpose, optional secondary contributions and actual engineering time when measured. Compare [effort and verified integration](docs/decisions/0109-obligation-priorities.md) separately, with gaps visible. Routine CI, testing, reviews and repairs remain mandatory in every category.
+
+Start with checked Rust mappings for the [binary parser, nested sequence and fixed buffer](#workloads-beyond-arithmetic). Reuse A1–A7 and the existing models. Follow each path through composition and consumer replay. Trace required missing links, environmental and compiler limits. Keep first-release R0 qualification progressing independently. Continue assigned infrastructure work. Select further optimizations against measured bottlenecks. Preserve optional tool comparisons and proof search under the [research milestone](#research-milestone) and [H1–H5](#ai-assisted-development).
 
 Keep the storage and local trust regressions running as the evidence format evolves. Start three existing [expansion tracks](#expansion-tracks) before selecting an S4 candidate.
 
@@ -123,6 +143,8 @@ Publish replayable declarations, a transitive axiom inventory and the list of tr
 
 ### S2 · Correspondence between Rust and the model
 
+S2 establishes Rust-to-model correspondence for each supported profile.
+
 | Work item | Deliverable | Exit test |
 | --- | --- | --- |
 | S2.1 | [Closed R0 parser, type and feature checks](docs/decisions/0006-source-correspondence.md), pinned Rust build inventory, source map and independent differential corpus. | Every admitted construct has a documented interpretation. Extra items, macros, wrong widths and conditional configuration are caught. |
@@ -143,7 +165,7 @@ Publish candidate bundles with instructions for independent replay. Run the chec
 
 ### Selective replay
 
-The [repository compilation experiment](docs/decisions/0092-incremental-invalidation.md) applies the selector to changing Python source inventories and compares every reused artifact with clean compilation. Extending this check to other artifact classes and independently qualifying any substitution for full CI remain open.
+The [repository compilation experiment](docs/decisions/0092-incremental-invalidation.md) applies the selector to changing Python source inventories and compares every reused artifact with clean compilation. [Import components](docs/decisions/0107-bounded-import-components.md) let larger inventories fit within the Q14 fact bound. Extending this check to other artifact classes and independently qualifying any substitution for full CI remain open.
 
 Run `make check` and inspect the `Q14` lines for expected and observed work. The [experiment](tools/q14.py) calls the [dependency algorithm](tools/incremental.py) on disposable inputs. Each R0 root imports its own ordered clauses. Both share a checked context and may depend on the same byte pair. The M0 packet check is independent of those clauses.
 
@@ -158,14 +180,18 @@ Run `make check` and inspect the `Q14` lines for expected and observed work. The
 
 The [comparison](ARCHITECTURE.md#reusing-evidence-across-changes) runs fresh Lean processes with the same pinned modules, proof packet and inputs. It compares the full canonical plans, inventories, assumptions, audits, findings, reasons and decisions before retaining one generation in memory. A second traversal checks the local denial. [Graph tests](tests/test_q14.py) cover incomplete graphs, cycles, disagreement and interruption. I1 measures [concurrent selective and clean callbacks](docs/q14-parallel-replay.md) separately from the enclosing comparison. The [S3.3 policy](docs/decisions/0010-local-trust.md) governs fresh evaluation separately.
 
+The [Q14 impact proof](docs/decisions/0108-selective-impact-proof.md) checks which R0 roots a change or revocation reaches in each completed trial. Keep the clean traversal and the interrupted run. Completeness of the Python dependency extraction remains a separate obligation.
+
 The [Rust call graph experiment](docs/decisions/0035-call-graph-replay.md) applies the Q14 selector to two A4 closures. It compares selective and full checking after private and shared edits, direct import removal, index loss and stale-image repair. Read the `Graph totals` lines for the cost including recovery and the list of regressions.
 
 ### S4 · Release qualification
 
-1. Freeze the exact R0 support matrix and performance budgets. In the [independent release review](docs/qualification.md#1-maturity-and-release-evidence), read the [instantiated theorem](ARCHITECTURE.md#reviewing-the-top-level-theorem) for each function against S0.1. Trace the S1 proofs through S2 correspondence. Use the [Q03, Q04 and Q21 regressions](lean/SourceTests.lean) to challenge weakened guarantees, lost inputs and missing behavior. Publish the language exclusions, remaining trust assumptions and observed failure modes.
-2. Run all applicable [Q01–Q21 cases and release gates](docs/qualification.md) on the release artifacts. Link each case to its exact inputs, expected and observed outcomes, revision, reproduction command and independent review. Record any reviewed scope exclusions. Use the [measured baseline](#performance-and-tool-comparisons) and require clean replay by an independent reviewer.
-3. Exercise installation, offline use, update, migration, rollback, incident response and disaster recovery. Publish the versioned evidence, operating guide, limitations and support commitments.
-4. Authorize only the qualified profile and target combinations. Keep other profiles experimental. A regression can suspend a single combination without expanding trust elsewhere.
+1. **S4.1 · Support matrix, claim scope and performance budget freeze.** Freeze the exact R0 support matrix and performance budgets. In the [independent release review](docs/qualification.md#1-maturity-and-release-evidence), read the [instantiated theorem](ARCHITECTURE.md#reviewing-the-top-level-theorem) for each function against S0.1. Trace the S1 proofs through S2 correspondence. Use the [Q03, Q04 and Q21 regressions](lean/SourceTests.lean) to challenge weakened guarantees, lost inputs and missing behavior. Publish the language exclusions, remaining trust assumptions and observed failure modes.
+2. **S4.2 · Qualification cases, validation gates and independent release evidence review.** Run all applicable [Q01–Q21 cases and release gates](docs/qualification.md) on the release artifacts. Link each case to its exact inputs, expected and observed outcomes, revision, reproduction command and independent review. Record any reviewed scope exclusions. Use the [measured baseline](#performance-and-tool-comparisons) and require clean replay by an independent reviewer.
+3. **S4.3 · Installation, migration, rollback, recovery, operating procedures and release evidence publication.** Exercise installation, offline use, update, migration, rollback, incident response and disaster recovery. Publish the versioned evidence, operating guide, limitations and support commitments.
+4. **S4.4 · Scoped release authorization, maintenance and suspension.** Authorize only the qualified profile and target combinations. Keep other profiles experimental. A regression can suspend a single combination without expanding trust elsewhere.
+
+S4.1 fixes the R0 profile, inherited M0 claims and each concrete toolchain, environment and target. S4.2 reviews Q01–Q21 and V1–V7 for each such configuration. Retain the original case owners and every approved exclusion. S4.3 tests the operating procedures and publishes the evidence for that same scope. S4.4 requires that reviewed record and can suspend an individual combination. A change to a required input invalidates affected evidence. The [gate names](docs/qualification.md#validation-gate-identifiers) identify requirements only.
 
 Qualification covers only the published subset and configurations. Arbitrary Cargo packages and compiled binaries remain outside the first release.
 
@@ -179,22 +205,23 @@ Each extension needs its own semantics, claims, passing and failing examples, re
 
 | Track | Starts from | First deliverable | Limits to document |
 | --- | --- | --- | --- |
-| A · Safe Rust | S2 | Extend scalar calls with structured control flow. Prioritize checked length arithmetic, slices, indexing, borrowing and enums for structured parser results. Add loops with invariants and variants, generics and broader module support as workloads require. Compare extraction with Aeneas. | Require exact feature inventory, semantics and correspondence for each extension. |
-| B · Unsafe and FFI | A's ownership model | Prove a fixed-capacity buffer's safe interface, initialization and drop invariants. Then validate one explicit foreign ABI contract. | Expose allocator, provenance, aliasing, unwinding and foreign assumptions. |
-| C · Concurrency | A's state semantics | Verify a bounded queue's invariants and linearizability. Introduce weak memory, cancellation and progress separately. | Record scheduler bounds and fairness. Bounded schedules cannot establish unbounded progress. |
-| D · Resources | S2 | Prove work and allocation bounds for a fixed-work routine. Extend to stack and deadline claims with target evidence from F. | Validate units and target assumptions separately from measurements. |
-| E · Single-writer retries | [Committed-prefix recovery](docs/decisions/0047-prefix-recovery.md) | [Retry one request](docs/decisions/0052-log-retry.md) after publication or a crash without duplicating its slot. | Stable slot identity and intact history are required. |
-| E · Replicated state machine | [Slot retries](docs/decisions/0052-log-retry.md) and a single writer order | [Replica agreement](docs/decisions/0074-replicated-retries.md) covers independent deliveries, restarts and ordered repair. | Agreement at equal progress assumes authentic prefixes and commands. Convergence requires publication of every missing slot. |
-| E · Persistence and protocols | A's state semantics | Prove recovery of a small append-only log across modeled crashes. Then add retries and a replicated state machine. | State storage ordering, network and fault assumptions. Check repeated recovery. |
-| F · Compiler and binary | S2 | Validate one lowering pass for R0, then one complete path through linking to a fixed ISA and loaded image. Compare verified compilation with per-artifact validation. | Require matching intermediate semantics and a checked observation relation at each step. |
-| G · Devices and environment | F's target model for binary claims | [G1](docs/decisions/0054-workgroup.md) checks indices, barrier participation and launch preconditions for a tiled gather on the CPU. [G2](docs/decisions/0080-gather-numerics.md) checks two byte additions on the gathered neighbour, including overflow stages and wrapping. Connect the model to one GPU kernel and its memory semantics. | Identify trusted driver, compiler and device behavior. Keep CPU replay independent. |
-| H · Proof automation | S1 | Compare human, automated and optional AI-generated proofs under identical goals, budgets and checker rules. | Use [H5](#ai-assisted-development) for cost and productivity. Reject weaker specifications and extra assumptions. |
-| I · Integration and scale | S3.1 | Measure replay first. Add the offline Cargo/CI boundary already exercised by the native driver, then [host-independent extraction diagnostics for editors](docs/decisions/0083-editor-diagnostics.md). Optional isolated remote workers, policy distribution and registry mirrors remain later. | Test disconnection, tenant isolation, stale results and local replay without services. |
+| A · Rust semantics and source correspondence | S2 | Extend scalar calls with structured control flow. Prioritize checked length arithmetic, slices, indexing, borrowing and enums for structured parser results. Add loops with invariants and variants, generics and broader module support as workloads require. Compare extraction with Aeneas. | Require exact feature inventory, semantics and correspondence for each extension. |
+| B · Unsafe Rust, ownership and interoperability | A's ownership model | Prove a fixed-capacity buffer's safe interface, initialization and drop invariants. Then validate one explicit foreign ABI contract. | Expose allocator, provenance, aliasing, unwinding and foreign assumptions. |
+| C · Concurrency and synchronization | A's state semantics | Verify a bounded queue's invariants and linearizability. Introduce weak memory, cancellation and progress separately. | Record scheduler bounds and fairness. Bounded schedules cannot establish unbounded progress. |
+| D · Resource correctness | S2 | Prove work and allocation bounds for a fixed-work routine. Extend to stack and deadline claims with target evidence from F. | Validate units and target assumptions separately from measurements. |
+| E · Embedded systems, persistence and protocols | A's state semantics | For devices, use E1–E4. For storage, prove E5 recovery of a small append-only log across modeled crashes. Extend through retries, replication and, separately, E8 protocols. | State storage ordering, network and fault assumptions. Check repeated recovery. |
+| F · Compiler and binary correctness | S2 | Validate one lowering pass for R0, then one complete path through linking to a fixed ISA and loaded image. Compare verified compilation with per-artifact validation. | Require matching intermediate semantics and a checked observation relation at each step. |
+| G · Hardware, devices and environment | F's target model for binary claims | [G1](docs/decisions/0054-workgroup.md) checks indices, barrier participation and launch preconditions for a tiled gather on the CPU. [G2](docs/decisions/0080-gather-numerics.md) checks two byte additions on the gathered neighbour, including overflow stages and wrapping. Connect the model to one GPU kernel and its memory semantics. | Identify trusted driver, compiler and device behavior. Keep CPU replay independent. |
+| H · AI-assisted proof automation | S1 | Compare human, automated and optional AI-generated proofs under identical goals, budgets and checker rules. | Use [H5](#ai-assisted-development) for cost and productivity. Reject weaker specifications and extra assumptions. |
+| I · Integration, scalability and tooling | S3.1 | Measure replay first. Add the offline Cargo/CI boundary already exercised by the native driver, then [host-independent extraction diagnostics for editors](docs/decisions/0083-editor-diagnostics.md). Optional isolated remote workers, policy distribution and registry mirrors remain later. | Test disconnection, tenant isolation, stale results and local replay without services. |
 | J · Verifier assurance | S1 | Start with the [J1 admission model](docs/decisions/0011-admission-model.md). Connect it to the implementation, verify critical graph and policy checks, evaluate independent kernel replay and minimize trusted parsers. | Publish the remaining trust boundary and any common dependencies between checkers. |
+| X · Experimental research and validation | [Research milestone](#research-milestone) | Define questions and comparable workloads. Reuse A–J implementations and measurements. | Separate planned work, observations, independent reproduction and publication. |
+
+For E6, [retry one request](docs/decisions/0052-log-retry.md) after publication or a crash without duplicating its slot. Assume [committed-prefix recovery](docs/decisions/0047-prefix-recovery.md), stable slot identity and intact history. For E7, [replica agreement](docs/decisions/0074-replicated-retries.md) covers independent deliveries, restarts and ordered repair under a single writer order. Agreement at equal progress assumes authentic prefixes and commands. Convergence requires publication of every missing slot.
 
 ### Coverage and native execution milestones
 
-These priorities order work within the [existing tracks](#expansion-tracks). Start P0 with the current fixtures. Advance each P1 or P2 experiment when its own inputs are available. The [first release](#s4--release-qualification) requires no native correspondence proof or device lab. The case references below extend the [qualification experiments](docs/qualification.md#2-adversarial-qualification-matrix) for applicable profiles and retain their original owners.
+These roadmap priorities are independent of operational urgency or temporary CI repair labels. They order work within the [existing tracks](#expansion-tracks). Start P0 with the current fixtures. Advance each P1 or P2 experiment when its own inputs are available. The [first release](#s4--release-qualification) requires no native correspondence proof or device lab. The case references below extend the [qualification experiments](docs/qualification.md#2-adversarial-qualification-matrix) for applicable profiles and retain their original owners.
 
 #### P0 · Audit existing guarantees
 
@@ -275,7 +302,7 @@ Start with the parser and develop the buffer against shared bounds and borrowing
 | Embedded state machine | E1–E4 | Start with reset and repeated-input traces from the [device case study](#embedded-system-case-study). Remove a reset transition and require the trace check to fail. |
 | Third-party Rust crate | A, I | Pin a redistributable upstream revision, features, dependencies and target. Check the selected public API from a clean checkout. Report any rewrite as a separate subject. Substitute a faulty dependency and reject the stale proof. Publish excluded and unresolved paths. |
 
-[C4](docs/decisions/0064-fifo-cancellation.md) checks cancellation against supplied FIFO turns. Connecting withdrawals and late replies to a concurrent implementation remains open.
+[C4](docs/decisions/0064-fifo-cancellation.md) checks cancellation against supplied FIFO turns. The [controlled worker run](docs/decisions/0105-observed-cancellation.md) now checks withdrawal, late delivery and equal-item histories on the C3 queue. Contended execution and arbitrary schedules remain open.
 
 [C5](docs/decisions/0079-queue-publication.md) checks publication and reuse in a one-slot atomic model. Remove either handoff and distinguish stale or overwritten occurrences even when equal values pass FIFO replay. Relating this projection to the full Rust memory model remains open.
 
@@ -298,6 +325,8 @@ Start the [comparison experiments](docs/research.md#experiment-record) on the co
 Repeat the comparisons when adding a workload or changing a tool version. Publish each pinned tool's results, trust assumptions and supported fraction of the full workload. Include conventional Rust tests as a baseline for detecting known faults. Count proofs, refutations, unresolved goals, unsupported cases, timeouts and execution failures over the full corpus. On independently classified cases, report false admissions and incorrect rejections separately from incomplete checks. Compare cost on matched guarantees and separate observed, bounded and universal results. Limit any improvement claim to the measured scope.
 
 ### Research milestone
+
+X1 fixes the method. X2 and X3 select real workloads and held-out crates. X4 and X5 evaluate comparisons and specification quality. X6 records independent reproduction. X7 tests scaling. X8 covers publication with reproducible artifacts. Reuse the implementation owners in A–J. No X identifier establishes an experimental result or authorizes external publication.
 
 Aim for a first study that an independent reviewer can reproduce from a clean checkout. Have the reviewer perform three checks before describing the study as independently reproduced.
 
@@ -323,7 +352,7 @@ The [H2 repair experiment](docs/decisions/0059-loop-repair.md) changes one A7 pr
 
 At H1, record human and scripted attempts on frozen goals before adding model adapters. At H2, try proof repair on one changed provider while keeping the caller's contract fixed. At H5, compare single and parallel workers on held-out changes with the same checker, specifications and total resource ceilings. Include coordination, retries, review and integration in elapsed time and record human effort separately. Recheck outputs against the frozen goals with all workers disabled. Repeat stochastic searches and report variability. Require the same decision for the same completed replay across producers. Publish no cost or productivity claim without a measured baseline.
 
-The [H5 accounting experiment](docs/decisions/0077-h5-evaluation-records.md) measures the authored export and scripted retries on known H1 inputs. Human authoring time, parallel workers and a held-out study remain open.
+The [H5 accounting experiment](docs/decisions/0077-h5-evaluation-records.md) measures the authored export and scripted retries on known H1 inputs. The [paired H2 calibration](docs/decisions/0106-parallel-goal-accounting.md) measures one and two workers on two known goals with worker-free replay. Human authoring time, stochastic repetitions and a held-out parallel study remain open.
 
 ## Layer roadmap
 
@@ -356,3 +385,161 @@ The [E1 experiment](docs/decisions/0038-meter-traces.md) checks the complete rep
 This milestone remains open while a required link is unproved or the assumptions do not justify the claim. Individual source profiles can continue to ship independently.
 
 Track which requirements have independently replayable proofs. List open obligations, trusted dependencies, tool limitations and qualification failures alongside the results.
+
+## Identifier inventory
+
+Use a milestone for the responsibility being advanced. For example, a parser projection belongs to A13, its indexing rules to A8 and a comparison of parsers to X4. The [track descriptions](#expansion-tracks) own the parent names. A3 includes both composition and multi-hop contracts. E1–E4 address the device case study. E5–E8 cover persistence and protocols only when those capabilities are in scope. G owns reusable target evidence. F6 retains the native leaves. F7 follows their placement and use after loading. B1–B4 include safe fixtures. B5–B8 record distinct storage and foreign boundary obligations. A safe fixture cannot establish an unsafe implementation claim.
+
+The table assigns existing work, including open obligations. Requires lists direct design prerequisites. A dash means no fixed prerequisite or no specific verification layer. Layer links identify subjects of work. They say nothing about completion. Each reference points to scope or evidence, including prerequisites for work still open. Follow the [implementation audit](#implementation-audit), [qualification policy](docs/qualification.md) and [generated index](STATUS.md#identifier-index) for status.
+
+| Milestone | Owner | Responsibility | Requires | Layers | Reference |
+| --- | --- | --- | --- | --- | --- |
+| `A1` | A | Entry selection | S2 | L1, L4 | [ADR 0012](docs/decisions/0012-entry-inventory.md) |
+| `A2` | A | Direct calls | A1 | L1, L4 | [ADR 0015](docs/decisions/0015-shared-contracts.md) |
+| `A3` | A | Component composition and multi-hop contracts | A2 | L4 | [ADR 0016](docs/decisions/0016-component-composition.md) |
+| `A4` | A | Rust extraction | A1 | L1 | [ADR 0019](docs/decisions/0019-rust-extraction.md) |
+| `A5` | A | Scalar signatures | A4 | L1, L4 | [ADR 0020](docs/decisions/0020-scalar-signatures.md) |
+| `A6` | A | Guarded returns | A5 | L1, L4 | [ADR 0026](docs/decisions/0026-guarded-returns.md) |
+| `A7` | A | Terminating loops | A6 | L1, L4 | [ADR 0037](docs/decisions/0037-terminating-loops.md) |
+| `A8` | A | Slices and checked indexing | S2 | L1, L2, L4 | [ADR 0030](docs/decisions/0030-length-field.md) |
+| `A9` | A | Shared references and views | A8 | L2 | [ADR 0044](docs/decisions/0044-shared-views.md) |
+| `A10` | A | Mutable references and exclusive leases | A8 | L2, L4 | [ADR 0084](docs/decisions/0084-mutable-references.md) |
+| `A11` | A | Borrowing, reborrowing and lifetimes | A9 | L2, L4 | [ADR 0082](docs/decisions/0082-span-reborrow.md) |
+| `A12` | A | Structured data and pattern matching | A5 | L1, L4 | [Extending the Rust subset](ARCHITECTURE.md#extending-the-rust-subset) |
+| `A13` | A | Parser expression correspondence | A8 | L1, L2, L4 | [ADR 0030](docs/decisions/0030-length-field.md) |
+| `A14` | A | Nested field sequences and scanner effects | A8 | L2, L4, L6 | [ADR 0055](docs/decisions/0055-field-sequences.md) |
+| `A15` | A | Generalized extraction and supported constructs | A4 | L1 | [ADR 0066](docs/decisions/0066-control-flow.md) |
+| `B1` | B | Ownership transfer and initialized storage | B2 | L2, L4 | [ADR 0049](docs/decisions/0049-owned-buffer.md) |
+| `B2` | B | Fixed-capacity storage and safe interface invariants | A8 | L2, L4, L6 | [ADR 0041](docs/decisions/0041-fixed-buffer.md) |
+| `B3` | B | Partial construction and initialization | B1 | L2, L4 | [ADR 0069](docs/decisions/0069-partial-buffer.md) |
+| `B4` | B | Destruction, cleanup and exceptional exits | B3 | L2, L4 | [ADR 0069](docs/decisions/0069-partial-buffer.md) |
+| `B5` | B | Allocation, provenance and aliasing | A10 | L2, L3 | [Extending the Rust subset](ARCHITECTURE.md#extending-the-rust-subset) |
+| `B6` | B | Foreign function interfaces | B2 | L3, L4 | [ADR 0078](docs/decisions/0078-buffer-abi.md) |
+| `B7` | B | ABI contracts and interoperability | B6 | L3, L9 | [ADR 0078](docs/decisions/0078-buffer-abi.md) |
+| `B8` | B | Extended unsafe implementation correspondence | B2, B5 | L3, L4 | [Layer roadmap](ROADMAP.md#layer-roadmap) |
+| `C1` | C | FIFO histories and linearizability | S2 | L5 | [ADR 0046](docs/decisions/0046-fifo-histories.md) |
+| `C2` | C | Bounded service and progress | C1 | L5, L6 | [ADR 0057](docs/decisions/0057-bounded-service.md) |
+| `C3` | C | Observed Rust queue execution | C1 | L5 | [ADR 0063](docs/decisions/0063-observed-queue.md) |
+| `C4` | C | Cancellation and late replies | C1 | L5 | [ADR 0064](docs/decisions/0064-fifo-cancellation.md) |
+| `C5` | C | Atomic publication and slot reuse | C1 | L5 | [ADR 0079](docs/decisions/0079-queue-publication.md) |
+| `D1` | D | Resource bounds | F3 | L6 | [ADR 0027](docs/decisions/0027-f3-resources.md) |
+| `D2` | D | Peak storage | D1 | L6 | [ADR 0033](docs/decisions/0033-peak-storage.md) |
+| `D3` | D | Guarded resource accounting | D1, D2, A6 | L6 | [ADR 0039](docs/decisions/0039-guarded-bounds.md) |
+| `D4` | D | Aligned slot arenas | D2 | L6 | [ADR 0053](docs/decisions/0053-slot-arena.md) |
+| `D5` | D | Allocation accounting and failure paths | B2 | L6 | [ADR 0060](docs/decisions/0060-buffer-allocation.md) |
+| `D6` | D | Stack and live continuation bounds | A14 | L6 | [ADR 0081](docs/decisions/0081-sequence-frames.md) |
+| `D7` | D | Physical limits, execution budgets and target evidence | - | L6, L10 | [ADR 0061](docs/decisions/0061-joint-budget.md) |
+| `E1` | E | Embedded device behavior specification | - | L4, L7 | [ADR 0038](docs/decisions/0038-meter-traces.md) |
+| `E2` | E | Component-to-device implementation correspondence | E1 | L4, L8, L9 | [Embedded system case study](ROADMAP.md#embedded-system-case-study) |
+| `E3` | E | Environmental contract validation | E1 | L10 | [ADR 0062](docs/decisions/0062-meter-monitor.md) |
+| `E4` | E | End-to-end embedded system theorem | E2, E3 | L4, L7, L9, L10 | [Embedded system case study](ROADMAP.md#embedded-system-case-study) |
+| `E5` | E | Persistent storage and crash recovery | - | L7 | [ADR 0047](docs/decisions/0047-prefix-recovery.md) |
+| `E6` | E | Retry safety and idempotency | E5 | L7 | [ADR 0052](docs/decisions/0052-log-retry.md) |
+| `E7` | E | Replicated state machines | E6 | L7 | [ADR 0074](docs/decisions/0074-replicated-retries.md) |
+| `E8` | E | Distributed protocol correctness | - | L5, L7 | [Expansion tracks](ROADMAP.md#expansion-tracks) |
+| `F1` | F | Checked lowering | S2 | L8 | [ADR 0017](docs/decisions/0017-checked-lowering.md) |
+| `F2` | F | Call lowering | F1, A2 | L8 | [ADR 0018](docs/decisions/0018-call-lowering.md) |
+| `F3` | F | Scalar lowering | F2, A5 | L8 | [ADR 0021](docs/decisions/0021-scalar-lowering.md) |
+| `F4` | F | Register lowering | F1 | L8 | [ADR 0036](docs/decisions/0036-register-machine.md) |
+| `F5` | F | Binary images | F4 | L9 | [ADR 0045](docs/decisions/0045-binary-images.md) |
+| `F6` | F | Native instruction subset | F5 | L9 | [ADR 0071](docs/decisions/0071-native-leaves.md) |
+| `F7` | F | Objects, relocation, linking, loading and revalidation | F6 | L9 | [ADR 0094](docs/decisions/0094-object-relocation-loading.md) |
+| `F8` | F | Calling conventions, platform ABI and runtime | F6 | L9, L10 | [Connecting native instructions to a loaded image](ARCHITECTURE.md#connecting-native-instructions-to-a-loaded-image) |
+| `F9` | F | Source-to-native composition | F7, F8 | L8, L9 | [ADR 0095](docs/decisions/0095-relocated-leaf-use.md) |
+| `G1` | G | Device indexing, barriers and launch conditions | - | L5, L10 | [ADR 0054](docs/decisions/0054-workgroup.md) |
+| `G2` | G | Device arithmetic and overflow behavior | G1 | L1, L4, L10 | [ADR 0080](docs/decisions/0080-gather-numerics.md) |
+| `G3` | G | Cross-target execution trace comparison | - | L9, L10 | [ADR 0072](docs/decisions/0072-comparable-execution-traces.md) |
+| `G4` | G | Platform identity, environmental evidence and physical reproduction | - | L10 | [ADR 0100](docs/decisions/0100-independent-target-evidence.md) |
+| `G5` | G | GPU execution and memory semantics | G1 | L5, L10 | [Expansion tracks](ROADMAP.md#expansion-tracks) |
+| `H1` | H | Frozen proof goals | S1 | - | [ADR 0032](docs/decisions/0032-frozen-goals.md) |
+| `H2` | H | Proof search and discovery | H1 | - | [ADR 0059](docs/decisions/0059-loop-repair.md) |
+| `H3` | H | Code repair | H2, S2 | - | [AI-assisted development](ROADMAP.md#ai-assisted-development) |
+| `H4` | H | Incremental maintenance | H3, S3 | - | [AI-assisted development](ROADMAP.md#ai-assisted-development) |
+| `H5` | H | Evaluation | H4 | - | [ADR 0077](docs/decisions/0077-h5-evaluation-records.md) |
+| `I1` | I | Measurement | S3.1 | - | [ADR 0013](docs/decisions/0013-replay-measurements.md) |
+| `I2` | I | Dependency scaling | I1 | - | [ADR 0014](docs/decisions/0014-dependency-scaling.md) |
+| `I3` | I | Guarantee comparisons | S3.1 | - | [ADR 0008](docs/decisions/0008-offline-interface.md) |
+| `I4` | I | Checked comparisons | I3 | - | [ADR 0022](docs/decisions/0022-checked-comparisons.md) |
+| `I5` | I | Historical implementation identity | I4, A5, F3 | - | [ADR 0023](docs/decisions/0023-historical-implementations.md) |
+| `I6` | I | Implementation conformance | I5 | - | [ADR 0029](docs/decisions/0029-implementation-conformance.md) |
+| `I7` | I | Partitioned conformance | I6 | - | [ADR 0051](docs/decisions/0051-domain-partitions.md) |
+| `I8` | I | Cargo and offline build integration | S0.3 | - | [ADR 0085](docs/decisions/0085-offline-cargo-phases.md) |
+| `I9` | I | Editor diagnostics and developer tooling | A4 | - | [ADR 0083](docs/decisions/0083-editor-diagnostics.md) |
+| `I10` | I | Parallel verification, scheduling and runner capacity | I1 | - | [ADR 0090](docs/decisions/0090-runner-capacity.md) |
+| `I11` | I | Compilation reuse and artifact equivalence | I1 | - | [ADR 0088](docs/decisions/0088-compiled-restored-equivalence.md) |
+| `I12` | I | Predictive integration and dependency-aware preparation | I10 | - | [ADR 0102](docs/decisions/0102-budgeted-preparation.md) |
+| `I13` | I | Verified incremental execution | I2 | - | [ADR 0092](docs/decisions/0092-incremental-invalidation.md) |
+| `I14` | I | Independent cold replay performance | I1 | - | [ADR 0101](docs/decisions/0101-cold-consumers.md) |
+| `I15` | I | Pipeline measurement, throughput and progress reporting | I1 | - | [ADR 0103](docs/decisions/0103-pipeline-latency.md) |
+| `I16` | I | Independent review provenance and integration evidence | - | - | [ADR 0091](docs/decisions/0091-independent-review.md) |
+| `I17` | I | Recovery and operational scalability | S3 | - | [Build milestones](docs/engineering.md#build-milestones) |
+| `J1` | J | Admission | S1 | - | [ADR 0011](docs/decisions/0011-admission-model.md) |
+| `J2` | J | Reference binding | J1 | - | [ADR 0011](docs/decisions/0011-admission-model.md) |
+| `J3` | J | Reference decoding | J2 | - | [ADR 0011](docs/decisions/0011-admission-model.md) |
+| `J4` | J | Reference completeness | J3 | - | [ADR 0011](docs/decisions/0011-admission-model.md) |
+| `J5` | J | Whole-record binding | J4 | - | [ADR 0011](docs/decisions/0011-admission-model.md) |
+| `J6` | J | Request binding | J5 | - | [ADR 0011](docs/decisions/0011-admission-model.md) |
+| `J7` | J | Record identities | J6 | - | [ADR 0011](docs/decisions/0011-admission-model.md) |
+| `J8` | J | Direct object resolution | J7 | - | [ADR 0011](docs/decisions/0011-admission-model.md) |
+| `J9` | J | Object dependencies | J8 | - | [ADR 0011](docs/decisions/0011-admission-model.md) |
+| `J10` | J | Bounded object reads | J9 | - | [ADR 0011](docs/decisions/0011-admission-model.md) |
+| `J11` | J | Statement binding | J10 | - | [ADR 0011](docs/decisions/0011-admission-model.md) |
+| `J12` | J | Statement construction | J11 | - | [ADR 0031](docs/decisions/0031-statement-construction.md) |
+| `J13` | J | Object dependency decoding | J9, I5 | - | [ADR 0040](docs/decisions/0040-object-decoder.md) |
+| `J14` | J | Image imports | J13 | - | [ADR 0056](docs/decisions/0056-image-imports.md) |
+| `J15` | J | Replacement of a trusted implementation step | J1 | - | [ADR 0075](docs/decisions/0075-trust-refinement.md) |
+| `J16` | J | Transitive proof coverage | S1 | - | [ADR 0067](docs/decisions/0067-proof-coverage.md) |
+| `J17` | J | Trust paths, revocation and dependency invalidation | S3.3 | - | [ADR 0068](docs/decisions/0068-trust-paths.md) |
+| `J18` | J | Selective replay assurance | J17 | - | [ADR 0108](docs/decisions/0108-selective-impact-proof.md) |
+| `J19` | J | Independent checker and implementation verification | J1 | - | [Checking the admission rules](ARCHITECTURE.md#checking-the-admission-rules) |
+| `X1` | X | Experimental methodology and reproducibility | - | - | [Experiment record](docs/research.md#experiment-record) |
+| `X2` | X | Real-world Rust workloads | X1 | - | [ADR 0086](docs/decisions/0086-real-workload-records.md) |
+| `X3` | X | Third-party crate evaluation | X2 | - | [Workloads beyond arithmetic](ROADMAP.md#workloads-beyond-arithmetic) |
+| `X4` | X | Comparative verification benchmarks | X1, I1 | - | [Performance and tool comparisons](ROADMAP.md#performance-and-tool-comparisons) |
+| `X5` | X | Counterexamples and specification adequacy | X1 | - | [ADR 0065](docs/decisions/0065-specification-mutations.md) |
+| `X6` | X | Independent experimental reproduction | X1 | - | [ADR 0043](docs/decisions/0043-reproduction.md) |
+| `X7` | X | Scalability and effectiveness studies | X1, I2 | - | [ADR 0096](docs/decisions/0096-paired-graph.md) |
+| `X8` | X | Research publication and reproducible artifacts | X6 | - | [Research milestone](ROADMAP.md#research-milestone) |
+
+M0 and R0 retain the [profile definitions](docs/first-profile.md) and [claim registry](contracts/claims.json). Experimental A profiles never acquire an R number by promotion. Scoped proof suffixes D, T, S, F, E and B keep their existing meanings. For example, `credit.M0.D` is the domain obligation and `credit.R0.B` is the bridge. Use [L1–L10](#layer-roadmap) for layers, [P0–P2](#coverage-and-native-execution-milestones) for roadmap priorities, [S0–S4](#first-release) for delivery, [Q01–Q21 and V1–V7](docs/qualification.md) for cases and validation gates, and [W1–W7](#delivery-order) for work allocation.
+
+### Historical labels
+
+The following complete labels refer to the former overview or audit rows.
+Their short letters alone do not carry the more specific meanings. A note
+marked **Current cross-reference** in an ADR connects the original decision
+to this inventory. It records no change to the original evidence.
+
+| Historical label | Responsibility |
+| --- | --- |
+| A · Safe Rust | A |
+| B · Unsafe and FFI | B |
+| C · Concurrency | C |
+| D · Resources | D |
+| E · Persistence and protocols | E |
+| E · Single-writer retries | E6 |
+| E · Replicated state machine | E7 |
+| F · Compiler and binary | F |
+| G · Devices and environment | G |
+| H · Proof automation | H |
+| I · Integration and scale | I |
+| A3 · Component composition | A3 |
+| A3 · Multi-hop contracts | A3 |
+| D4 · Slot arena | D4 |
+| I5 · Historical identity | I5 |
+| J · Proof coverage | J16 |
+| A, B · Owned elements | B1 |
+| A, B · Partial construction | B3, B4 |
+| A, B, D · Fixed-capacity buffer | B2, D5 |
+| B · By-value foreign calls | B6, B7 |
+| A, D · Binary parser | A8, A13 |
+| A, D · Field sequences | A14, D6 |
+| A · Shared views | A9, A11 |
+| B, D · Allocation observations | B5, D5 |
+| A, B, C · Lifetime across calls | A11, C1 |
+| A · Mutable leases | A10 |
+| F, S4 · Relocated calls | F7, S4 |
+| Q12, Q14 · Trust paths | J17, Q12, Q14 |
+| S4 · Release | S4.2 |
+
+K, N, O, T, U, Y and Z have no top-level assignment. Preserve all earlier reservations, including gaps and retired numbers. Check active branches and open work before adding a genuinely distinct responsibility. Historical abbreviations in the audit and ADRs still refer to the same work. Only the accounting fields accept [legacy effort labels](docs/decisions/0109-obligation-priorities.md#record-observed-effort). Versions, compiler registers, operational stages and benchmark keys keep their exact spelling.

@@ -116,7 +116,9 @@ def inspect(plan, observations, before, after, packet, *, revision, source, inve
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
+                                     epilog="S4.2 uses Q01–Q21 and validation gates V1–V7. Keep the original "
+                                            "name in each v1 gate field. The report cannot qualify a release.")
     for name in ("plan", "observations", "before", "after", "packet"):
         parser.add_argument(name, type=Path)
     for name in ("revision", "source", "inventory", "expect-plan", "expect-r0-plan", "expect-packet"):

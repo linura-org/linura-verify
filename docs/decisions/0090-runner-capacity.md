@@ -1,5 +1,7 @@
 # 0090 · Measure observed CI concurrency and time in service
 
+> **Current cross-reference.** I10 measures runner occupancy and scheduling. [I15](0093-throughput-windows.md) separately measures how often changes land and pass verification.
+
 Track I needs to distinguish slow checks from delays before checks start. The [offline reader](../../tools/runner_capacity.py) describes selected successful jobs in this repository's [CI workflow](../../.github/workflows/ci.yml). It changes no workflow, scheduling, account plan or verification gate.
 
 ## Reproduce the observation

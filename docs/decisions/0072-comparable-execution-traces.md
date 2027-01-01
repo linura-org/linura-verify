@@ -1,5 +1,7 @@
 # 0072 · Compare scalar calls across modeled and compiled execution
 
+> **Current cross-reference.** G3 compares the event streams. [Independent repeats](0097-scalar-repeat.md) preserve each run so a differing call can be located.
+
 Extend the [scalar pairs](0048-scalar-pairs.md) experiment to retain enough information to identify a wrong call even when neighboring results agree. An ordered call trace is the observation unit for these pure functions. The experiment has no public input or admission interface.
 
 ## Freeze the observations

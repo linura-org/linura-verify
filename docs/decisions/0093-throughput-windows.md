@@ -1,5 +1,7 @@
 # 0093 · Count observed throughput in complete UTC windows
 
+> **Current cross-reference.** The [I15 pipeline report](0103-pipeline-latency.md) uses these same complete windows when separating queue delays from service times.
+
 Use [the offline counter](../../tools/throughput.py) to measure landing frequency and the delay between opening a pull request, landing it and recording a successful main run. Separate all landings from those with matching CI runs and those with evidence of orderly integration. These measurements do not check job contents, merge trees, review provenance or reviewer independence. They cannot authorize a merge, certify a gate or change the FIFO policy.
 
 ## Freeze the inputs

@@ -52,16 +52,18 @@ def premises(inputs, packet, plans):
 
 
 def exercise(root, work, packet, policy, build, checked):
-    from tools import trust_path_checks
+    from tools import impact, trust_path_checks
 
     trust_path_checks.exercise(work, packet, policy, checked)
     checker = native.source_checker(root, policy)
     trial = Trial()
+    trials, previous = {}, {}
     entries = native.ENTRIES
     require(checked.source == root / "lean" and checked.work == work and checked.packet == packet,
             "wrong Q14 checker context")
 
     def step(label, cases, expected, *, revoke=(), reason=None, interrupt=False):
+        nonlocal previous
         raw = canonical(dict(revision=1, **cases))
         for directory in (work, root / "contracts"):
             (directory / "source-cases.json").write_bytes(raw)
@@ -106,6 +108,15 @@ def exercise(root, work, packet, policy, build, checked):
             wanted.update(refused=["remaining"], reason=reason)
         print("Q14 " + json.dumps(dict(change=label, expected=wanted, observed=observed), sort_keys=True), flush=True)
         require(all(observed[k] == v for k, v in wanted.items()), f"unexpected Q14 work for {label}")
+        # A missing or corrupt index forces complete replay with no reusable generation.
+        prior = {} if label in ("missing index", "incomplete index") else previous
+        selected = observed["refused" if revoke else "rechecked"]
+        row = impact.claim(prior, graph, ROOTS, revoke, selected)
+        details["impact"] = impact.digest(row)
+        name = case.removeprefix("q14.")
+        require(name not in trials, "duplicate Q14 impact")
+        trials[name] = subject, row
+        previous = {} if revoke or reason else graph
 
     # The last row imports the same argument pair into two different specifications.
     cases = dict(credit=[[0, 0, 0], [255, 255, 255]], remaining=[[5, 2, 3], [255, 255, 0]])
@@ -140,6 +151,7 @@ def exercise(root, work, packet, policy, build, checked):
     cases["remaining"][0][2] = 5
     step("false result", cases, {"remaining"}, reason="UNPROVED_CLAUSE")
 
+    impact.exercise(checked.compiler, work.parent, trials)
     scaling.exercise(phase)
 
 

@@ -1,5 +1,7 @@
 # P0 · Check the control flow of every admitted body
 
+> **Current cross-reference.** ADR 0066 applies the [P0 roadmap audit](../../ROADMAP.md#p0--audit-existing-guarantees) to control flow. [A15](../../ROADMAP.md#identifier-inventory) tracks which constructs the extractor can cover.
+
 ## Scope
 
 Use the [A4 inventory](0019-rust-extraction.md) through the

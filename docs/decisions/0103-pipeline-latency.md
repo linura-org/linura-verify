@@ -1,5 +1,7 @@
 # 0103 · Measure integration from implementation through post-merge CI
 
+> **Current cross-reference.** I15 extends the [complete-window counter](0093-throughput-windows.md). Keep stage durations separate from [W1–W7 engineering effort](../../ROADMAP.md#delivery-order).
+
 ## Reproduce an observation
 
 Use the [complete-window inventory](0093-throughput-windows.md) from
@@ -213,3 +215,14 @@ Of seven jobs with an explicit observed cache attempt, five compiled.
 No comparison fallback or diagnostic pressure wait was observed.
 These samples do not establish the rate of subsequent implementations
 or prove compliance with any release requirement.
+
+## Migration to W effort reporting
+
+Use `linura-verify.pipeline-capture/v2` for current observations. The
+`timings` entries may include an optional [effort](0109-obligation-priorities.md#record-observed-effort)
+projection. Keep the three literal lines together with their original
+spelling. Each entry uses either W1–W7 or the historical effort letters.
+The v2 reader maps the latter before summing primary durations. It retains
+unknowns and counts each handoff once. Keep the original capture for
+rollback. A v1 capture with no effort fields still produces its original
+report shape.

@@ -1,5 +1,7 @@
 # 0085 - Account for offline Cargo phases
 
+> **Current cross-reference.** I8 identifies the Cargo operations that [I1 measurements](0013-replay-measurements.md) must keep distinct.
+
 The native fixture build already pins Rust, checks the workspace shape and compares both profile binaries against the arithmetic oracle. I1 needs to distinguish the cost of each Cargo command and reject a partial run even when every repetition omits the same command.
 
 ## Decision

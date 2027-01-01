@@ -1,5 +1,7 @@
 # 0041 · Preserve an initialized buffer on failed pushes
 
+> **Current cross-reference.** [B2](../../ROADMAP.md#identifier-inventory) covers this safe interface. The [D5 allocation experiment](0060-buffer-allocation.md) observes the allocator separately. B8 addresses unsafe implementation correspondence.
+
 A one-byte buffer containing 42 must still contain 42 after rejecting 99. Returning the rejected byte while overwriting the old one would preserve the length and violate the caller's guarantee. The [safe Rust fixture](../../profiles/buffer/fixed.rs) and [Lean model](../../lean/FixedBuffer.lean) expose the same operations on a fixed-capacity buffer.
 
 ## Contract

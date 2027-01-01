@@ -1,5 +1,7 @@
 # 0079 · Check publication and slot reuse in a one-slot queue
 
+> **Current cross-reference.** C5 concerns publication and reuse of a slot. A [C1 history](0046-fifo-histories.md) alone cannot establish the memory-order assumptions.
+
 ## Question
 
 A successful [C1](0046-fifo-histories.md) value replay can miss a replacement by another occurrence of the same item. The [controlled queue](0063-observed-queue.md) serializes mutex operations. To isolate the ordering question, use a separate single-producer, single-consumer slot with three atomics. Can the consumer see a different payload generation after it sees the expected ready generation?

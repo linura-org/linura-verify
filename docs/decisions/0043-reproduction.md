@@ -1,5 +1,7 @@
 # 0043 · Compare the outputs of two R0 replays
 
+> **Current cross-reference.** For [S4.2](0028-release-coverage.md), Q01 compares decisions across clean hosts. [X6](../../ROADMAP.md#identifier-inventory) studies independent experimental reproduction.
+
 [Q01](../qualification.md) requires two independently prepared clean hosts. This diagnostic handles the comparison after collection. The reviewer keeps the expected canonical plan and original packet digests outside both reports. Matching a second copy of the wrong report cannot resolve a plan discrepancy.
 
 ## Collect and compare
