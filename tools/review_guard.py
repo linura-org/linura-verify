@@ -168,7 +168,10 @@ def display(body, state, trigger, published, manual):
     """Optional bot presentation. It can contradict but never establish a review."""
     times = {}
     for line in body.splitlines():
-        if "<relative-time" not in line:
+        # No presentation is fine. An identifiable review row with a
+        # missing or damaged clock must not hide contradictory metadata.
+        row_label = "|" in line and re.search(r"\b(?:Code|Security) Review\b", line, re.IGNORECASE)
+        if "<relative-time" not in line and not row_label:
             continue
         tag = re.search(r'<relative-time datetime="([^"]+)">([^<]+)</relative-time>', line)
         require(tag and tag[1] == tag[2] and line.count("<relative-time") == 1)
@@ -288,8 +291,21 @@ def activation(read, pr, comments, timeline):
 def inspect_comment(read, pr):
     comments = page(read, pr["number"], "comments")
     timeline = page(read, pr["number"], "timeline")
+    require(all(type(e["event"]) is str and e["event"] and
+                (e.get("actor") is None or type(e["actor"]) is dict) for e in timeline))
+    ready = [e for e in timeline if e["event"] == "ready_for_review"]
+    require(all(positive(e["id"]) and positive(e["actor"]["id"]) and e["actor"]["id"] != BOT
+                and timestamp(e["created_at"]) for e in ready)
+            and len({e["id"] for e in ready}) == len(ready))
     require(all(type(c["body"]) is str and positive(c["id"]) for c in comments)
             and len({c["id"] for c in comments}) == len(comments))
+    # Match the entire set by ID before filtering on command text. A
+    # second version of a request could otherwise look like ordinary prose.
+    discussion = {c["id"]: c["body"] for c in comments}
+    entries = [e for e in timeline if e["event"] == "commented"]
+    require(len(entries) == len(discussion)
+            and all(positive(e["id"]) for e in entries)
+            and {e["id"]: e["body"] for e in entries} == discussion)
     matches = [c for c in comments if HEADER in c["body"] or STATE in c["body"]]
     require(len(matches) == 1)
     c = matches[0]
@@ -307,19 +323,28 @@ def inspect_comment(read, pr):
     event, request = activation(read, pr, comments, timeline)
     node = graph(read, c, pr)
     records = versions(node, user)
-    if request is not None and any(e["event"] == "ready_for_review" for e in timeline):
+    if request is not None and ready:
         # Recovery must show a fresh transition, even if an old summary disappeared.
         require(len(records) > 1)
-    clocks = transition(records, timestamp(event["created_at"]), pr["head"]["sha"], request is not None)
+    trigger = timestamp(event["created_at"])
+    # Creation must be on the same side of the trigger on both surfaces.
+    # An existing summary can get a fresh generation through later edits.
+    created = timestamp(node["createdAt"])
+    require(created != trigger and
+            (created < trigger) == (timeline.index(events[0]) < timeline.index(event)))
+    clocks = transition(records, trigger, pr["head"]["sha"], request is not None)
     report = dict(comment=c["id"], updated_at=c["updated_at"], created_at=c["created_at"],
                   last_edited_at=node["lastEditedAt"], completed_at=records[-1][0],
                   trigger_id=event["id"], triggered_at=event["created_at"],
                   trigger="request" if request else "ready", displayed_at=clocks,
                   separate_update=records[-1][0] != c["updated_at"])
     # Freeze all relevant bytes now, even when an injected reader reuses objects.
-    triggers = [(e["id"], e["actor"]["id"], e["created_at"]) for e in timeline
-                if e["event"] == "ready_for_review"]
-    return report, json.dumps([node, request, triggers, event["actor"]["id"], report], sort_keys=True)
+    # Include the ordered history that selected the trigger, not only
+    # the winning event. Omit volatile fields such as avatar URLs.
+    history = [(e["event"], e.get("sha"), e.get("id"), e.get("node_id"),
+                (e.get("actor") or {}).get("id"), e.get("created_at"), e.get("updated_at"), e.get("body"))
+               for e in timeline]
+    return report, json.dumps([node, request, history, report], sort_keys=True)
 
 
 def refs(read, number, head, base):

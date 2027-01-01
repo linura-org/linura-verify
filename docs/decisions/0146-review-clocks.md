@@ -29,7 +29,8 @@ GitHub event fields use UTC seconds here. The optional display can include
 up to six fractional digits. Keep that value intact. A display in a later
 second than publication, at or before the trigger's second, or with
 reversed progress is inconsistent. Do not infer publication from a
-rendered time, commit prefix, receipt or reaction. `completed_at` records
+rendered time, commit prefix, receipt or reaction. A visible review row
+with a missing or damaged clock is incomplete. `completed_at` records
 the authenticated publication of a completed review. It does not measure
 the connector's internal finish instant.
 
@@ -45,7 +46,12 @@ timeline actor and user. Bind the REST ID through GraphQL's decimal
 on every version and a complete, strictly ordered history with distinct
 edit IDs. Hold on a full REST page, partial GraphQL result, hidden comment,
 missing original edit, unknown format, interrupted read or change between
-reads. Restart from the beginning after eventual consistency settles.
+reads. Compare the full comment ID and body inventory with the timeline.
+Require a stable ordered event history across observations. Timestamps
+and timeline order must agree on whether creation preceded or followed
+the trigger. A reused summary can predate a request and acquire a fresh
+generation through authenticated edits. Restart from the beginning after
+eventual consistency settles.
 Never combine an earlier successful field with a later partial observation.
 
 Use the current head's last commit event and the subsequent

@@ -112,7 +112,14 @@ class ReviewGuardTests(unittest.TestCase):
         if path == guard.ROOT + "/issues/4/timeline?per_page=100":
             if self.override_events is not None:
                 return self.override_events
-            return self.timeline + [deepcopy(dict(self.c, event="commented", actor=self.c["user"].copy()))]
+            ordinary = [dict(c, event="commented") for c in self.comments
+                        if c is not self.c and c.get("node_id") != "IC_req"]
+            summary = deepcopy(dict(self.c, event="commented", actor=self.c["user"].copy()))
+            # Editing an existing summary never moves its creation event.
+            events = self.timeline + ordinary
+            index = next((i for i, e in enumerate(events)
+                          if e.get("created_at", "") > summary["created_at"]), len(events))
+            return events[:index] + [summary] + events[index:]
         self.assertEqual((path, *args[:-1]), ("graphql", "-f", "query=" + guard.QUERY, "-f"))
         self.assertTrue(args[-1].startswith("id="))
         return dict(data=dict(node=self.nodes[args[-1][3:]]))
@@ -192,6 +199,7 @@ class ReviewGuardTests(unittest.TestCase):
         with patch.object(guard, "api", side_effect=OSError), patch.object(sys, "stderr"):
             self.assertEqual(guard.main(["4", HEAD, MAIN]), 1)
             self.assertEqual(guard.main(["4", HEAD[:10], MAIN]), 1)
+
     def test_publication_is_separate_from_object_and_display_time(self):
         # A later object update cannot move the completion anchor, by any amount.
         self.ready.update(created_at="2027-01-01T03:20:38Z")
@@ -234,6 +242,16 @@ class ReviewGuardTests(unittest.TestCase):
             self.history([("2026-01-01T00:00:00Z", body(running())), ("2026-01-01T00:01:00Z", text)])
             with self.assertRaises(ValueError):
                 self.observe()
+
+    def test_visible_review_row_cannot_drop_the_clock(self):
+        stamp = "2026-01-01T00:00:59.124Z"
+        good = displayed(clean(), stamp)
+        for label in ("Code Review", "Security Review"):
+            row = f"| **{label}** | **Running** | `{MAIN[:7]}` | Manual request |"
+            for base in (body(), good):
+                self.history([(self.c["created_at"], body(running())), (self.c["updated_at"], base + "\n" + row)])
+                with self.subTest(row=row), self.assertRaises(ValueError):
+                    self.observe()
 
     def test_complete_unredacted_history_and_pr_identity(self):
         history = self.node["userContentEdits"]
@@ -318,6 +336,56 @@ class ReviewGuardTests(unittest.TestCase):
             self.override_events = other
             with self.assertRaises(ValueError):
                 self.observe()
+
+    def test_summary_creation_order_and_reused_comment(self):
+        events = self.read(guard.ROOT + "/issues/4/timeline?per_page=100")
+        self.override_events = [events[-1], *events[:-1]]
+        with self.assertRaises(ValueError):
+            self.observe()
+        self.override_events = None
+        self.recovery()
+        events = self.read(guard.ROOT + "/issues/4/timeline?per_page=100")
+        # A single summary predates the recovery request. Only the new
+        # running and completed versions can satisfy the new generation.
+        self.assertEqual(events[2]["id"], self.c["id"])
+        self.assertEqual(events[3]["id"], self.timeline[-1]["id"])
+        self.observe()
+        self.override_events = [*events[:2], events[3], events[2], *events[4:]]
+        with self.assertRaises(ValueError):
+            self.observe()
+
+    def test_duplicate_or_missing_timeline_request_cannot_hide_behind_text(self):
+        self.recovery()
+        events = self.read(guard.ROOT + "/issues/4/timeline?per_page=100")
+        request = self.timeline[-1]
+        duplicate = dict(request, body="ordinary discussion")
+        for history in ([duplicate, *events], [duplicate if e is request else e for e in events],
+                        [e for e in events if e is not request]):
+            self.override_events = history
+            with self.assertRaises(ValueError):
+                self.observe()
+
+    def test_preserve_prior_ready_event_identity_and_reject_replay(self):
+        previous = dict(self.ready, id=43, created_at="2025-12-30T00:00:00Z")
+        self.timeline.insert(0, previous)
+        self.observe()
+        for change in (dict(id=self.ready["id"]), dict(actor={"id": None}),
+                       dict(created_at="invalid"), dict(actor="invalid")):
+            with self.subTest(change=change), patch.dict(previous, change), self.assertRaises(ValueError):
+                self.observe()
+
+    def test_second_read_cannot_reselect_the_same_trigger_from_different_history(self):
+        observed = []
+        def drift(path, *args):
+            result = self.read(path, *args)
+            if path.endswith("timeline?per_page=100"):
+                observed.append(path)
+                if len(observed) == 2:
+                    result.insert(0, dict(event="committed", sha=MAIN))
+            return result
+        with self.assertRaises(ValueError):
+            guard.observe(drift, 4, HEAD, MAIN)
+        self.assertEqual(len(observed), 2)
 
     def test_interrupted_request_missing_mutated_hidden_or_replayed(self):
         self.recovery()
