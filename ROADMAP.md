@@ -273,7 +273,7 @@ Start with the parser and develop the buffer against shared bounds and borrowing
 | Embedded state machine | E1–E4 | Start with reset and repeated-input traces from the [device case study](#embedded-system-case-study). Remove a reset transition and require the trace check to fail. |
 | Third-party Rust crate | A, I | Pin a redistributable upstream revision, features, dependencies and target. Check the selected public API from a clean checkout. Report any rewrite as a separate subject. Substitute a faulty dependency and reject the stale proof. Publish excluded and unresolved paths. |
 
-[C4](docs/decisions/0064-fifo-cancellation.md) checks cancellation against supplied FIFO turns. Connecting withdrawals and late replies to a concurrent implementation remains open.
+[C4](docs/decisions/0064-fifo-cancellation.md) checks cancellation against supplied FIFO turns. The [controlled worker run](docs/decisions/0105-observed-cancellation.md) now checks withdrawal, late delivery and equal-item histories on the C3 queue. Contended execution and arbitrary schedules remain open.
 
 [C5](docs/decisions/0079-queue-publication.md) checks publication and reuse in a one-slot atomic model. Remove either handoff and distinguish stale or overwritten occurrences even when equal values pass FIFO replay. Relating this projection to the full Rust memory model remains open.
 
