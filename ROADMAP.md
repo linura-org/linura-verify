@@ -290,7 +290,7 @@ Run these experiments independently using the [existing component proofs](#compo
 
 ### Workloads beyond arithmetic
 
-Start with the parser and develop the buffer against shared bounds and borrowing rules. Select a third-party API before tuning the implementation and reserve an unseen revision for evaluation. Record unsupported paths immediately. Use the [layer tests](#layer-roadmap) for initial failures. Start the queue and log when their state models are available.
+Start with the parser and develop the buffer against shared bounds and borrowing rules. Check [nested control effects](docs/decisions/0112-nested-sequence-effects.md) separately from the called decoder. Select a third-party API before tuning the implementation and reserve an unseen revision for evaluation. Record unsupported paths immediately. Use the [layer tests](#layer-roadmap) for initial failures. Start the queue and log when their state models are available.
 
 | Workload | Track | First experiment |
 | --- | --- | --- |
