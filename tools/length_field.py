@@ -72,12 +72,17 @@ def controls(source):
     yield source.replace(original, original + b".wrapping_add(2).saturating_sub(2)")
 
 
-def exercise(compiler, root, work, run):
-    native.copy_inputs(root, RUST)
+def input_files(root):
     inputs = {name: (root / name).read_bytes() for name in (*MODEL, *RUST)}
     drivers = ("tools/length_field.py", "tools/a1.py", "tools/native.py")
     inputs.update({name: (native.ROOT / name).read_bytes() for name in drivers})
     inputs["context"] = canonical([native.HOST, native.lean_pin(), native.rust_pin(), "2024", [0, 3], True])
+    return inputs
+
+
+def exercise(compiler, root, work, run):
+    native.copy_inputs(root, RUST)
+    inputs = input_files(root)
     data, expected, faulty, counts = corpus()
     scope = dict(subject=replay.identity(inputs), corpus=sha256(data).hexdigest(),
                  expected=sha256(expected).hexdigest(), cases=sum(counts))
@@ -117,8 +122,7 @@ def exercise(compiler, root, work, run):
     from tools import spec_mutations
     spec_mutations.exercise(stage, build, execute, scope, work)
 
-    for name in (*MODEL, *RUST, *drivers):
-        require((native.ROOT / name).read_bytes() == inputs[name], "field inputs changed")
+    require(inputs == input_files(native.ROOT) == input_files(root), "field inputs changed")
     print("Length field " + json.dumps(dict(format=FORMAT, **scope, short_header=counts[0],
           overflow=counts[1], short_payload=counts[2], fields=counts[3], mutant_mismatches=counts[1]),
           sort_keys=True), flush=True)

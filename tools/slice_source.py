@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from hashlib import sha256
+import json
 import re
 
 from tools import native, r0, replay
@@ -49,6 +50,7 @@ class Extractor(r0.Parser):
         self.tokens = []
         self.index = 0
         self.locals = {}
+        self.statements = 0
         self.guards = []
         self.operations = []
         pos = 0
@@ -112,18 +114,36 @@ class Extractor(r0.Parser):
         self.guard(count, size)
         return prefix, Value("view", (binary("add", start, count), binary("sub", size, count)))
 
+    def indexed_byte(self):
+        start, width = self.read("chunk").terms
+        self.take("[")
+        offset = self.natural()
+        self.take("]")
+        if offset >= width:
+            self.fail("index outside fixed chunk", "UNSUPPORTED")
+        self.operations.append("chunk_index")
+        return {"byte": {"index": binary("add", start, lit(offset))}}
+
     def scalar(self):
         if self.word == "u16":
             self.words("u16 ::")
             op = self.take()[0]
             if op not in ("from_le_bytes", "from_be_bytes"):
                 self.fail("unsupported decoder", "UNSUPPORTED")
-            self.words("( *")
-            start, width = self.read("chunk").terms
-            if width != 2:
-                self.fail("u16 decoding needs two bytes")
+            self.take("(")
+            if self.word == "[":
+                self.take("[")
+                lo = self.indexed_byte()
+                self.take(",")
+                hi = self.indexed_byte()
+                self.take("]")
+            else:
+                self.take("*")
+                start, width = self.read("chunk").terms
+                if width != 2:
+                    self.fail("u16 decoding needs two bytes")
+                lo, hi = ({"byte": {"index": i}} for i in (start, binary("add", start, lit(1))))
             self.take(")")
-            lo, hi = ({"byte": {"index": i}} for i in (start, binary("add", start, lit(1))))
             if op == "from_be_bytes":
                 lo, hi = hi, lo
             self.operations.append(op)
@@ -142,8 +162,9 @@ class Extractor(r0.Parser):
         return Value("u16", (binary("add", value.terms[0], increment),))
 
     def statement(self):
-        if len(self.operations) >= MAX_BINDINGS:
+        if self.statements >= MAX_BINDINGS:
             self.fail("binding limit", "INCONCLUSIVE")
+        self.statements += 1
         self.take("let")
         if self.word == "(":
             self.take("(")
@@ -231,6 +252,7 @@ def variants(source):
     yield source, True
     yield edit(b"let consumed =", b"let copy = len;\n    let consumed =").replace(
         b"len.checked_add", b"copy.checked_add"), True
+    yield edit(b"from_le_bytes(*header)", b"from_be_bytes([header[1], header[0]])"), True
     first = b"    let consumed = len.checked_add(2).ok_or(Error::LengthOverflow)?;\n"
     yield edit(first, b"").replace(b"    Ok(Field", first + b"    Ok(Field"), False
     yield edit(b"from_le_bytes", b"from_be_bytes"), False
@@ -239,6 +261,7 @@ def variants(source):
     yield edit(b"(payload, rest)", b"(rest, payload)"), False
     yield edit(b"usize::from(len)", b"usize::from(consumed)"), False
     yield edit(b"        consumed,", b"        consumed: len,"), False
+    yield edit(b"*header", b"[header[0], header[0]]"), False
     yield edit(b"let (payload,", b"let extra = consumed.checked_add(1).ok_or(Error::LengthOverflow)?;\n"
                                   b"    let (payload,"), False
 
@@ -264,9 +287,10 @@ def prepare(source, subject):
 def exercise(source, subject, root, work, stage, execute, run, check, expected):
     sources, packet, result, details = prepare(source, subject)
     with phase("parser.correspondence", **details):
-        check(sources[1], expected)
         unit = work / "projection.rs"
-        for code in sources:
+        for code, agrees in zip(sources, json.loads(result), strict=True):
+            if agrees and code != source:
+                check(code, expected)
             unit.write_bytes(code)
             run("rustc", *r0.compiler_flags(native.HOST), unit, cwd=work)
             require(unit.read_bytes() == code, "changed slice control")
@@ -284,8 +308,9 @@ def validate(observed):
     from tools import length_field
 
     parser = observed.get("parser.model")
-    require(type(parser) is dict and "subject" in parser, "missing parser scope")
-    source = (native.ROOT / length_field.RUST[0]).read_bytes()
-    expected = prepare(source, parser["subject"])[3]
+    inputs = length_field.input_files(native.ROOT)
+    subject = replay.identity(inputs)
+    require(type(parser) is dict and parser.get("subject") == subject, "missing or stale parser scope")
+    expected = prepare(inputs[length_field.RUST[0]], subject)[3]
     require(canonical(observed.get("parser.correspondence")) == canonical(expected),
             "missing or stale slice correspondence")

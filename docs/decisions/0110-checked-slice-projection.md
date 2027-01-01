@@ -21,6 +21,7 @@ and 16,384 serialized bytes of live expressions after each statement.
 | --- | --- |
 | Immutable byte slice | Start and count in the original input |
 | Checked first chunk | Check that the fixed width fits. Return a chunk and advance the remaining view. |
+| Constant index in a fixed chunk | Require a natural index strictly below the chunk width. Read at the chunk's original start plus that index. A two-byte array may use different chunks. Reject indexing an arbitrary slice or using a runtime index. |
 | Two-byte decode | Read the two positions and multiply the high byte by 256. Preserve byte order. |
 | Checked addition of a constant | Compare the unsigned operand with remaining 16-bit capacity before adding. |
 | Checked split at a widened count | Check the count against the current view. Keep the original offsets in both results. |
@@ -55,15 +56,21 @@ Run `python3 -I -B -m unittest discover -s tests -p test_slice_source.py`
 and the [pinned offline checks](../../CONTRIBUTING.md#local-checks) with
 `make check`. The same parser task records `parser.correspondence`
 alongside the [existing corpus](0030-length-field.md#reproduce-the-comparison).
-The phase binds that subject, all ten source identities, the extractor
-and consumer, exact expression packet and expected decisions. Timing is
-diagnostic. It cannot replace fresh evaluation.
+The phase binds that subject, all twelve source identities, the extractor
+and consumer, exact expression packet and expected decisions. Reconstruct
+the subject from the model, Rust files, drivers and pinned context when
+checking measurements. Matching stale model and projection records are
+insufficient. Timing is diagnostic. It cannot replace fresh evaluation.
 
-The checked programs for the original and a copy must agree. Both run
-at optimization levels zero and three across 66,075 inputs. Compile and
-reject eight projections separately. They switch guard order, byte order,
-increment, error tag, borrowed views, split count, consumed value or add
-a new guard. A structural mismatch alone establishes no counterexample.
+The original program, a copy and a reversed byte array decoded as big
+endian must agree. The copy has the same extracted terms. The array
+expression keeps an explicit index addition by zero. Its different term
+must pass the proved normalization before agreement. All three run at
+optimization levels zero and three across 66,075 inputs. Compile and
+reject nine projections separately. They switch guard order, byte order,
+increment, error tag, borrowed views, split count, consumed value, repeat
+a header byte or add a new guard. A structural mismatch alone establishes
+no counterexample.
 For the priority mutation, the two bytes `fe ff` exercise both overflow
 and truncation. A changed implementation must trigger a review of the
 mutation sites independently of the extractor.

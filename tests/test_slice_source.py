@@ -43,15 +43,33 @@ class SliceSource(unittest.TestCase):
         sources, packet, expected, details = source.prepare(DATA, "a" * 64)
         trials = json.loads(packet)
         answers = json.loads(expected)
-        self.assertEqual((len(sources), details["matches"], details["mismatches"]), (10, 2, 8))
-        self.assertEqual(answers, [True, True] + [False] * 8)
-        self.assertEqual([t == trials[0] for t in trials], answers)
-        self.assertEqual([g["failure"] for g in trials[2]["guards"]], [0, 2, 1])
+        self.assertEqual((len(sources), details["matches"], details["mismatches"]), (12, 3, 9))
+        self.assertEqual(answers, [True] * 3 + [False] * 9)
+        # A local copy disappears during extraction. The indexed expression
+        # must reach Lean with a distinct term before normalization.
+        self.assertEqual([t == trials[0] for t in trials], [True, True] + [False] * 10)
+        self.assertEqual(trials[2]["outputs"][1]["add"]["a"]["byte"]["index"],
+                         source.binary("add", source.lit(0), source.lit(0)))
+        self.assertEqual([g["failure"] for g in trials[3]["guards"]], [0, 2, 1])
         self.assertEqual(len(trials[-1]["guards"]), 4)
-        self.assertEqual(len({json.dumps(t) for t in trials}), 9)
+        self.assertEqual(len({json.dumps(t) for t in trials}), 11)
         for malformed in (b"", DATA * 2):
             with self.assertRaises(ValueError):
                 source.prepare(malformed, "a" * 64)
+
+    def test_two_chunk_reads_keep_origin_and_require_in_range_constants(self):
+        code = DATA.replace(b"let len =", b"let (next, tail) = bytes.split_first_chunk::<3>()"
+                            b".ok_or(Error::ShortPayload)?; let len =").replace(
+                                b"*header", b"[next[2], header[1]]")
+        terms = extract(code)["outputs"][1]["add"]
+        second = source.binary("add", source.lit(0), source.lit(2))
+        self.assertEqual(terms["a"]["byte"]["index"], source.binary("add", second, source.lit(2)))
+        self.assertEqual(terms["b"]["mul"]["a"]["byte"]["index"],
+                         source.binary("add", source.lit(0), source.lit(1)))
+        for bad in (b"next[3]", b"next[65536]", b"header[2]", b"next[len]", b"tail[0]",
+                    b"next[1..2]", b"next[0], next[1]"):
+            with self.subTest(bad=bad), self.assertRaises(r0.SourceError):
+                extract(code.replace(b"next[2]", bad))
 
     def test_no_partial_extraction_or_implicit_binding(self):
         for old, new in (
@@ -78,14 +96,19 @@ class SliceSource(unittest.TestCase):
         with self.assertRaises(r0.SourceError) as caught:
             extract(DATA + b"\xff")
         self.assertEqual(caught.exception.offset, len(DATA))
+        indexed = DATA.replace(b"*header", b"[header[0], header[1]]")
+        copies = b"".join(f"let v{i} = len;\n".encode() for i in range(source.MAX_BINDINGS - 4))
+        at_limit = indexed.replace(b"let consumed", copies + b"let consumed")
+        self.assertEqual(extract(at_limit), extract(indexed))
         extra = b"".join(f"let v{i} = len;\n".encode() for i in range(source.MAX_BINDINGS))
-        for code in (DATA + b" " * r0.MAX_SOURCE, DATA.replace(b"let consumed", extra + b"let consumed")):
+        for code in (DATA + b" " * r0.MAX_SOURCE, DATA.replace(b"let consumed", extra + b"let consumed"),
+                     at_limit.replace(b"let consumed", b"let more = len; let consumed")):
             with self.assertRaises(r0.SourceError) as caught:
                 extract(code)
             self.assertEqual(caught.exception.kind, "INCONCLUSIVE")
 
     def test_stale_controls_counts_and_subject_cannot_supply_phase(self):
-        subject = "a" * 64
+        subject = source.replay.identity(length_field.input_files(native.ROOT))
         details = source.prepare(DATA, subject)[3]
         rows = {"parser.model": dict(subject=subject), "parser.correspondence": details}
         source.validate(rows)
@@ -97,3 +120,8 @@ class SliceSource(unittest.TestCase):
                 source.validate({k: v for k, v in rows.items() if k != key})
         with self.assertRaises(ValueError):
             source.validate(rows | {"parser.model": dict(subject="b" * 64)})
+        # A jointly substituted model and projection cannot supply local inputs.
+        stale = "b" * 64
+        with self.assertRaisesRegex(ValueError, "stale parser scope"):
+            source.validate({"parser.model": dict(subject=stale),
+                             "parser.correspondence": source.prepare(DATA, stale)[3]})
