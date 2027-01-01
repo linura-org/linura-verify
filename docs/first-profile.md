@@ -4,7 +4,7 @@
 
 Both examples use the same Rust subset. Addition tests how the implementation handles overflow. Subtraction reveals whether the translation reversed the arguments.
 
-The Rust functions below are examples for the proposed verifier. The [Python script](../examples/check_design.py) checks their arithmetic models and illustrates the [admission rules](admission.md). Lean checks the [model proofs](#lean-model-proofs). The [source experiment](decisions/0006-source-correspondence.md) checks the two exact source units under the R0 interpretation.
+The Rust functions below illustrate the experimental M0 model and R0 source profile. In `credit.M0.D` the final letter identifies the domain obligation. In `credit.R0.B` it identifies the source bridge. The [roadmap](../ROADMAP.md#identifier-inventory) uses the same letters for separate tracks. The [Python script](../examples/check_design.py) checks their arithmetic models and illustrates the [admission rules](admission.md). Lean checks the [model proofs](#lean-model-proofs). The [source experiment](decisions/0006-source-correspondence.md) checks the two exact source units under the R0 interpretation.
 
 ## Saturating addition
 

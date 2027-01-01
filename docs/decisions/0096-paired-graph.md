@@ -1,5 +1,7 @@
 # 0096 · Match an I2 control to each A4 source edit
 
+> **Current cross-reference.** [X7](../../ROADMAP.md#identifier-inventory) uses this pairing to study scalability while I2 retains responsibility for the dependency measurements.
+
 ## Decision
 
 Measure the [I2 selector](0014-dependency-scaling.md) on the same Rust

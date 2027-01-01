@@ -1,5 +1,7 @@
 # 0060 · Observe allocation during byte buffer operations
 
+> **Current cross-reference.** [D5](../../ROADMAP.md#identifier-inventory) measures allocator callbacks here. Review B5 provenance and aliasing assumptions separately from the safe [B2 buffer](0041-fixed-buffer.md).
+
 A rejected push can allocate a temporary object, release it and return the input byte unchanged. The backing array can keep its address throughout. The [existing comparison](0041-fixed-buffer.md) catches changes to visible bytes and length. To catch the temporary object too, measure calls into the Rust global allocator during each operation.
 
 ## Observation boundary

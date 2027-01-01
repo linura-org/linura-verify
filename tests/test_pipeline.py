@@ -396,3 +396,71 @@ class Integration(unittest.TestCase):
                     self.assertEqual(throughput.main(args), 2)
                 (path / "pipeline.json").write_text('{"main":true,"main":"bad"}')
                 self.assertEqual(throughput.main(args), 2)
+
+
+class Effort(unittest.TestCase):
+    def test_primary_only_and_same_verified_window(self):
+        data, history = make_capture()
+        prior = observe(data, history)
+        item = data["pipeline"]["timings"][0]
+        item["effort"] = ["Primary effort A", "Secondary effort B,D", "Active engineering seconds 6"]
+        after = observe(data, history)
+        self.assertEqual(prior["rolling_guarded"], after["rolling_guarded"])
+        self.assertEqual(prior["queue"], after["queue"])
+        self.assertNotEqual(prior["snapshot_sha256"], after["snapshot_sha256"])
+        self.assertNotIn("effort", prior)
+        empty, _ = make_capture()
+        empty["pipeline"]["format"] = pipeline.WORK_CAPTURE
+        missing = observe(empty, history)
+        self.assertIsNone(missing["effort"]["measured_seconds"])
+        self.assertEqual(missing["effort"]["missing_classification"], 1)
+        result = after["effort"]
+        self.assertEqual((result["measured_seconds"], result["observed_handoffs"]), (6, 1))
+        self.assertEqual(result["missing_histories"], 2)
+        categories = result["categories"]
+        self.assertEqual(categories["A"]["share_of_measured_percent"], 100)
+        self.assertEqual(categories["A"]["target_percent"], 30)
+        for key in ("B", "D"):
+            self.assertEqual(categories[key]["secondary_mentions"], 1)
+            self.assertIsNone(categories[key]["measured_seconds"])
+
+    def test_missing_and_unmeasured_are_distinct(self):
+        data, history = make_capture()
+        data["pipeline"]["timings"][0]["effort"] = [
+            "Primary effort A", "Secondary effort none", "Active engineering seconds unknown"]
+        result = observe(data, history)["effort"]
+        self.assertIsNone(result["measured_seconds"])
+        self.assertEqual(result["missing_classification"], 0)
+        self.assertEqual(result["unknown_seconds_handoffs"], 1)
+        self.assertEqual(result["categories"]["A"]["unknown_duration"], 1)
+        self.assertIsNone(result["categories"]["A"]["share_of_measured_percent"])
+
+    def test_weight_by_seconds_in_handoff_window(self):
+        def row(at, primary, seconds):
+            return dict(times=dict(author_handoff=at), effort=dict(primary=primary, secondary=[], seconds=seconds))
+        records = {1: row(10, "A", 50), 2: row(12, "A", 20), 3: row(14, "B", 80),
+                   4: row(16, "B", None), 5: row(17, "C", 100), 6: dict(times={})}
+        result = timing.allocation(records, dict(A={}, B={}, C={}), 10, 16)
+        self.assertEqual((result["measured_seconds"], result["observed_handoffs"]), (100, 3))
+        self.assertEqual(result["categories"]["A"]["share_of_measured_percent"], 20)
+        self.assertEqual(result["categories"]["B"]["share_of_measured_percent"], 80)
+        self.assertEqual(result["unknown_seconds_handoffs"], 1)
+
+    def test_invalid_claims_and_unbound_time(self):
+        data, history = make_capture()
+        item = data["pipeline"]["timings"][0]
+        lines = ["Primary effort A", "Secondary effort none", "Active engineering seconds 5"]
+        for malformed in (None, {}, [], lines[1:], [*lines, lines[1]], lines[::-1]):
+            item["effort"] = malformed
+            with self.assertRaises(ValueError):
+                observe(data, history)
+        for index, replacement in ((0, "Primary effort Z"), (1, "Secondary effort B,B"),
+                                   (1, "Secondary effort A"), (1, "Secondary effort none,D"),
+                                   (2, "Active engineering seconds 10"), (2, "Active engineering seconds 0"),
+                                   (2, True)):
+            item["effort"] = lines.copy()
+            item["effort"][index] = replacement
+            with self.assertRaises(ValueError):
+                observe(data, history)
+        with self.assertRaises(ValueError):
+            timing.parse_effort(lines, {"author_handoff": 10})

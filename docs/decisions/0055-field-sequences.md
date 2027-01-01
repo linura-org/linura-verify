@@ -1,5 +1,7 @@
 # 0055 · Check sequences of nested length-prefixed fields
 
+> **Current cross-reference.** A14 covers the nested report and its ordering. [D6](0081-sequence-frames.md) counts the live continuations for the same traversal.
+
 The [single-field parser](0030-length-field.md) returns one payload and the untouched suffix. Many records consist of a sequence of fields, each of which can contain another sequence. A nested reader must stop at its parent's payload boundary even when a sibling provides enough bytes to finish a malformed field.
 
 ## Grammar and observations

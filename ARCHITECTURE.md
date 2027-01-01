@@ -4,6 +4,8 @@ Linura Verify separates proof generation from proof checking. A producer supplie
 
 A proof may be valid for a model while the corresponding source claim is still open. The [arithmetic example](docs/first-profile.md) shows this distinction. The [admission contract](docs/admission.md) defines the result for each case.
 
+The [identifier inventory](ROADMAP.md#identifier-inventory) maps work to the claims it supports. For example, A8 studies slice bounds at L2. A13 asks whether a parser's source implements its contract. Neither expands the R0 source profile. Read the [generated status](STATUS.md#identifier-index) alongside the exact replay result.
+
 ## Scope and dependencies
 
 Rust is the first supported language in the design. Other languages and targets can reuse the evidence format and replay protocol. Each needs its own semantics, translation rules and conformance tests.
@@ -87,7 +89,7 @@ Keep search outside the checker and replay declarations in a clean environment. 
 
 ### Auditing trust across revisions
 
-For each requested root, derive the transitive axioms from replay and join them with the consumer's inventory of translations, checkers and environmental premises. A kernel dependency list alone cannot reveal a trusted parser or a shared test oracle. Keep the path from each use to its discharge, explicit trust decision or unresolved premise. Report missing inventory separately from an empty one.
+For J17, derive the transitive axioms for each requested root from replay and join them with the consumer's inventory of translations, checkers and environmental premises. A kernel dependency list alone cannot reveal a trusted parser or a shared test oracle. Keep the path from each use to its discharge, explicit trust decision or unresolved premise. Report missing inventory separately from an empty one.
 
 Use `explain` to show these paths, including dependencies shared by supposedly independent checks. In `diff`, compare premise definitions, scopes and validity under both trust snapshots, even when identifiers match. Trace additions, stronger requirements, revocations and replacements through [both dependency graphs](#reusing-evidence-across-changes). A discharge on one path leaves any other use visible. Recheck affected roots under current policy before reuse.
 
@@ -95,7 +97,7 @@ The [R0 trust inspection](docs/decisions/0068-trust-paths.md) follows every reco
 
 ### Auditing proof coverage
 
-Reconcile the [layer inventory](#layer-coverage) with the replay graph in both directions. From each required behavior, find its exact proposition and evidence. From each claimed proof, identify which requirement it discharges and where its guarantee ends. Mentioning a function in a hypothesis proves nothing about its result.
+For J16, reconcile the [layer inventory](#layer-coverage) with the replay graph in both directions. From each required behavior, find its exact proposition and evidence. From each claimed proof, identify which requirement it discharges and where its guarantee ends. Mentioning a function in a hypothesis proves nothing about its result.
 
 | View | Compare for each entry and configuration |
 | --- | --- |
@@ -150,7 +152,7 @@ Treat contract edits separately from proof repairs. Flag narrowed preconditions,
 
 ### Testing specification adequacy
 
-The [arithmetic and parser experiment](docs/decisions/0065-specification-mutations.md) tests fixed candidates before and after restoring a missing clause.
+The [X5 arithmetic and parser experiment](docs/decisions/0065-specification-mutations.md) tests fixed candidates before and after restoring a missing clause.
 
 Derive positive and negative cases from the reviewed requirement wherever possible. For progress properties, specify the required reasoning about complete executions. Where feasible, check that the assumptions admit the example, the clause can apply and the contract excludes the forbidden observation. Include errors, effects and progress when required. An unreachable antecedent can hide a missing guarantee even on a nonempty domain.
 
@@ -237,22 +239,23 @@ For the first source profile, L1 supplies byte semantics and the source mapping.
 
 The [owned buffer](docs/decisions/0049-owned-buffer.md) tracks an individual owner in each occupied slot. Push and pop transfer ownership. On a normal return, the buffer drops only the elements it still holds. The proof accounts separately for values returned to the caller, including a rejected push at capacity zero.
 
-The [partial construction model](docs/decisions/0069-partial-buffer.md) distinguishes a pending local, owners transferred into slots and constructors that never ran. Return and modeled unwind release the local before draining the buffer. Abort leaves all live obligations outstanding. An unknown exit withholds the cleanup claim.
+The [B3 partial construction model](docs/decisions/0069-partial-buffer.md) distinguishes a pending local, owners transferred into slots and constructors that never ran. Return and modeled unwind release the local before draining the buffer. Abort leaves all live obligations outstanding. An unknown exit withholds the cleanup claim.
 
-The [fixed-capacity buffer](docs/decisions/0041-fixed-buffer.md) separates initialized backing storage from the prefix visible to readers. A successful push publishes one new slot. Failure preserves the entire buffer, including the previous values and length. The model proves per-operation and sequence work bounds. The safe Rust fixture tests the same contract without extending the public source grammar.
+The [B2 fixed-capacity buffer](docs/decisions/0041-fixed-buffer.md) separates initialized backing storage from the prefix visible to readers. A successful push publishes one new slot. Failure preserves the entire buffer, including the previous values and length. The model proves per-operation and sequence work bounds. The safe Rust fixture tests the same contract without extending the public source grammar.
 
-The [by-value ABI experiment](docs/decisions/0078-buffer-abi.md) proves field-level results for read and push and checks one C caller against a Rust export. All bytes have valid representations. Status and length are checked as data. The general correspondence from the model to a linked image remains open.
+The [B7 by-value ABI experiment](docs/decisions/0078-buffer-abi.md) proves field-level results for read and push and checks one C caller against a Rust export. All bytes have valid representations. Status and length are checked as data. The general correspondence from the model to a linked image remains open.
 
-The [binary parser experiment](docs/decisions/0030-length-field.md) addresses L2 indexing, L4 results and L6 work over immutable slices. A view carries an offset and a length with a proof that its end lies inside the supplied slice. Reading a view preserves the corresponding original bytes. Rust allocation identity, borrow lifetimes and drop behavior remain separate obligations.
+The [A8 binary parser experiment](docs/decisions/0030-length-field.md) addresses L2 indexing, L4 results and L6 work over immutable slices. A view carries an offset and a length with a proof that its end lies inside the supplied slice. Reading a view preserves the corresponding original bytes. Rust allocation identity, borrow lifetimes and drop behavior remain separate obligations.
 
-[Field sequences](docs/decisions/0055-field-sequences.md) reuse those views to parse an entire input and each nested payload. The model proves progress even on empty fields, maps every header to the original bytes and reports the first failing field before examining later siblings. Its work measure counts end checks and single-field trace events. [Projected scanner effects](docs/decisions/0112-nested-sequence-effects.md) preserve this report at every fuel setting under the single-field decoder premise. The source mapping and library behavior remain trusted. The [continuation bound](docs/decisions/0081-sequence-frames.md) separately counts saved parent suffixes and restores each slot before a sibling begins.
+[A14 field sequences](docs/decisions/0055-field-sequences.md) reuse those views to parse an entire input and each nested payload. The model proves progress even on empty fields, maps every header to the original bytes and reports the first failing field before examining later siblings. Its work measure counts end checks and single-field trace events. [Projected scanner effects](docs/decisions/0112-nested-sequence-effects.md) preserve this report at every fuel setting under the single-field decoder premise. The source mapping and library behavior remain trusted. The [D6 continuation bound](docs/decisions/0081-sequence-frames.md) separately counts saved parent suffixes and restores each slot before a sibling begins.
 
-The [shared view model](docs/decisions/0044-shared-views.md) checks owner identity and lifetime across multiple bounded subviews. A returned loan stays expired through subsequent state changes. The model reserves update and drop for a live owner with no outstanding views. Separate compiler controls exercise the corresponding Rust lifetime restrictions. [Scoped reborrowing](docs/decisions/0082-span-reborrow.md) adds a nested path with parent-relative offsets and child-first returns over the same loan registry.
+The [A9 shared view model](docs/decisions/0044-shared-views.md) checks owner identity and lifetime across multiple bounded subviews. A returned loan stays expired through subsequent state changes. The model reserves update and drop for a live owner with no outstanding views. Separate compiler controls exercise the corresponding Rust lifetime restrictions. [A11 scoped reborrowing](docs/decisions/0082-span-reborrow.md) adds a nested path with parent-relative offsets and child-first returns over the same loan registry.
 
-The [mutable lease model](docs/decisions/0084-mutable-references.md) checks disjointness against a single owner registry before allowing writes. Even an empty lease excludes owner update and close. A separate safe Rust comparison uses checked ranges and a split at a validated index.
-The [allocation experiment](docs/decisions/0060-buffer-allocation.md) observes the fixed byte buffer in a separate Rust executable. It measures global allocator requests and releases around each operation, including cleanup during a caller unwind. Deliberate temporary allocations test visibility even when the array address, prefix and return values stay unchanged. These observations leave general L3 safety and L6 memory bounds open.
+The [A10 mutable lease model](docs/decisions/0084-mutable-references.md) checks disjointness against a single owner registry before allowing writes. Even an empty lease excludes owner update and close. A separate safe Rust comparison uses checked ranges and a split at a validated index.
 
-The [helper lifetime experiment](docs/decisions/0070-helper-lifetime.md) checks the original view or FIFO ticket at use after a call. It distinguishes structural dominance, applicability of the interference assumption and a reachable violation. A helper can release a resource even when outside actors must preserve it.
+The [D5 allocation experiment](docs/decisions/0060-buffer-allocation.md) observes the fixed byte buffer in a separate Rust executable. It measures global allocator requests and releases around each operation, including cleanup during a caller unwind. Deliberate temporary allocations test visibility even when the array address, prefix and return values stay unchanged. These observations leave general L3 safety and L6 memory bounds open.
+
+The [A11 helper lifetime experiment](docs/decisions/0070-helper-lifetime.md) checks the original view or FIFO ticket at use after a call. It distinguishes structural dominance, applicability of the interference assumption and a reachable violation. A helper can release a resource even when outside actors must preserve it.
 
 ### Extending the Rust subset
 
@@ -270,17 +273,19 @@ The [A5 scalar profile](docs/decisions/0020-scalar-signatures.md) binds ordered 
 
 [Guarded returns](docs/decisions/0026-guarded-returns.md) give each invocation its own exit. Check every guard and fallthrough path, including any skipped calls. The A6 theorem preserves the selected result or first arithmetic fault through lowering to the typed stack.
 
-A new function in an existing language fragment should need only a reviewed entry, contract and proofs. A new construct requires separate semantic rules and a preservation argument. Keep original bytes and source spans even if a later profile permits alternate spellings. The [editor output](docs/decisions/0083-editor-diagnostics.md) maps the original A4–A6 byte offset to UTF-16 on the captured document. This display transformation stays outside extraction and replay. Require a checked mapping before sharing evidence across such spellings.
+A new function in an existing language fragment should need only a reviewed entry, contract and proofs. A new construct requires separate semantic rules and a preservation argument. Keep original bytes and source spans even if a later profile permits alternate spellings. The [I9 editor output](docs/decisions/0083-editor-diagnostics.md) maps the original A4–A6 byte offset to UTF-16 on the captured document. This display transformation stays outside extraction and replay. Require a checked mapping before sharing evidence across such spellings.
 
 ### Checking control flow across a crate
 
-The [P0 flow check](docs/decisions/0066-control-flow.md) compares syntax and postfix graphs for A6. It checks the typed block paths and A7 tick transfers separately.
+The [roadmap P0 flow check](docs/decisions/0066-control-flow.md) compares syntax and postfix graphs for A6. It checks the typed block paths and A7 tick transfers separately.
 
 For a fixed build, extend the extracted call graph with basic blocks and their possible successors. Check entry points, branch targets, loop back edges, calls and continuations against the admitted semantics. Retain disconnected bodies in the inventory. Distinguish the closure of selected entries from a claim covering every body. For indirect and cross-crate calls, cover every possible target or justify a conservative interface contract. Check that every possible callee satisfies any such contract. Report unresolved calls under the profile’s existing admission rules.
 
 Check that every permitted transition appears in the graph before using dominance to justify an ordering requirement. Acquisition before use is insufficient if an intervening call can release the resource. Track ownership through transfers, normal returns, panic and cleanup, with distinct rules for unwinding and abort. Check each permitted exit against the obligations still held there. Use loop invariants and checked recursive contracts for cyclic control flow. Keep functional results, termination and interference between threads as separate claims.
 
 ### Reusing evidence across changes
+
+[J18](docs/decisions/0108-selective-impact-proof.md) checks which R0 roots a change reaches. Q14 still compares selective and full replay. The [I13 compilation experiment](docs/decisions/0092-incremental-invalidation.md) applies invalidation to Python artifacts and leaves mandatory verification intact.
 
 [Selective compilation](docs/decisions/0092-incremental-invalidation.md) contracts cycles in the static import graph of a repository revision before computing its reverse dependencies. One generation of Python compilation artifacts remains private to a differential experiment. Neither those artifacts nor the diagnostic report enter the replay consumer.
 
@@ -348,7 +353,7 @@ For each supported instruction set and calling convention, relate the last prove
 
 Bind compiler output and handwritten assembly to the actual object bytes, symbols and relocation records. Check how symbol resolution, linker transformations and loader fixups produce the mapped instructions and data at the permitted addresses. Account for entry state, startup code, dynamic imports and runtime calls. Record the last checked boundary whenever a link remains open. An abstract machine image alone gives no native execution guarantee.
 
-[Relocated F6 calls](docs/decisions/0095-relocated-leaf-use.md) keep a pointer vector separate from the checked fragment. The consumer reloads the exact inert bytes under independent pins and rechecks the available window before modeling a new use. The Lean guard assumes a correctly extracted leaf at the designated address.
+The [F7 checks for relocated F6 calls](docs/decisions/0095-relocated-leaf-use.md) keep a pointer vector separate from the checked fragment. The consumer reloads the exact inert bytes under independent pins and rechecks the available window before modeling a new use. The Lean guard assumes a correctly extracted leaf at the designated address.
 
 ## Interfaces and extensions
 
@@ -371,9 +376,9 @@ CI and library calls consume the same machine-readable results. Never parse a pr
 
 The [Q01 comparison](docs/decisions/0043-reproduction.md) binds both R0 reports to the reviewed plan and proof packet. Independent host preparation remains a separate review.
 
-The [S4 coverage diagnostic](docs/decisions/0028-release-coverage.md) checks each observation against a consumer-selected scope and a complete set of case and gate requirements. Its Lean model proves that every scope needs its own matching row. Origin, freshness, actual execution and independent release review remain separate requirements.
+The [S4.2 coverage diagnostic](docs/decisions/0028-release-coverage.md) checks each observation against a consumer-selected scope and a complete set of case and gate requirements. Its Lean model proves that every scope needs its own matching row. Origin, freshness, actual execution and independent release review remain separate requirements.
 
-The [G1 release snapshot](docs/decisions/0104-release-gate-snapshot.md) compares both CPU simulation scopes for each environment and policy. It preserves disagreements between the unrelated R0 replay reports and leaves all release gates pending.
+The [G1 release snapshot](docs/decisions/0104-release-gate-snapshot.md) compares both CPU simulation scopes for each environment and policy. It preserves disagreements between the unrelated R0 replay reports and leaves all [validation gates V1–V7](docs/qualification.md#4-reliability-and-performance) pending. S4.1 fixes the matrix and budgets. S4.2 reviews the evidence. S4.3 covers operational readiness and publication. S4.4 governs authorization and suspension for each configuration.
 
 ### Measuring verification work
 
@@ -397,30 +402,30 @@ Use the same records for [performance and tool comparisons](ROADMAP.md#performan
 
 ### Continuous experimental validation
 
-Use the [experiment record](docs/research.md#experiment-record) to connect a design decision to a result someone else can challenge. Keep one versioned workload with its owning track. Reference its contract, implementation, proof inputs and adverse cases from replay, comparisons and qualification. Track I collects observations through the existing harness. The consumer still reconstructs the claim independently.
+Use the [X1 experiment record](docs/research.md#experiment-record) to connect a design decision to a result someone else can challenge. Keep one versioned workload with its owning track. Reference its contract, implementation, proof inputs and adverse cases from replay, comparisons and qualification. Track I collects observations through the existing harness. Track X defines the comparison and assesses whether the observations answer the question. The consumer still reconstructs the claim independently.
 
 1. **Define the question.** Before changing the checker, pin the workload and baseline. Freeze the contract, comparison scope, success criteria, repetitions and budgets. State the predicted difference and what would disprove it. Include a known good case, a deliberately wrong variant and a held-out change. Derive expected behavior from the reviewed requirement independently of the implementation under test.
 2. **Locate the guarantee.** Follow the [top-level theorem](#reviewing-the-top-level-theorem) from the requested entry to the first and last representations covered by proof. List every trusted translation and open edge. If a proof starts at a normalized program, limit the result to that program until the source mapping is proved. Preserve a separate claim for any compiled artifact.
 3. **Repeat after changes.** Run affected cases when a contract, implementation, checker, compiler or dependency changes. Compare selective and clean replay on the same inputs. Record semantic differences separately from resource costs. A changed contract needs a new baseline or a checked comparison over the original scope.
 4. **Act on failures.** Preserve a minimized reproducer with its original inputs and expected result. Route unsupported constructs to the language profile, missing proofs to the obligation owner and measurement gaps to Track I. Retest a general fix on an unrelated example without special cases for fixture names or values. Follow the [incident procedure](docs/qualification.md#5-incident-and-upgrade-procedure) for suspected false admissions.
 
-Independent reproduction uses a clean host, separately obtained inputs and a consumer-selected checker. After provisioning, replay exported proofs offline with producers and optional services absent. Treat an unavailable replay path as a gap and record any separate attempt to regenerate proofs. Compare statements, assumptions, outcomes and reasons exactly for the same scope. Evaluate performance against declared tolerances separately. Record disagreements and shared dependencies, including use of the same kernel on both hosts.
+Independent reproduction (X6) uses a clean host, separately obtained inputs and a consumer-selected checker. After provisioning, replay exported proofs offline with producers and optional services absent. Treat an unavailable replay path as a gap and record any separate attempt to regenerate proofs. Compare statements, assumptions, outcomes and reasons exactly for the same scope. Evaluate performance against declared tolerances separately. Record disagreements and shared dependencies, including use of the same kernel on both hosts.
 
-The [research milestone](ROADMAP.md#research-milestone) concerns reproducibility of a stated result, including a negative result. It creates no admission status, deployment permission or prerequisite for unrelated profiles. Production use follows [release qualification](docs/qualification.md#1-maturity-and-release-evidence) for the exact supported configuration.
+The [Track X research milestone](ROADMAP.md#research-milestone) concerns reproducibility of a stated result, including a negative result. It creates no admission status, deployment permission or prerequisite for unrelated profiles. Production use follows [release qualification](docs/qualification.md#1-maturity-and-release-evidence) for the exact supported configuration.
 
-The [retry model](docs/decisions/0052-log-retry.md) assigns one stable position to each single-writer request. After recovery, matching positions require matching payloads.
+The [E6 retry model](docs/decisions/0052-log-retry.md) assigns one stable position to each single-writer request. After recovery, matching positions require matching payloads.
 
-The [replicated state machine](docs/decisions/0074-replicated-retries.md) applies each newly published command to a deterministic local value. A reboot reconstructs the value from the committed prefix. Equal progress implies agreement under one authentic writer history. A missing publication can prevent convergence.
+The [E7 replicated state machine](docs/decisions/0074-replicated-retries.md) applies each newly published command to a deterministic local value. A reboot reconstructs the value from the committed prefix. Equal progress implies agreement under one authentic writer history. A missing publication can prevent convergence.
 
-The [append log model](docs/decisions/0047-prefix-recovery.md) checks recovery under repeated crashes. An ordered durable write precedes each atomic publication. Physical storage and the offline evidence store require their own checks.
+The [E5 append log model](docs/decisions/0047-prefix-recovery.md) checks recovery under repeated crashes. An ordered durable write precedes each atomic publication. Physical storage and the offline evidence store require their own checks.
 
 ### Comparing executions across targets
 
 Extend the [paired scalar experiment](docs/decisions/0048-scalar-pairs.md) through the applicable representations, from the reference model and extracted program to intermediate code, instruction simulation and physical execution. Freeze the input corpus and observation relation first. For example, the scalar harness observes a panic for both overflow and underflow. Compare the fault direction only where both representations distinguish it. For nondeterministic behavior, check membership in the allowed observations for the recorded conditions.
 
-The [scalar trace check](docs/decisions/0072-comparable-execution-traces.md) records each actual argument frame and compares ordered calls across A5, A6, linked F3 blocks and four Rust builds. It reproduces a deliberately misreported panic in a separate single-call harness. A fault direction is observable only in the model.
+The [G3 scalar trace check](docs/decisions/0072-comparable-execution-traces.md) records each actual argument frame and compares ordered calls across A5, A6, linked F3 blocks and four Rust builds. It reproduces a deliberately misreported panic in a separate single-call harness. A fault direction is observable only in the model.
 
-Use the existing [experiment record](docs/research.md#experiment-record) for each target. Pin the image, tool versions, optimization flags, processor features, execution environment and harness. Separate simulated and physical runs. Record missing runs, shared dependencies and the first comparable divergence. Preserve and minimize the failing case, then reproduce it independently. Withhold qualification for the affected configuration while a disagreement is unexplained. A finite match supplies diagnostics only. Collect device observations outside offline replay.
+For G4, use the existing [experiment record](docs/research.md#experiment-record) for each target. Pin the image, tool versions, optimization flags, processor features, execution environment and harness. Separate simulated and physical runs. Record missing runs, shared dependencies and the first comparable divergence. Preserve and minimize the failing case, then reproduce it independently. Withhold qualification for the affected configuration while a disagreement is unexplained. A finite match supplies diagnostics only. Collect device observations outside offline replay.
 
 ## Runtime assumptions
 

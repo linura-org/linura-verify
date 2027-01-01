@@ -246,11 +246,15 @@ def validate_run(record, *, live=True):
     owned_buffer.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
+    from tools import buffer_program
+    buffer_program.validate(observed)
     from tools import spec_mutations
     spec_mutations.validate(observed)
     from tools import buffer_abi
     buffer_abi.validate(observed)
     validate_parser(observed)
+    from tools import slice_source
+    slice_source.validate(observed)
     from tools import sequence_frames
     sequence_frames.validate(observed)
     from tools import field_sequence
@@ -270,6 +274,8 @@ def validate_run(record, *, live=True):
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
+    from tools import impact
+    impact.validate(observed)
     from tools import f5
     f5.validate(observed)
     from tools import f6

@@ -1,5 +1,7 @@
 # 0041 · Preserve an initialized buffer on failed pushes
 
+> **Current cross-reference.** [B2](../../ROADMAP.md#identifier-inventory) covers this safe interface. The [D5 allocation experiment](0060-buffer-allocation.md) observes the allocator separately. B8 addresses unsafe implementation correspondence.
+
 A one-byte buffer containing 42 must still contain 42 after rejecting 99. Returning the rejected byte while overwriting the old one would preserve the length and violate the caller's guarantee. The [safe Rust fixture](../../profiles/buffer/fixed.rs) and [Lean model](../../lean/FixedBuffer.lean) expose the same operations on a fixed-capacity buffer.
 
 ## Contract
@@ -23,6 +25,7 @@ Run `make check` with the [pinned tools](../../CONTRIBUTING.md#local-checks). Re
 
 - `buffer.model` builds the proofs and [Lean controls](../../lean/FixedBufferTests.lean). The transitive axiom audit allows only `propext`. The controls rule out reading spare storage, publishing a stale byte before writing the new value and overwriting a full buffer on failure.
 - `buffer.rust` runs unit tests and the [differential driver](../../profiles/buffer/corpus.rs) with checked arithmetic at optimization levels 0 and 3. Every rejected push also checks that the inline storage has the same base address and length.
+- [`buffer.correspondence`](0111-fixed-buffer-program.md) checks the projected Rust method bodies against the model for any valid byte-buffer state. Extraction and the Rust interpretation remain trusted.
 - `buffer.controls` runs two deliberate faults at both optimization levels. Exposing initialized spare bytes changes 773 trial transcripts. Overwriting the last byte while returning failure changes 772. The entire output of each variant must match its own independently predicted transcript.
 
 The corpus covers capacities 0, 1, 2, 7, 31, 32 and 257. Its 1,030 trials contain 4,939 push attempts, including 2,055 rejections. Every byte value is both accepted and rejected somewhere in the corpus. Before the first attempt and after every push, compare the complete public prefix, length and read results at the last index (zero when empty), the current length, capacity and 65,535. Rust additionally checks the maximum host index. Each push reports success or the rejected byte. The [adapter tests](../../tests/test_fixed_buffer.py) check framing, counts, mutation sites, measured scope and fixture isolation.

@@ -74,6 +74,7 @@ work and exact per-checked ratios including failed work. With zero successes,
 per-checked costs are undefined. Unknown effort is never filled with zero.
 
 The host and measurement harness remain trusted for these diagnostics.
-No model adapter, parallel experiment, measured human baseline, stochastic
-repetitions or held-out H4 study is supplied. No productivity, qualification
+For the separate parallel calibration on known H2 inputs, see
+[ADR 0106](0106-parallel-goal-accounting.md). No model adapter, measured
+human baseline, stochastic repetitions or held-out H4 study is supplied. No productivity, qualification
 or comparative performance claim follows.

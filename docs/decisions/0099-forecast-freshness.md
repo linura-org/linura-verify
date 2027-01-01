@@ -1,5 +1,7 @@
 # 0099 · Discard a superseded FIFO forecast
 
+> **Current cross-reference.** I12 discards forecasts when their queue changes. The [I16 review requirement](0091-independent-review.md) still applies to the actual integration head.
+
 ## Decision
 
 A draft can arrive while a [combined build](../predictive-integration.md#predictive-build)

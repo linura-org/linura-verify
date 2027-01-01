@@ -1,5 +1,7 @@
 # 0081 · Count live parent continuations during nested parsing
 
+> **Current cross-reference.** D6 counts saved parent continuations for [A14 parsing](0055-field-sequences.md). Converting that count to stack bytes requires a target-specific D7 budget.
+
 ## Decision
 
 [Field sequences](0055-field-sequences.md) count work and report the first failing field. A parser that traverses thousands of siblings can do substantial work with only one suspended parent. Check the maximum number of simultaneously saved suffixes for the same traversal.

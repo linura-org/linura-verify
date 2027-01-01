@@ -17,7 +17,7 @@ from time import monotonic_ns
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools import incremental, native, replay, storage  # noqa: E402
+from tools import import_components, incremental, native, replay, storage  # noqa: E402
 from tools.evidence import canonical  # noqa: E402
 from tools.repository import ROOT, parse_json, require  # noqa: E402
 
@@ -29,7 +29,7 @@ ENV = dict(PATH=os.defpath, LC_ALL="C", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_
            GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="",
            GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
 GLOBAL = {*native.CONSUMER_INPUTS, "tools/invalidation.py", "tools/compile_inventory.py",
-          "tools/incremental.py", "tools/native.py", "tools/repository.py"}
+          "tools/incremental.py", "tools/import_components.py", "tools/native.py", "tools/repository.py"}
 
 
 def inventory(root, revision):
@@ -113,15 +113,22 @@ def compare(trial, files, runtime_id):
     fixed = {path: data for path, data in inputs.items() if path not in sources or path in GLOBAL}
     context = replay.identity({**fixed, "@runtime": runtime_id.encode()})
     links = process(sources, [], context)["imports"]
-    fallback = any(links[k] is None or not re.fullmatch(r"(?:tests|tools|examples)/[A-Za-z_]\w*\.py", k)
-                   or k.endswith("/__init__.py") for k in sources)
-    if not fallback:
+    reason = None
+    if any(links[k] is None for k in sources):
+        reason = "unresolved-import"
+    elif any(not re.fullmatch(r"(?:tests|tools|examples)/[A-Za-z_]\w*\.py", k)
+             or k.endswith("/__init__.py") for k in sources):
+        reason = "unsupported-layout"
+    else:
         try:
-            graph, groups = incremental.batches(
+            graph, groups = import_components.batches(
                 {k: context.encode() + inputs[k] for k in sources},
                 {k: tuple(parents) for k, parents in links.items()})
+        except import_components.Limit as limit:
+            reason = str(limit)
         except ValueError:
-            fallback = True
+            reason = "selector-rejected"
+    fallback = reason is not None
     if fallback:
         # Unknown imports or a selector limit cannot justify selective reuse.
         graph = {"all": incremental.Fact(canonical([context, replay.identity(inputs)]))}
@@ -146,7 +153,9 @@ def compare(trial, files, runtime_id):
         trial.index = None
     require(len(calls) == 2 and calls[1]["compiled"] == sorted(sources), "missing clean comparison")
     return dict(inventory=replay.identity(inputs), context=context, sources=len(sources), imports=links,
-                fallback=fallback, observation=result["observation"], incremental=calls[0], clean=calls[1],
+                fallback=fallback, fallback_reason=reason, components=None if fallback else len(graph),
+                largest_component=None if fallback else max(map(len, groups.values())),
+                observation=result["observation"], incremental=calls[0], clean=calls[1],
                 reused=sorted(name for key in result["reused"] for name in groups[key]))
 
 

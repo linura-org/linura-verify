@@ -1,5 +1,7 @@
 # 0104 · Compare a G1 withdrawal matrix with R0 replay reports
 
+> **Current cross-reference.** S4.2 applies the [coverage plan](0028-release-coverage.md) within each frozen scope. A complete snapshot still leaves S4.4 authorization to a separate decision.
+
 ## Decision
 
 Use the [existing S4 plan](0028-release-coverage.md) to compare a
