@@ -119,6 +119,7 @@ def doctor(*, replay_only=False):
                  "tools/fifo_cancellation.py", "tests/test_fifo_cancellation.py",
                  "profiles/publication/handoff.rs", "lean/QueuePublication.lean", "lean/QueuePublicationTests.lean",
                  "tools/queue_publication.py", "tests/test_queue_publication.py",
+                 "tools/publication_source_map.py", "tests/test_publication_source_map.py",
                  "profiles/queue/bounded.rs", "profiles/queue/schedule.rs",
                  "profiles/cancellation/observe.rs", "profiles/cancellation/settlement.rs",
                  "tools/observed_cancellation.py", "tests/test_observed_cancellation.py",

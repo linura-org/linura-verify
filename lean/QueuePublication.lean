@@ -88,6 +88,27 @@ theorem fresh (publish : forward o = true) (reuse : reverseEdge o = true)
   obtain ⟨_, _, lower, upper⟩ := exactBounds.mp ok
   exact Nat.le_antisymm (upper reuse) (lower publish)
 
+/-- Uniform per-read freshness requires both handoffs. Missing publication
+admits the initial version and missing reuse admits the next version. -/
+theorem freshnessIff (o : Order) :
+    (∀ n i v, Coherent o n i v → v = i + 1) ↔
+      forward o = true ∧ reverseEdge o = true := by
+  constructor
+  · intro all
+    constructor
+    · apply Decidable.byContradiction
+      intro absent
+      have witness : Coherent o 1 0 0 := exactBounds.mpr
+        ⟨by decide, by decide, fun h => False.elim (absent h), fun _ => by decide⟩
+      exact Nat.zero_ne_one (all _ _ _ witness)
+    · apply Decidable.byContradiction
+      intro absent
+      have witness : Coherent o 2 0 2 := exactBounds.mpr
+        ⟨by decide, by decide, fun _ => by decide, fun h => False.elim (absent h)⟩
+      exact (by decide : 2 ≠ 1) (all _ _ _ witness)
+  · rintro ⟨publish, reuse⟩ _ _ _ ok
+    exact fresh publish reuse ok
+
 -- A canonical order for completed rounds. These are synthetic C1 intervals,
 -- not measurements of invocation or response times on either thread.
 def calls (value seen : Nat → Nat) (k : Nat) : Nat → List FifoHistory.Call

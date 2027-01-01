@@ -1,94 +1,80 @@
-"""Strict C5 source map for the reviewed atomic publication harness."""
+"""C5. Extract the three order sites from the pinned one-slot harness."""
 
 from hashlib import sha256
-from pathlib import Path
+from itertools import product
 import json
+from pathlib import Path
 import re
 import sys
 
-try:
-    from tools.repository import require
-except ModuleNotFoundError:
-    def require(condition, message):
-        if not condition:
-            raise ValueError(message)
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools import a4, r0  # noqa: E402
+from tools.repository import require  # noqa: E402
 
 PROFILE = "profiles/publication/handoff.rs"
 FORMAT = "linura-verify.publication-source-map/v1"
-MAX_SOURCE = 128 * 1024
+DRIVER = "96ad2654283616d86eb39e7b471301fb96d91ffa2920cadf29406d932ba0231a"
+# All other bytes, including payload order, actual wait arguments and
+# statement order, stay pinned. Only the two stores and shared poll vary.
+SITES = ((b"counter.load(Ordering::", b"Acquire"),
+         (b"ready.store(i + 1, Ordering::", b"Release"),
+         (b"free.store(i + 1, Ordering::", b"Release"))
 
 
-def _require_once(source, needle):
-    require(source.count(needle) == 1, f"missing or repeated publication obligation: {needle.decode()}")
-
-
-def _body_end(source, start):
-    opening = source.find(b"{", start)
-    require(opening >= 0, "missing publication body")
-    depth = 0
-    quoted = False
-    escaped = False
-    i = opening
-    while i < len(source):
-        byte = source[i]
-        if quoted:
-            if escaped:
-                escaped = False
-            elif byte == 92:
-                escaped = True
-            elif byte == 34:
-                quoted = False
-        elif byte == 34:
-            quoted = True
-        elif byte == 123:
-            depth += 1
-        elif byte == 125:
-            depth -= 1
-            if depth == 0:
-                return i + 1
-        i += 1
-    raise ValueError("unbalanced publication body")
+def project(source):
+    require(type(source) is bytes and 0 < len(source) <= r0.MAX_SOURCE,
+            "invalid publication source")
+    normalized, flags = source, []
+    for site, strong in SITES:
+        require(source.count(site) == 1, "missing or repeated handoff")
+        hit = re.search(re.escape(site) + rb"([A-Za-z]+)\)", source)
+        require(hit and hit[1] in (strong, b"Relaxed"), "unsupported handoff order")
+        flags.append(hit[1] == strong)
+        normalized = normalized.replace(site + hit[1], site + strong)
+    require(sha256(normalized).hexdigest() == DRIVER, "unreviewed publication protocol")
+    poll, publish, reuse = flags
+    return publish, poll, reuse, poll
 
 
 def map_source(path, source):
     require(type(path) is str and path == PROFILE, "unexpected publication source path")
-    require(type(source) is bytes and 0 < len(source) <= MAX_SOURCE and source.isascii(),
-            "invalid publication source")
-    require(b"#![forbid(unsafe_code)]" in source, "publication source permits unsafe code")
-    require(source.count(b"AtomicUsize::new(0)") == 3, "wrong publication counters")
-    _require_once(source, b"counter.load(Ordering::Acquire)")
-    _require_once(source, b"payload.store(((i + 1) << 8) | usize::from(item), Ordering::Relaxed)")
-    _require_once(source, b"ready.store(i + 1, Ordering::Release)")
-    _require_once(source, b"let word = payload.load(Ordering::Relaxed)")
-    _require_once(source, b"free.store(i + 1, Ordering::Release)")
-    require(source.count(b"wait(&free, i)") == 1 and source.count(b"wait(&ready, i + 1)") == 1,
-            "missing publication handshake")
-    require(b"Ordering::Relaxed" in source and b"Ordering::Acquire" in source
-            and b"Ordering::Release" in source, "incomplete memory-order set")
-    spans = {}
-    for label, needle in (("wait", b"fn wait("), ("producer", b"scope.spawn(|| {"),
-                           ("consumer", b"scope.spawn(|| {")):
-        start = source.find(needle)
-        require(start >= 0, f"missing {label} span")
-        if label == "consumer":
-            start = source.find(needle, start + 1)
-        spans[label] = (start, _body_end(source, start))
-    return {"format": FORMAT, "path": path, "source": sha256(source).hexdigest(),
-            "orders": {"poll": "Acquire", "publish": "Release", "read": "Relaxed", "return": "Release"},
-            "spans": {key: {"start": begin, "end": end,
-                             "bytes": sha256(source[begin:end]).hexdigest()}
-                      for key, (begin, end) in spans.items()},
-            "obligations": ("single-writer-payload", "ready-release", "ready-acquire",
-                            "relaxed-payload-read", "free-release", "free-acquire")}
+    require(all(project(source)), "weakened publication handoff")
+
+    def span(start, after):
+        # The complete checked-in driver including these delimiters is pinned.
+        end = source.index(after, start)
+        return dict(start=start, end=end, bytes=sha256(source[start:end]).hexdigest())
+
+    start = b"scope.spawn(|| {"
+    first = source.index(start)
+    second = source.index(start, first + len(start))
+    spans = dict(wait=span(source.index(b"fn wait("), b"\n\nfn main"),
+                 producer=span(first, b");\n        scope.spawn"),
+                 consumer=span(second, b");\n    });"))
+    return dict(format=FORMAT, path=path, source=sha256(source).hexdigest(),
+                orders={"poll": "Acquire", "publish": "Release", "read": "Relaxed", "return": "Release"},
+                spans=spans, obligations=("single-writer-payload", "ready-release", "ready-acquire",
+                                          "relaxed-payload-read", "free-release", "free-acquire"))
 
 
 def repository_map(root):
-    root = Path(root).absolute()
-    require(root.is_dir() and root.resolve() == root, "invalid repository root")
-    path = root / PROFILE
-    require(path.is_file() and not path.is_symlink(), "missing publication profile")
-    return map_source(PROFILE, path.read_bytes())
+    files = a4.read_crate(Path(root).absolute() / "profiles/publication")
+    require(set(files) == {"handoff.rs"}, "wrong publication inventory")
+    return map_source(PROFILE, files["handoff.rs"])
+
+
+def variants(source):
+    require(sha256(source).hexdigest() == DRIVER, "expected reviewed publication harness")
+    for poll, publish, reuse in product((True, False), repeat=3):
+        code = source
+        for enabled, (site, strong) in zip((poll, publish, reuse), SITES, strict=True):
+            if not enabled:
+                code = code.replace(site + strong, site + b"Relaxed")
+        edges = project(code)
+        require(edges == (publish, poll, reuse, poll), "wrong projected handoff")
+        yield code, edges
 
 
 def controls(source):
@@ -112,4 +98,3 @@ def report(root):
 if __name__ == "__main__":
     root = Path(sys.argv[1]).absolute() if len(sys.argv) == 2 else Path(__file__).resolve().parents[1]
     print(json.dumps(report(root), sort_keys=True))
-
