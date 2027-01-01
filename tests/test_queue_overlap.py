@@ -25,6 +25,19 @@ def row(n, branch, oid):
 
 
 class Input(unittest.TestCase):
+    def test_private_parser_inventory_rejects_stale_unbounded_and_ambiguous_inputs(self):
+        from tools.queue_preflight import seed
+
+        self.assertEqual(seed(b"null", "x"), ())
+        self.assertEqual(seed(json.dumps(dict(runtime="x", parsed=[A, B])), "x"), [A, B])
+        for bad in ([A], dict(runtime="y", parsed=[A]), dict(runtime="x", parsed=[B, A]),
+                    dict(runtime="x", parsed=[A, A]), dict(runtime="x", parsed=[True]),
+                    dict(runtime="x", parsed=["a"*41]), dict(runtime="x", parsed=[], status="checked")):
+            with self.assertRaises(ValueError):
+                seed(json.dumps(bad), "x")
+        with self.assertRaises(ValueError):
+            seed(b"null" + b" " * (256 * 1024), "x")
+
     def test_limit_and_malformed_inputs(self):
         rows = [row(i, f"pr-{i}", f"{i:040x}") for i in range(1, 101)]
         self.assertEqual(len(scan.pins(REPO, A, rows)), 101)
@@ -196,6 +209,44 @@ class History(unittest.TestCase):
             self.assertEqual(result["checks"], dict(python_files=2, decision_numbers=1, diff_check="clean"))
         self.assertFalse((self.root / "ran").exists())
 
+    def test_syntax_reuse_stays_inside_one_scan_and_exact_blob_identities(self):
+        rows = self.future(6)
+        main = self.commit("main", {"common.py": "x = 0"}, self.base)
+        report = scan.scan(self.root, REPO, main, rows, test_later=True)
+        self.assertEqual(report["base_tree"], self.git("rev-parse", main + "^{tree}"))
+        self.assertEqual(report["prediction"], scan.prediction.identity(
+            {key: value for key, value in report.items() if key != "prediction"}))
+        for index, item in enumerate(report["candidates"][2:]):
+            result = item["preparation"]
+            self.assertNotIn("blobs", result)
+            self.assertEqual(result["syntax"], dict(parsed=2, shared=0) if index < 2 else dict(parsed=0, shared=2))
+        # A new syntax error in the later wave cannot borrow the previous blob.
+        changed = self.commit("branch-5", {"branch-5.py": "if :"}, self.base)
+        rows[4][3] = changed
+        again = scan.scan(self.root, REPO, main, rows, test_later=True)
+        self.assertNotEqual(report["prediction"], again["prediction"])
+        self.assertEqual(again["candidates"][2]["preparation"]["syntax"]["shared"], 0)
+        self.assertEqual(again["candidates"][4]["preparation"], dict(status="blocked", reason="python_syntax"))
+
+    def test_failed_workers_cannot_contribute_private_syntax_state(self):
+        rows = self.future(4)
+        for malformed in (dict(status="checked", blobs=[B, B], checks=dict(python_files=2)),
+                          dict(status="checked", blobs=[B], checks=dict(python_files=1),
+                               syntax=dict(shared=1, parsed=0)),
+                          dict(status="blocked", reason="python_syntax", blobs=[B])):
+            with patch.object(scan, "preflight", return_value=malformed), self.assertRaises(ValueError):
+                scan.scan(self.root, REPO, self.base, rows, test_later=True)
+        with patch.object(scan.prediction, "runtime", return_value="b"*64), \
+                self.assertRaises(scan.prediction.Blocked):
+            scan.scan(self.root, REPO, self.base, rows, test_later=True)
+
+    def test_pressure_limits_work_even_while_rotating(self):
+        rows = self.future(7)
+        with patch.object(scan, "available", return_value=1):
+            report = scan.scan(self.root, REPO, self.base, rows, test_later=True, turn=5, budgeted=True)
+        self.assertEqual(report["workers"], 1)
+        self.assertEqual([x.get("wave") for x in report["candidates"]], [None, None, 2, None, None, None, 1])
+
     def test_turn_reaches_late_workers_through_cli(self):
         rows = self.future(8)
         with patch.dict(os.environ, LINURA_QUEUE_TURN="6"):
@@ -349,6 +400,27 @@ class Scheduling(unittest.TestCase):
                 self.assertEqual(batches, [[3, 5]])
                 self.assertEqual(answers[3]["preparation"], dict(status="deferred", reason=reason))
                 self.assertEqual(answers[2]["chain_length"], 2)
+
+    def test_duration_only_reorders_competitors_in_the_same_fifo_window(self):
+        changes = [{"old.py"}, {"two.py", "more.py"}, {"one.py"}, {"tiny"}, {"small"}]
+        batches, answers = self.plan(changes)
+        self.assertEqual(batches, [[3, 6], [5, 4]])
+        self.assertGreater(answers[3]["estimated_ms"], answers[4]["estimated_ms"])
+        # Despite its high cost, a prerequisite outranks short unconnected tasks.
+        self.assertEqual(self.plan(changes + [{"two.py"}])[0], [[3, 4], [6, 5]])
+        for bad in (True, 0, 3):
+            with self.assertRaises(ValueError):
+                scan.schedule([], [], [], 1, workers=bad)
+
+    def test_capacity_limits_leave_room_for_other_work(self):
+        from tools import suite
+
+        for slots, pressure, expected in ((8, True, 1), (2, False, 1), (8, False, 2)):
+            with patch.object(suite, "capacity", return_value=slots), \
+                    patch.object(suite, "memory_busy", return_value=pressure):
+                self.assertEqual(scan.available(), expected)
+        with patch.object(scan.os, "sysconf", side_effect=OSError):
+            self.assertEqual(scan.available(), 1)
 
     def test_critical_chain_ranks_before_independent_work_without_reordering_queue(self):
         changes = [{"old"}, {"single"}, {"extra"}, {"parent"}, {"parent", "child"}, {"child"}]

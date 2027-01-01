@@ -9,6 +9,11 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory, TemporaryFile
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools import predict_integration as prediction  # noqa: E402
+
 WORKERS = 2
 MAX_PREPARATIONS = 4
 LIMIT = 100
@@ -87,7 +92,7 @@ def check_refs(repo, refs):
             "stale queue")
 
 
-def preflight(repo, base, row, ancestor):
+def preflight(repo, base, row, ancestor, parsed=()):
     number, _, branch, head, _ = row
     worker = Path(__file__).resolve().with_name("queue_preflight.py")
     # Only the trusted worker writes to stdout. Never forward diagnostics
@@ -98,9 +103,11 @@ def preflight(repo, base, row, ancestor):
         result = subprocess.run(
             ["timeout", "--kill-after=2s", "58s", sys.executable, "-I", "-B", worker,
              base, str(number), branch, head, ancestor],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            input=json.dumps(parsed or None).encode("ascii"), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             env=dict(ENV, TMPDIR=directory), cwd=repo, timeout=65, check=True)
-    return json.loads(result.stdout)
+    outcome = json.loads(result.stdout)
+    prediction.check_runtime(outcome.pop("runtime"))
+    return outcome
 
 
 # Trusted coordination hints, never declarations supplied by a PR. These
@@ -122,7 +129,7 @@ CONTRACTS = {
     "forecast": {"tools/predict_integration.py", "tools/predict_build.py", "tools/forecast_build.py",
                  "tools/forecast_queue.py", "tools/queue_overlap.py", "tools/queue_preflight.py",
                  ".github/workflows/forecast.yml", ".github/workflows/queue-overlap.yml"},
-    "execution": {"tools/native.py", "tools/suite.py", "tools/cargo_offline.py",
+    "execution": {"tools/cold.py", "tools/native.py", "tools/suite.py", "tools/cargo_offline.py",
                   "tools/lean_reuse.py", ".github/workflows/ci.yml"},
 }
 
@@ -163,6 +170,10 @@ def annotate_dependencies(answers, touched):
         number = item["number"]
         semantic, generated, resources = footprint(touched[number])
         item["resources"] = sorted(resources)
+        # Relative cost model calibrated on checkout 71da7af. This is
+        # never a timeout, threshold for acceptance or candidate input.
+        python = sum(path.endswith(".py") for path in touched[number])
+        item["estimated_ms"] = 2700 + 16 * python
         item["semantic_after"] = [n for n, (s, _) in previous.items() if not semantic.isdisjoint(s)]
         item["generated_after"] = [n for n, (_, g) in previous.items() if not generated.isdisjoint(g)]
         previous[number] = semantic, generated
@@ -176,7 +187,20 @@ def annotate_dependencies(answers, touched):
                 costs[n] = max(costs[n], costs[number] + 1)
 
 
-def schedule(rows, answers, conflicts, turn):
+def available():
+    """Reserve a processor where possible. Failed capacity reads allow serial work only."""
+    from tools import suite
+
+    try:
+        memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        capacity = suite.capacity(len(os.sched_getaffinity(0)), memory, Path("/sys/fs/cgroup"))
+    except (OSError, ValueError, AttributeError):
+        return 1
+    return 1 if suite.memory_busy() else max(1, min(WORKERS, capacity - 1))
+
+
+def schedule(rows, answers, conflicts, turn, *, workers=WORKERS):
+    require(type(workers) is int and 1 <= workers <= WORKERS, "invalid preparation capacity")
     require(type(turn) is int and 1 <= turn < 2**53, "invalid preparation turn")
     contested = {owner for conflict in conflicts for owner, _ in conflict["claims"]}
     reversed_heads = {n for item in answers for n in item["reversed_dependencies"]}
@@ -199,42 +223,64 @@ def schedule(rows, answers, conflicts, turn):
             continue
         item["preparation"] = dict(status="deferred", reason=reason)
 
-    # One guaranteed turn for each eligible head on a stable queue. Rank
-    # remaining work by the longest known chain, breaking ties in FIFO order.
+    # A rotating reservation prevents starvation. Prefer longer downstream
+    # chains. Bound cost-based reordering to one FIFO window of eligible work.
     batches = [[] for _ in range(MAX_PREPARATIONS // WORKERS)]
     if pending:
         reserved = pending[(turn - 1) % len(pending)][0][0]
-        pending.sort(key=lambda pair: (pair[0][0] != reserved, -pair[1]["chain_length"], pair[0][0]))
+        windows = {row[0]: index // MAX_PREPARATIONS for index, (row, _) in enumerate(pending)}
+        pending.sort(key=lambda pair: (pair[0][0] != reserved, -pair[1]["chain_length"],
+                                       windows[pair[0][0]], pair[1]["estimated_ms"], pair[0][0]))
     for row, item in pending:
         for index, batch in enumerate(batches):
-            if len(batch) < WORKERS and all(set(item["resources"]).isdisjoint(other["resources"])
+            if len(batch) < workers and all(set(item["resources"]).isdisjoint(other["resources"])
                                             for _, other in batch):
                 item["wave"] = index + 1
                 batch.append((row, item))
                 break
         else:
-            reason = "batch_limit" if all(len(b) == WORKERS for b in batches) else "resource_limit"
+            reason = "batch_limit" if all(len(b) == workers for b in batches) else "resource_limit"
             item["preparation"] = dict(status="deferred", reason=reason)
     return [batch for batch in batches if batch]
 
 
-def prepare(repo, refs, base, rows, answers, conflicts, turn):
-    batches = schedule(rows, answers, conflicts, turn)
-    # A stale skipped head invalidates the batch too. No partial report is
-    # printed if a worker fails or a pin changes.
-    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+def prepare(repo, refs, base, rows, answers, conflicts, turn, runtime, workers):
+    batches = schedule(rows, answers, conflicts, turn, workers=workers)
+    shared = set()
+    # Syntax facts live only in this function. Do not retain successful
+    # candidate verdicts, a previous queue report or failed partial parses.
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         for batch in batches:
-            jobs = [pool.submit(preflight, repo, base, row, item["ancestor"]) for row, item in batch]
+            seed = (dict(runtime=runtime, parsed=sorted(shared)),) if shared else ()
+            jobs = [pool.submit(preflight, repo, base, row, item["ancestor"], *seed) for row, item in batch]
+            checked = set()
             for (_, item), job in zip(batch, jobs, strict=True):
-                item["preparation"] = job.result()
+                result = job.result()
+                if result["status"] == "checked":
+                    blobs = result.pop("blobs")
+                    require(type(blobs) is list and len(blobs) <= result["checks"]["python_files"]
+                            and all(type(oid) is str and re.fullmatch("[0-9a-f]{40}", oid) for oid in blobs)
+                            and blobs == sorted(set(blobs)), "invalid worker syntax inventory")
+                    require(result["syntax"] == dict(shared=len(shared.intersection(blobs)),
+                                                     parsed=len(set(blobs) - shared)),
+                            "inconsistent syntax work")
+                    checked.update(blobs)
+                else:
+                    require(result["status"] == "blocked" and set(result) == {"status", "reason"},
+                            "invalid preflight status")
+                item["preparation"] = result
             check_refs(repo, refs)
+            prediction.check_runtime(runtime)
+            shared.update(checked)
 
 
-def scan(repo, repository, base, rows, *, test_later=False, turn=1):
+def scan(repo, repository, base, rows, *, test_later=False, turn=1, budgeted=False):
     refs = pins(repository, base, rows)
     check_refs(repo, refs)
     require(git(repo, "rev-parse", "--is-shallow-repository") == "false\n", "shallow history")
     require(git(repo, "cat-file", "-t", base) == "commit\n", "expected base commit")
+    runtime = prediction.runtime()
+    tree = git(repo, "rev-parse", base + "^{tree}").strip()
     current = decisions(repo, base)
     owners = {}
     for path, key in current.items():
@@ -258,7 +304,8 @@ def scan(repo, repository, base, rows, *, test_later=False, turn=1):
         for path, key in decisions(repo, head).items():
             if path in delta and path not in current:
                 owners.setdefault(key, []).append([number, path])
-        answers.append(dict(number=number, head=head, ancestor=ancestor, changed=len(delta),
+        answers.append(dict(number=number, head=head, tree=git(repo, "rev-parse", head + "^{tree}").strip(),
+                            ancestor=ancestor, changed=len(delta),
                             shared_with_main=sorted(delta & landed[ancestor]),
                             shared_with_earlier=[[n, len(delta & earlier)] for n, earlier in touched.items()
                                                  if not delta.isdisjoint(earlier)],
@@ -269,19 +316,27 @@ def scan(repo, repository, base, rows, *, test_later=False, turn=1):
                  for k, v in sorted(owners.items()) if len({path for _, path in v}) > 1]
     check_refs(repo, refs)
     annotate_dependencies(answers, touched)
+    workers = available() if budgeted else WORKERS
     if test_later:
-        prepare(repo, refs, base, rows, answers, conflicts, turn)
-    return dict(advisory_only=True, repository=repository, base=base, queue=rows,
-                candidates=answers, competing_decisions=conflicts, preparation_turn=turn if test_later else None)
+        prepare(repo, refs, base, rows, answers, conflicts, turn, runtime, workers)
+    prediction.check_runtime(runtime)
+    check_refs(repo, refs)
+    report = dict(advisory_only=True, repository=repository, base=base, base_tree=tree, queue=rows,
+                  runtime=runtime, candidates=answers, competing_decisions=conflicts,
+                  preparation_turn=turn if test_later else None, workers=workers if test_later else 0)
+    return dict(report, prediction=prediction.identity(report))
 
 
 def main():
     test_later = sys.argv[1:2] == ["--prepare"]
     args = sys.argv[2:] if test_later else sys.argv[1:]
+    budgeted = test_later and args[:1] == ["--budgeted"]
+    if budgeted:
+        args = args[1:]
     require(len(args) == 2, "expected repository and base SHA")
     data = sys.stdin.buffer.read(MAX_SNAPSHOT + 1)
     require(len(data) <= MAX_SNAPSHOT, "oversized snapshot")
-    result = scan(Path.cwd(), *args, json.loads(data), test_later=test_later,
+    result = scan(Path.cwd(), *args, json.loads(data), test_later=test_later, budgeted=budgeted,
                   turn=int(os.environ.get("LINURA_QUEUE_TURN", "1")) if test_later else 1)
     print(json.dumps(result, sort_keys=True))
 
@@ -289,6 +344,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, RecursionError, OSError, subprocess.SubprocessError) as error:
+    except (ValueError, RecursionError, OSError, subprocess.SubprocessError, prediction.Blocked) as error:
         print(f"Discard queue scan ({type(error).__name__})", file=sys.stderr)
         raise SystemExit(1)

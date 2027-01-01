@@ -6,7 +6,7 @@ work throughout the queue, including drafts, while maintaining FIFO order.
 
 The [advisory workflow](../.github/workflows/queue-overlap.yml) runs one short
 standard Linux job when CI is requested for a PR or a main push in a public
-repository. It uses two local workers on that runner. A new request cancels
+repository. It uses up to two low-priority local workers on that runner. A new request cancels
 the previous scan only. The build jobs keep
 their own concurrency and remain mandatory. The scan does not change account
 limits or the merge queue. It can wait if all available runners are busy.
@@ -21,10 +21,10 @@ Unsupported rows invalidate the scan. Use the same snapshot as the FIFO
 forecast, with no candidate checkout or network access during the scan.
 
 ```sh
-python3 -I -B tools/queue_overlap.py --prepare "$repository" "$base_sha" < queue.json
+python3 -I -B tools/queue_overlap.py --prepare --budgeted "$repository" "$base_sha" < queue.json
 ```
 
-Omit `--prepare` for the original overlap report alone. The command checks
+Omit both switches for the original overlap report alone. The command checks
 local refs before and after the scan and again after each pair of workers.
 The workflow compares complete paginated
 remote snapshots on either side of the command and checks main while collecting
@@ -71,7 +71,11 @@ each candidate’s `preparation` in queue order.
 - Each scan has at most two waves of two workers. Two heads whose
   `resources` share a Lean, Rust or Actions workload use different waves.
   The first slot rotates through all eligible heads using the workflow run
-  number. Other slots prefer longer chains and then smaller PR numbers.
+  number. Other slots prefer longer chains, earlier four-candidate FIFO
+  windows, smaller `estimated_ms` within a window and then lower PR numbers.
+  Window membership uses eligible work in the original order, before
+  rotation. See [the calibration](decisions/0102-budgeted-preparation.md).
+  The rotation always wins, even for expensive candidates.
   `wave` records the resulting placement. A full schedule defers work as
   `batch_limit`, and an unavailable resource as `resource_limit`.
 
@@ -79,7 +83,11 @@ For a stable queue of N eligible heads, N consecutive completed turns cover
 every eligible head, including one that always contends for a slot. No bound
 applies across canceled scans or changing membership. To reproduce a turn,
 set `LINURA_QUEUE_TURN` to the recorded `preparation_turn` (default 1) before
-running the command. No queue state or results persist between turns.
+running the command. The hosted `--budgeted` mode uses one worker during
+memory pressure or when the [suite's capacity](../tools/suite.py) permits
+fewer than three slots. Without `--budgeted` a fixed two-worker plan is
+available on a dedicated diagnostic machine. Check `workers` before comparing
+two runs. No queue state or results persist between turns.
 The scheduling order affects only speculative work. Edits also made on
 main stay visible for an actual merge attempt.
 
@@ -96,6 +104,14 @@ Python syntax, decision IDs and Git diff whitespace and conflict markers.
   counts. It excludes every other open PR, even earlier positions. The
   stored observation applies only to the base and complete queue reported
   alongside it. Never reuse that tree as the anticipated FIFO result.
+
+Each checked candidate also records `syntax.parsed` and `syntax.shared`
+in distinct blobs. Only successful parses in the first wave can contribute
+to sharing in the second wave. Both waves check every path and mode,
+including each occurrence of a repeated blob. The prediction ID binds
+this schedule and result to the complete queue, source and base trees,
+dependencies, trusted drivers, workflows, compiler pins and local Git and
+Python identities. Any difference requires a fresh observation.
 
 Path overlap is a review hint. Disjoint paths can still change semantics.
 Preparation cannot approve, merge, skip checks or qualify any build. Keep

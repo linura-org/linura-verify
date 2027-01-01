@@ -43,7 +43,7 @@ jobs:
           }
           snapshot > "$RUNNER_TEMP/before"
           env -i PATH=/usr/bin:/bin LINURA_QUEUE_TURN="${GITHUB_RUN_NUMBER:-1}" timeout 210s python3 -I -B tools/queue_overlap.py \
-            --prepare "$GITHUB_REPOSITORY" "$base" \
+            --prepare --budgeted "$GITHUB_REPOSITORY" "$base" \
             < "$RUNNER_TEMP/before" > "$RUNNER_TEMP/report"
           snapshot > "$RUNNER_TEMP/after"
           cmp -s "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
