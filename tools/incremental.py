@@ -49,33 +49,6 @@ def closure(changed, *indexes):
     return seen
 
 
-def batches(inputs, links):
-    """Contract mutually importing source files before building a strict Fact DAG.
-
-    An import cycle is one indivisible input, never a cycle between proofs.
-    Keep the complete internal edge list and every external edge in its value.
-    """
-    import json
-
-    require(0 < len(inputs) <= MAX_FACTS and links.keys() == inputs.keys(), "invalid import inventory")
-    for key, parents in links.items():
-        require(type(key) is str and key and type(inputs[key]) is bytes and type(parents) is tuple
-                and len(parents) <= MAX_PREMISES and all(p in inputs for p in parents), "invalid imports")
-    reachable = {k: closure([k], links) for k in inputs}
-    owner = {k: min(p for p in reachable[k] if k in reachable[p]) for k in inputs}
-    groups = {}
-    for key in sorted(inputs):
-        groups.setdefault(owner[key], []).append(key)
-    graph = {}
-    for root, members in groups.items():
-        rows = [(k, sha256(inputs[k]).hexdigest(), links[k]) for k in members]
-        parents = sorted({owner[p] for k in members for p in links[k]} - {root})
-        graph[root] = Fact(json.dumps(rows, separators=(",", ":")).encode(),
-                           tuple((f"import/{i}", p) for i, p in enumerate(parents)))
-    dependencies(graph)
-    return graph, groups
-
-
 class Refusal(Exception):
     """A definite negative control, distinct from worker failure or missing output."""
 
