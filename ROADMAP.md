@@ -183,7 +183,7 @@ Run `make check` and inspect the `Q14` lines for expected and observed work. The
 
 The [comparison](ARCHITECTURE.md#reusing-evidence-across-changes) runs fresh Lean processes with the same pinned modules, proof packet and inputs. It compares the full canonical plans, inventories, assumptions, audits, findings, reasons and decisions before retaining one generation in memory. A second traversal checks the local denial. [Graph tests](tests/test_q14.py) cover incomplete graphs, cycles, disagreement and interruption. I1 measures [concurrent selective and clean callbacks](docs/q14-parallel-replay.md) separately from the enclosing comparison. The [S3.3 policy](docs/decisions/0010-local-trust.md) governs fresh evaluation separately.
 
-The [Q14 impact proof](docs/decisions/0108-selective-impact-proof.md) checks which R0 roots a change or revocation reaches in each completed trial. Keep the clean traversal and the interrupted run. Completeness of the Python dependency extraction remains a separate obligation.
+The [Q14 impact proof](docs/decisions/0108-selective-impact-proof.md) checks which R0 roots a change or revocation reaches in each completed trial. [J18 premise checks](docs/decisions/0134-replay-premises.md) follow the current imports of unselected roots. Keep the clean traversal and the interrupted run. Completeness of the Python dependency extraction remains a separate obligation.
 
 The [Rust call graph experiment](docs/decisions/0035-call-graph-replay.md) applies the Q14 selector to two A4 closures. It compares selective and full checking after private and shared edits, direct import removal, index loss and stale-image repair. Read the `Graph totals` lines for the cost including recovery and the list of regressions.
 
