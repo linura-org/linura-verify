@@ -41,6 +41,32 @@ class CoverageTests(SourceFixture, unittest.TestCase):
                 for x, y, z in rows:
                     self.assertIn(f"case/{x},{y},{z}", requirements)
 
+    def test_progress_requires_complete_bridges_and_bound_source(self):
+        full = coverage.reconcile(self.plan, self.rows)["progress"]
+        self.assertEqual((full["required"], full["submitted"], full["matched"]), (12, 12, 12))
+        self.assertEqual(full["entries_without_gaps"], list(native.ENTRIES))
+        self.assertEqual(full["excluded"]["correspondence"], ["native instructions"])
+        partial = {k: v for k, v in self.rows.items() if k != "credit/B"}
+        result = coverage.reconcile(self.plan, partial)["progress"]
+        self.assertEqual(result["open_bridges"], ["credit/B"])
+        self.assertEqual(result["entries_without_gaps"], ["remaining"])
+        self.assertEqual(result["submitted"], 11)
+        missing = {k: v for k, v in self.rows.items() if k != "remaining/D"}
+        result = coverage.reconcile(self.plan, missing)["progress"]
+        self.assertLess(result["matched"], result["submitted"])
+        self.assertIn("remaining/B", result["open_bridges"])
+        mappings = self.build["mappings"]
+        counts = coverage.source_counts(self.root, mappings)
+        self.assertEqual(counts["credit"]["source"], mappings["credit"]["source"])
+        self.assertEqual(counts["credit"]["constructs"], ["add", "byte", "fault", "if_gt", "slot", "sub"])
+        self.assertGreater(counts["remaining"]["nonblank_lines"], 0)
+        with self.assertRaises(ValueError):
+            coverage.source_counts(self.root, {"credit": mappings["credit"]})
+        path = self.root / "crates" / native.PACKAGE / "src" / "credit.rs"
+        path.write_bytes(path.read_bytes() + b"\n")
+        with self.assertRaisesRegex(ValueError, "changed measured"):
+            coverage.source_counts(self.root, mappings)
+
     def test_q03_keep_every_name_move_result_into_hypothesis(self):
         key = "credit/F"
         before = self.rows[key]

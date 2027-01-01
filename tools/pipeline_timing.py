@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from math import ceil
 import re
 
+from tools.identifiers import EFFORT, HISTORICAL_EFFORT
 from tools.repository import require
 from tools.throughput import distribution, oid, positive, stamp
 
@@ -141,7 +142,7 @@ def replay(pull, lines, cutoff, *, left_truncated=False, legacy=False):
                 last=previous, superseded=superseded)
 
 
-def measure(exports, pulls, start, end, samples, previous, *, parents=None):
+def measure(exports, pulls, start, end, samples, previous, *, parents=None, work_ids=False):
     """A missing history is unknown. A duplicate cannot be a second observation."""
     by_number, active = {}, []
     for row in pulls:
@@ -169,7 +170,7 @@ def measure(exports, pulls, start, end, samples, previous, *, parents=None):
         partial = entry.get("left_truncated", False)
         legacy = "sections" in entry
         field = "sections" if legacy else "events"
-        require(type(partial) is bool and set(entry) - {"left_truncated"} == {"number", field}
+        require(type(partial) is bool and set(entry) - {"left_truncated", "effort"} == {"number", field}
                 and positive(number) and number in by_number and number not in timed,
                 "unmatched or repeated timing inventory")
         row = by_number[number]
@@ -178,6 +179,8 @@ def measure(exports, pulls, start, end, samples, previous, *, parents=None):
         result = replay(row, lines, end, left_truncated=partial, legacy=legacy)
         if parents is not None and number in parents:
             require(row["base"] == parents[number], "timing base differs from landed parent")
+        if "effort" in entry:
+            result["effort"] = parse_effort(entry["effort"], result["times"], work_ids=work_ids)
         duplicates += repeated
         superseded += result["superseded"]
         truncated += partial
@@ -240,3 +243,58 @@ def supply(samples):
                 exceeds_drain_limit=depth > 100 if depth else None,
                 supply_slower_than_integration=(stats(samples["review_handoff_interval"])["median"] > consumption
                                                 if depth else None))
+
+
+def parse_effort(lines, times, *, work_ids=True):
+    """Literal body projection. A wall interval is only an upper bound on foreground work."""
+    require(type(lines) is list and len(lines) == 3 and all(type(s) is str and len(s) <= 64 for s in lines)
+            and "implementation_start" in times and "author_handoff" in times, "unbound effort observation")
+    primary = re.fullmatch(r"Primary effort ([A-G]|W[1-7])", lines[0])
+    secondary = re.fullmatch(r"Secondary effort (none|[A-G](?:,[A-G]){0,5}|W[1-7](?:,W[1-7]){0,5})", lines[1])
+    cost = re.fullmatch(r"Active engineering seconds (unknown|[1-9][0-9]{0,11})", lines[2])
+    require(primary and secondary and cost, "invalid effort projection")
+    tags = [] if secondary[1] == "none" else secondary[1].split(",")
+    require(primary[1] not in tags and len(set(tags)) == len(tags), "duplicate effort classification")
+    seconds = None if cost[1] == "unknown" else int(cost[1])
+    require(seconds is None or seconds <= times["author_handoff"] - times["implementation_start"],
+            "active effort exceeds elapsed implementation")
+    key = primary[1]
+    if key in HISTORICAL_EFFORT:
+        require(all(v in HISTORICAL_EFFORT for v in tags), "mixed effort labels")
+        if work_ids:
+            key = HISTORICAL_EFFORT[key]
+            tags = [HISTORICAL_EFFORT[v] for v in tags]
+    else:
+        require(work_ids and key in EFFORT and all(v in EFFORT for v in tags), "unexpected effort IDs")
+    return dict(primary=key, secondary=tags, seconds=seconds)
+
+
+def allocation(timed, plan, start, end):
+    """Count each observed author handoff once, including work still waiting for integration."""
+    measured, primary, secondary, unknown = Counter(), Counter(), Counter(), Counter()
+    missing = 0
+    for result in timed.values():
+        finished = result["times"].get("author_handoff")
+        if finished is None or not start < finished <= end:
+            continue
+        row = result.get("effort")
+        if row is None:
+            missing += 1
+            continue
+        key = row["primary"]
+        require(key in plan and all(tag in plan for tag in row["secondary"]), "unmapped effort")
+        primary[key] += 1
+        secondary.update(row["secondary"])
+        if row["seconds"] is None:
+            unknown[key] += 1
+        else:
+            measured[key] += row["seconds"]
+    total = sum(measured.values())
+    categories = {}
+    for key, rule in plan.items():
+        categories[key] = dict(**rule, primary_handoffs=primary[key], secondary_mentions=secondary[key],
+                               unknown_duration=unknown[key], measured_seconds=measured.get(key),
+                               share_of_measured_percent=round(100 * measured[key] / total, 2) if total else None)
+    return dict(categories=categories, measured_seconds=total or None, missing_classification=missing,
+                observed_handoffs=sum(primary.values()) + missing,
+                unknown_seconds_handoffs=missing + sum(unknown.values()))

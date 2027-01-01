@@ -6,6 +6,8 @@ The checker must reach a decision using the submitted evidence and the consumerâ
 
 The [arithmetic example](first-profile.md#decision-walkthrough) applies these rules to a source verification request.
 
+[J1](decisions/0011-admission-model.md) models admission. [J17](decisions/0068-trust-paths.md) traces trust through individual uses. The [S4.2 evidence review](qualification.md#1-maturity-and-release-evidence) evaluates a separate question about release readiness. A milestone label, a passing test case or a validation gate reference cannot authorize a claim.
+
 ## 1. Decision inputs
 
 The consumer provides the expected subject, requested claim set, scope, protected policy and trust snapshot outside the candidate bundle. A bundle can carry copies for comparison. It cannot appoint its own checker, define the minimum policy, authorize new assumptions or name a different target for admission.

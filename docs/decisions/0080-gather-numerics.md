@@ -1,5 +1,7 @@
 # 0080 · Check the arithmetic of a tiled gather
 
+> **Current cross-reference.** G2 checks arithmetic conditional on the [G1 gather](0054-workgroup.md). GPU execution belongs to [G5](../../ROADMAP.md#identifier-inventory).
+
 ## Decision
 
 Add a CPU numerical pass after a successful [G1 gather](0054-workgroup.md). Keep the launch, schedule, group barrier, padding and disjoint storage rules unchanged. Use byte inputs and a byte pad. For each active index, let `x` be the original byte and `y` its gathered right neighbour. Compute `(x + x) + y` in two explicit modes.

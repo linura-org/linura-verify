@@ -1,5 +1,7 @@
 # 0028 · Compare release observations with a consumer plan
 
+> **Current cross-reference.** [S4.2](../../ROADMAP.md#s4--release-qualification) reviews cases Q01–Q21 and gates V1–V7 for each scope frozen in S4.1. S4.4 governs release authorization.
+
 A reviewer preparing [S4](../../ROADMAP.md#s4--release-qualification) needs to spot missing observations, including a gate that appears only under a different target. Counting labels across a release hides that gap. The [coverage tool](../../tools/release_coverage.py) compares a separate, consumer-pinned plan with a set of observations. It runs offline and executes no recorded procedures.
 
 ## Try two synthetic scopes

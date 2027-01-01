@@ -1,5 +1,7 @@
 # 0062 · Check meter delivery conditions at use
 
+> **Current cross-reference.** [E3](../../ROADMAP.md#identifier-inventory) checks the observations at the point of use. The [E1 trace](0038-meter-traces.md) specifies how an admitted frame affects the meter.
+
 ## Decision
 
 Place an experimental monitor at the [E1 complete-frame boundary](0038-meter-traces.md). A trusted environment supplies a single observation for each attempt. Time is an abstract natural number. The monitor begins closed with generation and tick zero. It records the largest generation and tick seen, including failed attempts.

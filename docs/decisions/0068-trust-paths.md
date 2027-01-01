@@ -1,5 +1,7 @@
 # 0068 · Report trust at each use
 
+> **Current cross-reference.** J17 tracks the reach of a changed assumption. [J18](0108-selective-impact-proof.md) checks which replay roots a change should invalidate.
+
 ## Decision
 
 An assumption can support several claims and reach one claim by more than one route. Replacing a single use with a proof leaves all the other uses in place. Keep the roles along every path and include any premises of the replacement. Compare the meaning, state and ordered edges of each fact even when its name survives.

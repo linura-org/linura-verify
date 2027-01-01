@@ -1,5 +1,7 @@
 # 0067 · Trace requirements through six coverage views
 
+> **Current cross-reference.** J16 traces a requirement to its proof obligations. [J17](0068-trust-paths.md) follows the assumptions still used along those paths.
+
 A theorem can mention the right function and result while requiring its caller to supply the result as an assumption. A list of names cannot detect the loss. Compare the direction and conclusion of each required statement, follow its premises and show exactly which observations depend on it.
 
 ## Read the report

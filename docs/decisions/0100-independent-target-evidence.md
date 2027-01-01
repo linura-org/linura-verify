@@ -1,5 +1,7 @@
 # 0100 · Compare independently retained F6 observations
 
+> **Current cross-reference.** [G4](../../ROADMAP.md#identifier-inventory) concerns the provenance and independence of the target observations. [F6](0071-native-leaves.md) supplies the expected result for each stream.
+
 ## Decision
 
 Two captures can agree even if both miss the same borrow. Compare every

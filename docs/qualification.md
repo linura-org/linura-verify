@@ -87,3 +87,38 @@ Set numerical budgets from recorded prototypes before measuring a release candid
 5. Restore service with current revocations enforced. Test recovery from an older backup. If the issue remains unresolved, keep the affected profile suspended while unrelated profiles continue under their own trust policies.
 
 Routine upgrades use shadow replay of the previous corpus, explicit review of changed obligations and a reversible deployment. Downgrading a tool cannot downgrade policy. Removal of an obsolete reader requires a documented migration or a preserved offline inspection environment.
+
+## Validation gate identifiers
+
+S4.1 freezes the claims, support matrix and performance budgets before review.
+S4.2 binds each Q01–Q21 case and each of the seven gates below to that exact
+profile and configuration. Apply the [same evidence requirements](#4-reliability-and-performance)
+to each scope. Preserve the documented exceptions procedure. Never combine
+partial observations from different configurations.
+
+| Validation gate | Existing record name |
+| --- | --- |
+| V1 | Soundness regression |
+| V2 | Coverage |
+| V3 | Repeatability |
+| V4 | Containment |
+| V5 | Serviceability |
+| V6 | Recovery |
+| V7 | Independence |
+
+Record the identifier with the gate name in the **human review**. Retain
+the exact name alone in v1 [coverage records](decisions/0028-release-coverage.md)
+and [release snapshots](decisions/0104-release-gate-snapshot.md). For example,
+V6 identifies Recovery and does not change the schema version. The
+[identifier index](../STATUS.md#identifier-index) maps each reference to
+its existing requirement. A name, gate ID, observation, successful local
+comparison or review alone cannot qualify a release.
+
+S4.3 exercises installation, migration, rollback and recovery for the same
+support matrix and publishes its operating procedures and evidence.
+S4.4 records scoped authorization and maintenance, including the conditions
+for suspension. Retain the original inventory, checker, policy, environment,
+claim set and target pins with each historical observation. The inventory
+covers this entire document and the case owners. A change to either requires
+fresh evidence. Replay a historical record with its own archived inputs.
+Do not reuse that decision in a new scope.

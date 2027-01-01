@@ -1,5 +1,7 @@
 # C4 · Cancellation at a FIFO turn
 
+> **Current cross-reference.** ADR 0064 defines the C4 turn contract. [ADR 0105](0105-observed-cancellation.md) tests it against the observed Rust queue.
+
 ## Decision
 
 Use the [C1](0046-fifo-histories.md) queue and a supplied atomic turn per executed operation.

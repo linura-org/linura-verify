@@ -1,5 +1,7 @@
 # 0108 · Check which R0 roots a change reaches
 
+> **Current cross-reference.** J18 checks replay selection against the graph. [J17](0068-trust-paths.md) traces the assumptions and dependencies of each claim.
+
 ## Decision
 
 The [selector](../../tools/incremental.py) walks reverse edges to
