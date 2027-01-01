@@ -64,7 +64,7 @@ Use the [I12 queue overlap scan](queue-overlap.md) to review shared paths, stack
 
 The registry records the dependencies among proposed claims. The trust entries identify assumptions to audit. They grant no authority. Its design-only format rejects proof or release promotions. The evidence format in S0 must bind a claim to the exact artifact, configuration, semantics, dependencies, checker, policy and reviewed proof before any such promotion.
 
-The [I16 review diagnostic](decisions/0091-independent-review.md) checks provenance for a specific revision. A title edit changes no source identity. A new commit, including a synchronization commit, needs fresh review and verification. [I15 pipeline measurements](decisions/0103-pipeline-latency.md) report observed timing. W1–W7 allocate engineering effort, separate from the eight [I10 verification groups](offline-schedule.md). Neither timing nor allocation changes the merge order.
+The [I16 review diagnostic](decisions/0091-independent-review.md) checks provenance for a specific revision. Use the [authenticated publication time](decisions/0146-review-clocks.md) for a new completion observation. Preserve historical timing records. A title edit changes no source identity. A new commit, including a synchronization commit, needs fresh review and verification. [I15 pipeline measurements](decisions/0103-pipeline-latency.md) report observed timing. W1–W7 allocate engineering effort, separate from the eight [I10 verification groups](offline-schedule.md). Neither timing nor allocation changes the merge order.
 
 ## Replay measurements
 
