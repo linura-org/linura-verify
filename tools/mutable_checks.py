@@ -134,6 +134,8 @@ def exercise(compiler, root, work, run, env):
         shared_views.compile_controls(work, env, CONTROLS)
     require(unit.read_bytes() == inputs["views.rs"] and (work / "__driver.rs").read_bytes() == inputs["corpus.rs"]
             and inputs == sources(native.ROOT), "changed mutable inputs")
+    from tools import pair_program
+    pair_program.exercise(inputs, details, work, stage, execute, run)
     from tools import mixed_loans
     mixed_loans.exercise(work / "mixed", run, env)
     print(f"Checked {shared_views.TRIALS} mutable histories, split tests and lifetime controls.", flush=True)
