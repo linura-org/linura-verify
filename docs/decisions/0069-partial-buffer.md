@@ -1,5 +1,7 @@
 # 0069 · Account for owners when buffer construction stops
 
+> **Current cross-reference.** [B3](../../ROADMAP.md#identifier-inventory) tracks which elements reached initialization. B4 accounts for their cleanup on each exit.
+
 A client intends to construct four elements. Slots zero and one hold A and B. Construction of C succeeds, then the client unwinds before handing C to the buffer. D never exists. Releasing B and A in order would satisfy the [buffer's normal cleanup rule](0049-owned-buffer.md) while losing C. The client must release C first. If the third push instead fails at capacity two, C again belongs to the client.
 
 ## Model the cut and the exit separately

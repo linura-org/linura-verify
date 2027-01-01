@@ -1,5 +1,7 @@
 # Compare two fresh builds
 
+This I11 experiment measures repeated compilation. Use the [artifact comparison](compiled-restored-equivalence.md) to check equivalence separately.
+
 Use a stable checkout on Linux x86-64 with the [pinned tools](../CONTRIBUTING.md#local-checks).
 Record the revision, commands and successful exit status of the
 [I1 series](decisions/0013-replay-measurements.md). Save each raw

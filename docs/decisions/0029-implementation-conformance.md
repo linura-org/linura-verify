@@ -12,8 +12,8 @@ For the counterexample, use a fresh directory under a private parent. Review the
 python3 -I -B examples/history.py history-increment --increment
 python3 -I -B tools/verify.py diff history-increment/before.json history-increment/after.json \
   --objects history-increment/objects \
-  --expect-before c86338667a85bb23b3573e25bae65064fab92fdbaaed78d027ded2a3326c9236 \
-  --expect-after 36aefbeefd2f8aa61c7ae925f6dd3a668d73cff14410c6a77b30a54a71220618 \
+  --expect-before abef933928f73f431fa075f3c3c8edd7b707d6af2749bfe3685963dd9bf97124 \
+  --expect-after a9aeb0c4cf1e35e7c9848c8a20fe744c572d1e85b94b86018f7d9f450d5e4803 \
   --check-implication --check-conformance --json
 ```
 

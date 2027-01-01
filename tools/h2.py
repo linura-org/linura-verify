@@ -79,6 +79,21 @@ def request(checker, provider):
     return h1.Request(checker, (("H2.certified", "H2." + provider),))
 
 
+def check_hint(work, isolated, entry, snapshot, checker, goal, provider, packet, timeout):
+    require(goal == request(checker, provider) and (work / "provider").read_text("ascii") == provider
+            and all(p.read_bytes() == data for p, data in snapshot.items()), "changed H2 request")
+    report = a1.replay_packet(work, lambda name: isolated(name, timeout=timeout), entry, packet)
+    return audit(provider, packet, report)
+
+
+def propose_hint(draft, isolated, module, feedback, timeout):
+    (draft / "hint.json").write_bytes(feedback)
+    path = draft / "proofs.json"
+    path.write_bytes(b"")
+    isolated(module, timeout=timeout)
+    return native.read_packet(path, completed=True)
+
+
 def exercise(compiler, source, built):
     # Reuse the A7 build, but never a prior replay output or producer declaration.
     with TemporaryDirectory(dir=built.parent) as tmp:
@@ -98,10 +113,7 @@ def exercise(compiler, source, built):
         selector = work / "provider"
 
         def check(goal, provider, packet, timeout):
-            require(goal == request(checker, provider) and selector.read_text("ascii") == provider
-                    and all(p.read_bytes() == data for p, data in snapshot.items()), "changed H2 request")
-            report = a1.replay_packet(work, lambda name: isolated(name, timeout=timeout), entry, packet)
-            return audit(provider, packet, report)
+            return check_hint(work, isolated, entry, snapshot, checker, goal, provider, packet, timeout)
 
         selector.write_text("original", encoding="ascii")
         before = request(checker, "original")
@@ -130,11 +142,7 @@ def exercise(compiler, source, built):
             producer = sha256(script).hexdigest()
 
             def propose(feedback, timeout):
-                (draft / "hint.json").write_bytes(feedback)
-                path = draft / "proofs.json"
-                path.write_bytes(b"")
-                isolated_proof(module, timeout=timeout)
-                return native.read_packet(path, completed=True)
+                return propose_hint(draft, isolated_proof, module, feedback, timeout)
 
             def confirm(packet, timeout):
                 producer_work.close()

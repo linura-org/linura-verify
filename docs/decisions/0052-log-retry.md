@@ -1,5 +1,7 @@
 # 0052 · Retry an append after losing its reply
 
+> **Current cross-reference.** E6 retains a request position across retries. [E7](0074-replicated-retries.md) applies that discipline at multiple replicas under a single writer.
+
 A client that loses a reply cannot tell whether its append reached durable storage. [Prefix recovery](0047-prefix-recovery.md) gives an exact committed list after every restart. Use the next slot number as the request identity for one writer. Store one complete payload per slot, including empty payloads. A client must retain its chosen slot and exact bytes across retries.
 
 | Condition | Result | Change |

@@ -1,4 +1,4 @@
-"""Diagnostic accounting for serial searches. No parser, worker or admission path."""
+"""Diagnostic accounting for serial and controlled parallel searches. No parser, worker or admission path."""
 
 from collections import Counter
 from fractions import Fraction
@@ -20,7 +20,7 @@ def _count(value):
     return type(value) is int and 0 <= value < 2**63
 
 
-def _context(context, *, calibration):
+def _context(context, *, calibration, worker_study=False):
     require(type(context) is dict and set(context) == {
         "goals", "checker", "contract", "seed", "held_out", "budget", "strategies"
     }, "invalid evaluation context")
@@ -36,7 +36,7 @@ def _context(context, *, calibration):
     require(context["held_out"] is (not calibration), "wrong held-out scope")
     choices = {"authored", "scripted"} if calibration else STRATEGIES
     strategies = context["strategies"]
-    require(type(strategies) is list and 2 <= len(strategies) <= len(choices)
+    require(type(strategies) is list and (len(strategies) == 1 if worker_study else 2 <= len(strategies) <= len(choices))
             and all(type(s) is str and s in choices for s in strategies)
             and strategies == sorted(set(strategies)), "invalid strategy selection")
     budget = context["budget"]
@@ -45,13 +45,13 @@ def _context(context, *, calibration):
             "invalid evaluation budget")
 
 
-def _summarize(record, expected, replays):
+def _summarize(record, expected, replays, *, schedule=None):
     require(type(record) is dict and set(record) == {
         "format", "strategy", "context", "attempts", "elapsed_ns", "human_effort_ns"
     } and record["format"] == FORMAT, "invalid evaluation record")
     require(record["strategy"] in expected["strategies"], "unknown evaluation strategy")
     # Validate the copy too. Python equality equates true with 1 and 1.0.
-    _context(record["context"], calibration=not expected["held_out"])
+    _context(record["context"], calibration=not expected["held_out"], worker_study=schedule is not None)
     require(record["context"] == expected, "evaluation contexts differ")
     attempts = record["attempts"]
     require(type(attempts) is list and 0 < len(attempts) <= MAX_ATTEMPTS,
@@ -91,9 +91,15 @@ def _summarize(record, expected, replays):
         last[goal] = row
         durations[goal] += row["elapsed_ns"]
     require(set(last) == set(expected["goals"]), "missing frozen goal attempt")
-    require(sum(durations.values()) <= record["elapsed_ns"], "omitted serial work")
     totals = {k: sum(row[k] for row in attempts) for k in (*COSTS, "replay_ns")}
-    overhead = record["elapsed_ns"] - totals["elapsed_ns"]
+    if schedule is None:
+        require(sum(durations.values()) <= record["elapsed_ns"], "omitted serial work")
+        accounting = {}
+        overhead = record["elapsed_ns"] - totals["elapsed_ns"]
+    else:
+        accounting = _intervals(attempts, record["elapsed_ns"], *schedule)
+        require(totals["elapsed_ns"] <= expected["budget"]["elapsed_ns"], "excess aggregate worker time")
+        overhead = record["elapsed_ns"] - accounting["active_ns"]
     totals["elapsed_ns"] = record["elapsed_ns"]
     require(all(totals[k] <= expected["budget"][k] for k in COSTS), "run exceeds total budget")
     checked = [row for row in last.values() if row["status"] == "checked"]
@@ -109,7 +115,47 @@ def _summarize(record, expected, replays):
                 checked_proof_bytes=sum(r["proof_bytes"] for r in checked),
                 repair={k: sum(r[k] for r in retries) for k in totals},
                 per_checked={k: f"{v}/{count}" if count else None for k, v in totals.items()},
-                **totals)
+                **totals, **accounting)
+
+
+def _intervals(attempts, wall, slots, starts):
+    """The worker union determines idle wall time. Every attempt is still charged."""
+    require(type(starts) is list and len(starts) == len(attempts), "incomplete worker intervals")
+    workers, goals, events = [0] * slots, {}, Counter()
+    for attempt, start in zip(attempts, starts, strict=True):
+        require(type(start) is dict and set(start) == {"worker", "offset_ns"}, "invalid worker interval")
+        worker, offset = start["worker"], start["offset_ns"]
+        goal = attempt["goal"]
+        require(_count(worker) and worker < slots and _count(offset)
+                and max(workers[worker], goals.get(goal, 0)) <= offset,
+                "worker overlap or retry before previous attempt")
+        end = offset + attempt["elapsed_ns"]
+        require(offset < end <= wall, "attempt outside observed run")
+        workers[worker] = goals[goal] = end
+        events[offset] += 1
+        events[end] -= 1
+    previous = active = busy = simultaneous = total = 0
+    for moment, change in sorted(events.items()):
+        span = moment - previous
+        busy += span if active else 0
+        simultaneous += span if active > 1 else 0
+        total += active * span
+        previous = moment
+        active += change
+    require(active == 0 and total == sum(r["elapsed_ns"] for r in attempts), "worker accounting drift")
+    return dict(slots=slots, active_ns=busy, simultaneous_ns=simultaneous, worker_ns=total)
+
+
+def compare_workers(serial, parallel, *, expected, replays, calibration=False):
+    """One frozen strategy and checker at two widths. Preserve the existing serial study contract."""
+    require(type(calibration) is bool and type(replays) is dict, "missing worker study observations")
+    _context(expected, calibration=calibration, worker_study=True)
+    results = []
+    for slots, sample in enumerate((serial, parallel), start=1):
+        require(type(sample) is dict and set(sample) == {"record", "starts"}, "incomplete worker study")
+        results.append(_summarize(sample["record"], expected, replays, schedule=(slots, sample["starts"])))
+    return dict(format="linura-verify.h5-workers/v1", diagnostic_only=True, context=expected,
+                overlap_observed=results[1]["simultaneous_ns"] > 0, serial=results[0], parallel=results[1])
 
 
 def _compare(records, expected, replays, *, calibration):

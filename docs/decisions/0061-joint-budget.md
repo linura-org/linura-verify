@@ -1,5 +1,7 @@
 # 0061 · Count replay runs that miss any selected ceiling
 
+> **Current cross-reference.** [D7](../../ROADMAP.md#identifier-inventory) tracks execution budgets and physical limits. An I1 sample that meets these ceilings supplies observations for the measured host only.
+
 The [I1 budget](0025-replay-budgets.md) evaluates each distribution independently. Consider twenty runs with two phases. If the slowest sample of both phases occurs on run 20, both can have acceptable p95 and only one run misses either ceiling. Move one spike to run 1 without changing its size. Both distributions stay identical, yet two runs now miss. A consumer that cares about the entire run needs to preserve this pairing.
 
 ## Freeze the policy

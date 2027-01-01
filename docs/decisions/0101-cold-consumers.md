@@ -1,5 +1,7 @@
 # 0101 · Schedule fresh consumers after the producer exits
 
+> **Current cross-reference.** I14 measures the cost of fresh consumers. [I11 artifact reuse](0088-compiled-restored-equivalence.md) cannot replace an independent cold replay.
+
 ## Motivation
 
 In a local four-CPU run at `4bc93a1`, the cold part of group 8 took

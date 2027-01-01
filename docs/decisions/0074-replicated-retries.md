@@ -1,5 +1,7 @@
 # 0074 · Replicate commands from a single writer
 
+> **Current cross-reference.** [E7](../../ROADMAP.md#identifier-inventory) assumes a single writer assigns slots. E8 covers broader distributed protocols, including obligations beyond this replication rule.
+
 ## Decision
 
 Use the [append recovery model](0047-prefix-recovery.md) and its [slot retry protocol](0052-log-retry.md) at every replica. A single writer assigns a complete command to each slot in one immutable order. A replica has a committed prefix and a volatile application state. All replicas use the same initial value and pure deterministic command function.

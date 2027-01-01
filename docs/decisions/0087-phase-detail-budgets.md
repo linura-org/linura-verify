@@ -42,4 +42,6 @@ The [series driver](../../tools/benchmark.py) checks the selected observations i
 
 Completed v3 reports include the matched `observed_details` from the first sample and the digest of the policy file. Exit 0 means the limits held. Exit 1 means a ceiling or the joint allowance was exceeded. The existing 64 KiB, five-level nesting, 1024-byte string and integer-only numeric limits apply to the entire policy. A p95 limit still requires at least twenty runs. V1 and v2 retain their original formats and reject the new field.
 
+> **Current cross-reference.** In the preceding sentence, “V1” denotes [budget format `linura-verify.budget/v1`](0025-replay-budgets.md). The [V1 soundness regression gate](../qualification.md#4-reliability-and-performance) is a separate release requirement.
+
 The [regressions](../../tests/test_budget_scope.py) cover identical timings under different observations, stale plans, omitted controls, typed substitutions and late failures. Trust the same local harness and stable checkout as I1. These diagnostics cannot authenticate a host, replace independent replay, admit a proof or qualify a release.

@@ -1,5 +1,7 @@
 # Compiled and restored artifact equivalence
 
+For I11, check the exact artifacts before drawing conclusions about compilation reuse. The [fresh build comparison](duplicate-build-measurements.md) measures the cost separately.
+
 Compare two independently materialized artifact directories on a trusted host.
 
     python3 -I -B tools/artifact_equivalence.py compiled/ restored/
