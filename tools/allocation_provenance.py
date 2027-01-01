@@ -7,6 +7,12 @@ must preserve and rejects traces that would make those obligations ambiguous.
 
 from dataclasses import dataclass
 
+MAX_EVENTS = 4096
+MAX_SIZE = 2**64 - 1
+MAX_NAME = 64
+ARITY = {"alloc": 3, "realloc": 3, "release": 3, "shared": 2, "mutable": 2, "write": 2}
+MAX_OPERATION = max(map(len, ARITY))
+
 
 class ProvenanceError(ValueError):
     """A trace violates an allocation or aliasing obligation."""
@@ -26,73 +32,72 @@ def _fail(message):
 
 
 def audit(events):
-    """Validate a finite allocation trace and return its final live objects.
+    """Replay an event prefix and retain both live and released objects.
 
-    Events are tuples of ``(operation, object, value)``.  Supported operations
-    are ``alloc(size)``, ``shared``, ``mutable``, ``release``, ``realloc(size)``,
-    and ``write``.  A reference carries the current generation, so a stale
-    reference cannot silently become valid after reallocation.
+    Events refer only to the current object by name. No external handle
+    or stale generation is representable. Mapping pointers to these
+    events requires a separate generation and alias check.
     """
-    if not isinstance(events, tuple) or not events:
-        _fail("empty or non-tuple trace")
+    if type(events) is not tuple or not 1 <= len(events) <= MAX_EVENTS:
+        _fail("invalid trace type or length")
     objects = {}
     next_generation = 1
     for event in events:
-        if not isinstance(event, tuple) or not 1 <= len(event) <= 3:
+        if type(event) is not tuple or not event or type(event[0]) is not str:
             _fail("malformed event")
-        if type(event[0]) is not str:
-            _fail("invalid operation type")
         op = event[0]
+        if len(op) > MAX_OPERATION or op not in ARITY or len(event) != ARITY[op]:
+            _fail("unknown operation or wrong argument count")
+        name = event[1]
+        if (type(name) is not str or not 1 <= len(name) <= MAX_NAME or not name.isascii()
+                or not name.isprintable() or name.strip() != name):
+            _fail("invalid allocation name")
+        if op in ("alloc", "realloc") and (type(event[2]) is not int or not 1 <= event[2] <= MAX_SIZE):
+            _fail("invalid allocation size")
         if op == "alloc":
-            if (len(event) != 3 or type(event[1]) is not str or event[1] in objects
-                    or type(event[2]) is not int or event[2] <= 0):
-                _fail("invalid allocation")
-            objects[event[1]] = Allocation(next_generation, event[2])
+            if name in objects:
+                _fail("reused allocation name")
+            objects[name] = Allocation(next_generation, event[2])
             next_generation += 1
-        elif op in {"shared", "mutable", "write", "release", "realloc"}:
-            if len(event) < 2 or type(event[1]) is not str or event[1] not in objects:
-                _fail("unknown allocation")
-            name = event[1]
-            obj = objects[name]
-            if not obj.live:
-                _fail("use after release")
-            if op == "shared":
-                if obj.mutable:
-                    _fail("shared alias while mutable alias is live")
-                obj.shared += 1
-            elif op == "mutable":
-                if obj.mutable or obj.shared:
-                    _fail("mutable alias while another alias is live")
-                obj.mutable = True
-            elif op == "write":
-                if not obj.mutable or obj.shared:
-                    _fail("write without exclusive current alias")
-            elif op == "release":
-                if len(event) != 3 or type(event[2]) is not str or event[2] not in {"shared", "mutable", "owner"}:
-                    _fail("invalid release kind")
-                kind = event[2]
-                if kind == "shared":
-                    if obj.shared == 0:
-                        _fail("release without shared alias")
-                    obj.shared -= 1
-                elif kind == "mutable":
-                    if not obj.mutable:
-                        _fail("release without mutable alias")
-                    obj.mutable = False
-                else:
-                    if obj.shared or obj.mutable:
-                        _fail("owner release with live aliases")
-                    obj.live = False
+            continue
+        if name not in objects:
+            _fail("unknown allocation")
+        obj = objects[name]
+        if not obj.live:
+            _fail("use after release")
+        if op == "shared":
+            if obj.mutable:
+                _fail("shared alias while mutable alias is live")
+            obj.shared += 1
+        elif op == "mutable":
+            if obj.mutable or obj.shared:
+                _fail("mutable alias while another alias is live")
+            obj.mutable = True
+        elif op == "write":
+            if not obj.mutable or obj.shared:
+                _fail("write without exclusive current alias")
+        elif op == "release":
+            if type(event[2]) is not str or event[2] not in ("shared", "mutable", "owner"):
+                _fail("invalid release kind")
+            kind = event[2]
+            if kind == "shared":
+                if obj.shared == 0:
+                    _fail("release without shared alias")
+                obj.shared -= 1
+            elif kind == "mutable":
+                if not obj.mutable:
+                    _fail("release without mutable alias")
+                obj.mutable = False
             else:
-                if len(event) != 3 or type(event[2]) is not int or event[2] <= 0:
-                    _fail("invalid reallocation")
                 if obj.shared or obj.mutable:
-                    _fail("reallocation with live aliases")
-                obj.generation = next_generation
-                obj.size = event[2]
-                next_generation += 1
-        else:
-            _fail("unknown operation")
+                    _fail("owner release with live aliases")
+                obj.live = False
+        elif op == "realloc":
+            if obj.shared or obj.mutable:
+                _fail("reallocation with live aliases")
+            obj.generation = next_generation
+            obj.size = event[2]
+            next_generation += 1
     return {name: (obj.generation, obj.size, obj.live, obj.shared, obj.mutable)
             for name, obj in objects.items()}
 
@@ -119,6 +124,10 @@ def controls():
         "mutable_shared": (("alloc", "buf", 8), ("mutable", "buf"), ("shared", "buf")),
         "use_after_release": (("alloc", "buf", 8), ("release", "buf", "owner"), ("write", "buf")),
         "realloc_with_alias": (("alloc", "buf", 8), ("shared", "buf"), ("realloc", "buf", 16)),
+        "mutable_mutable": (("alloc", "buf", 8), ("mutable", "buf"), ("mutable", "buf")),
+        "shared_write": CORPUS[:2] + (("write", "buf"),),
+        "owner_with_alias": CORPUS[:2] + (("release", "buf", "owner"),),
+        "stale_tag": CORPUS[:7] + (("mutable", "buf"), ("write", "buf", 1)),
         "double_release": (("alloc", "buf", 8), ("release", "buf", "owner"), ("release", "buf", "owner")),
     }
 
