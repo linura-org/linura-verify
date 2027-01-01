@@ -242,6 +242,7 @@ def doctor(*, replay_only=False):
                  "tools/helper_lifetime.py", "tests/test_helper_lifetime.py", "profiles/lifetime/calls.rs",
                  "profiles/mutable/views.rs", "profiles/mutable/corpus.rs", "tools/mutable_views.py",
                  "lean/MutableViews.lean", "lean/MutableViewsTests.lean", "tools/mutable_checks.py",
+                 "lean/PairProgram.lean", "tools/pair_program.py", "tests/test_pair_program.py",
                  "tests/test_mutable_views.py", "tools/mutable_lifetime.py",
                  "tests/test_mutable_lifetime.py", "profiles/mutable_call/lifetime.rs",
                  "lean/SharedViews.lean", "lean/SharedViewsTests.lean", "tools/shared_views.py",
