@@ -163,7 +163,7 @@ def doctor(*, replay_only=False):
                  "lean/F4Corpus.lean", "tools/f4.py", "tests/test_f4.py",
                  "lean/F5.lean", "lean/F5Tests.lean", "lean/F5Replay.lean", "tools/f5.py", "tests/test_f5.py",
                  "lean/F6.lean", "lean/F6Bridge.lean", "lean/F6Corpus.lean", "lean/F6Replay.lean",
-                 "tools/f6.py", "tests/test_f6.py",
+                 "tools/f6.py", "tests/test_f6.py", "tools/f6_calling_convention.py", "tests/test_f6_calling_convention.py",
                  "lean/F6Use.lean", "tools/f6_use.py", "tests/test_f6_use.py",
                  "tools/target_evidence.py", "tests/test_target_evidence.py",
                  "tools/object_relocation.py", "tests/test_object_relocation.py",
