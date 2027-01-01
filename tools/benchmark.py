@@ -373,6 +373,8 @@ def validate_run(record, *, live=True):
     log_retry.validate(observed)
     from tools import replicated_retry
     replicated_retry.validate(observed)
+    from tools import distributed_protocol
+    distributed_protocol.validate(observed)
     scaling.validate(observed)
     from tools import d3
     d3.validate(observed)
