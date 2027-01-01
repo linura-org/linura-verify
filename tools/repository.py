@@ -107,6 +107,7 @@ def doctor(*, replay_only=False):
                  "tools/reproduction.py", "tools/reproduction_checks.py", "tests/test_reproduction.py",
                  "tools/release_coverage.py", "tools/release_checks.py", "examples/release_coverage.py",
                  "tests/test_release_coverage.py", "lean/ReleaseCoverage.lean", "lean/ReleaseCoverageTests.lean",
+                 "tools/release_guard.py", "tests/test_release_guard.py", "docs/decisions/0104-release-gate-snapshot.md",
                  "tools/i6.py", "lean/I6.lean", "lean/I6Replay.lean", "tests/test_i6.py",
                  "tools/i7.py", "lean/I7.lean", "lean/I7Replay.lean", "lean/I7Tests.lean", "tests/test_i7.py",
                  "tools/i5.py", "examples/history.py", "tests/test_i5.py",

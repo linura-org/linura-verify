@@ -373,6 +373,8 @@ The [Q01 comparison](docs/decisions/0043-reproduction.md) binds both R0 reports 
 
 The [S4 coverage diagnostic](docs/decisions/0028-release-coverage.md) checks each observation against a consumer-selected scope and a complete set of case and gate requirements. Its Lean model proves that every scope needs its own matching row. Origin, freshness, actual execution and independent release review remain separate requirements.
 
+The [G1 release snapshot](docs/decisions/0104-release-gate-snapshot.md) compares both CPU simulation scopes for each environment and policy. It preserves disagreements between the unrelated R0 replay reports and leaves all release gates pending.
+
 ### Measuring verification work
 
 [FIFO cancellation](docs/decisions/0064-fifo-cancellation.md) checks every attempt on one clock before projecting returned calls into C1. A cancellation after a turn preserves the original response, including failure.
