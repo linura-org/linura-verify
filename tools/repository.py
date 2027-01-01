@@ -205,6 +205,7 @@ def doctor(*, replay_only=False):
                  "tools/predict_integration.py", "tests/test_predict_integration.py", "docs/predictive-integration.md",
                  "tools/throughput.py", "tests/test_throughput.py", "tools/pipeline.py", "tools/pipeline_timing.py",
                  "tests/test_pipeline.py", "docs/decisions/0103-pipeline-latency.md",
+                 "tools/engineering.py", "tests/test_engineering.py",
                  "tools/benchmark.py", "tools/budget.py", "tests/test_benchmark.py",
                  "tools/h5.py", "tools/h5_calibration.py", "tests/test_h5.py",
                  "tools/h5_workers.py", "tests/test_h5_workers.py",

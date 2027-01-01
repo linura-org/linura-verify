@@ -61,6 +61,10 @@ Record one primary engineering category W1–W7, optional secondary contribution
 
 Identify the requirement, source and configuration, proof obligation, acceptance and rejection checks, replay command, remaining assumptions and qualification impact. Review this chain again after corrections. Preserve earlier evidence history and invalidate results on revision changes.
 
+Choose the largest coherent outcome that can be tested and reviewed independently. Inspect active owners and existing abstractions. State the missing guarantee, prerequisites, real callers, reusable semantics and a falsifiable completion criterion. Include closely related proofs, Rust correspondence, negative controls, resource checks, replay, documentation and measurements where applicable. Explain what remains open and why. A small correction or isolated dependency can be complete. Repeated examples or fragments must not inflate progress. Size alone never blocks a change.
+
+Keep design, implementation, finite experiments, model proofs, checked Rust correspondence, native execution, physical evidence, independent reproduction and production qualification distinct. Record the exact limits on each claim. The [I15 observation format](docs/decisions/0135-engineering-progress.md) is optional. Give a shared outcome one stable identity across contributions. Report unknown evidence explicitly.
+
 Keep one concern per change. Include the affected requirements and a failing case where possible. For a change to semantics, trust, a public interface or a required dependency, explain the alternatives and consequences in a short [decision record](docs/decisions/0001-replay.md). Routine edits do not need one.
 
 The [design registry](contracts/claims.json) records planned obligations. Update the contract and registry together when their meaning changes. Preserve IDs for unchanged claims. Introduce a new revision for changed meaning. Run `make status` and review what changed. Generated counts cannot establish proof or release status.
@@ -68,6 +72,8 @@ The [design registry](contracts/claims.json) records planned obligations. Update
 PR checks run separately on the submitted commit and GitHub's proposed merge. The check for `main` runs after a push. Record the commit you actually tested and distinguish local results from CI. If either revision changes, check the new revision before relying on earlier results. A required check that did not run is still open.
 
 In the automated queue, the author hands a tested draft to the internal reviewer. The reviewer improves it, fixes findings and validates the draft. The merger alone performs mechanical synchronization, marks it ready and monitors final CI and independent review together on the exact integrated head. Any revision change invalidates both. Return substantive conflicts and defects to the reviewer without losing FIFO position. Merge serially and verify the exact landed revision on `main` before the next merge. No self-approval or bypass of failed checks is permitted.
+
+Internal reviewers independently check completeness, generality, reusable scope, adversarial behavior, performance and reproducibility. Retain the established review passes and repeat affected checks after edits. Improve the assigned scope or return out-of-scope work to its owner. The merger compares the stated outcome and residual gaps with current evidence, returning substantive defects for repair. Neither role can replace independent final review.
 
 Reviewers should trace a representative claim back to its specification and try a counterexample. Check that evidence for another build, a weaker statement or an earlier policy cannot pass. Changes to the proof checker or its trust assumptions need independent review.
 
