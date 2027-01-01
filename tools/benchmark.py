@@ -244,6 +244,8 @@ def validate_run(record, *, live=True):
     cargo_offline.validate_records(cargo, cargo_offline.input_fingerprint(ROOT))
     from tools import owned_buffer
     owned_buffer.validate(observed)
+    from tools import owner_program
+    owner_program.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
     from tools import buffer_adequacy
