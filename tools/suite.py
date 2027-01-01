@@ -252,7 +252,7 @@ def _exercise(name, compiler, root, out, env):
         cargo.complete()
 
     actions = {
-        "cancellation": lambda: fifo_cancellation.exercise(compiler, root, out / "fifo-cancellation"),
+        "cancellation": lambda: fifo_cancellation.exercise(compiler, root, out / "fifo-cancellation", run),
         "publication": lambda: queue_publication.exercise(compiler, root, out / "queue-publication", run),
         "queue": lambda: queue_schedule.exercise(compiler, root, out / "observed-queue", run),
         "fifo": lambda: fifo_checks.exercise(compiler, root, out / "fifo-history"),

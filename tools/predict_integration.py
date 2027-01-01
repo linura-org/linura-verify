@@ -7,7 +7,9 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 FORMAT = "linura-verify.integration-prediction/v1"
@@ -24,6 +26,33 @@ ENV = dict(PATH=os.defpath, LC_ALL="C", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG
 class Blocked(Exception):
     def __init__(self, reason, **details):
         self.details = dict(reason=reason, **details)
+
+
+def identity(value):
+    return sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+
+
+def runtime():
+    """Fingerprint trusted code and local tools. Never load a candidate configuration."""
+    directory = Path(__file__).resolve().parents[1]
+    drivers = ("tools/predict_integration.py", "tools/predict_build.py", "tools/forecast_build.py",
+               "tools/forecast_queue.py", "tools/queue_overlap.py", "tools/queue_preflight.py",
+               "tools/forecast_freshness.py", "tools/forecast_snapshot.sh",
+               ".github/workflows/forecast.yml", ".github/workflows/queue-overlap.yml",
+               "tools/suite.py", "tools/native.py", "tools/storage.py", "tools/repository.py",
+               "lean-toolchain", "tools/lean-linux.sha256", "rust-toolchain.toml")
+    git = shutil.which("git", path=ENV["PATH"])
+    if git is None:
+        raise Blocked("missing_git")
+    files = {path: directory / path for path in drivers}
+    files.update(python=Path(sys.executable), git=Path(git))
+    return identity(dict(files={name: sha256(path.read_bytes()).hexdigest() for name, path in files.items()},
+                         interpreter=sys.version, git_environment=ENV, limit=LIMIT))
+
+
+def check_runtime(expected):
+    if runtime() != expected:
+        raise Blocked("changed_prediction_runtime")
 
 
 def git(repo, *args, allow=()):
@@ -178,6 +207,7 @@ def predict(repo, base, candidates, *, requires=(), check=False):
         queue = plan(base, candidates, requires)
         pins = [queue["base"], *queue["candidates"]]
         result["queue"] = queue
+        result["runtime"] = runtime()
         check_pins(repo, pins)
         with TemporaryDirectory(prefix="verify-predict-") as directory:
             scratch = Path(directory)
@@ -186,13 +216,15 @@ def predict(repo, base, candidates, *, requires=(), check=False):
                 integrate(scratch, queue, result["steps"], check)
             finally:
                 check_pins(repo, pins)
+                check_runtime(result["runtime"])
         result["status"] = "predicted"
         result["prediction"] = sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
     except Blocked as error:
-        if error.details["reason"] == "stale_or_missing_ref":
+        if error.details["reason"] in ("stale_or_missing_ref", "changed_prediction_runtime", "missing_git"):
             result["steps"].clear()
         result.update(status="blocked", failure=error.details)
     except (ValueError, OSError):
+        result["steps"].clear()
         result.update(status="blocked", failure=dict(reason="unsupported_git_data_or_storage"))
     return result
 
