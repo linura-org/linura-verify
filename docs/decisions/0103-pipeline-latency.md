@@ -88,6 +88,25 @@ backfill from an automation's recollection. Observed durations include
 waiting inside that stage. Time spent implementing before draft creation
 is also included in total implementation time.
 
+For historical bodies with multiple timing headings, replace `events`
+with `sections`, one array of literal bullets per section in body order.
+The same 256-line total limit applies. Require ordered, unique lines
+within each section. Count repeated identical bullets across sections
+once and report the duplicate count. Interleave sections by timestamp
+with stable ties. Reject inconsistent order, conflicting events and
+stale final pins. A legacy replacement `sync_complete` on a changed
+head during or after a review supersedes that review. Keep completed
+work in the service distribution. Infer neither a missing synchronization
+start nor a new reservation. Only the replacement review can contribute
+to the final gate. Supersession prevents a complete coverage claim.
+
+When a merger actually paused for an advisory forecast, an observed
+`forecast_wait_start` and `forecast_wait_end` pair can follow
+`fifo_reserved` before synchronization. This measures a distinct
+avoidable delay. Absence of the pair leaves that delay unknown.
+Concurrent forecast execution alone never implies waiting and should
+never delay integration.
+
 ### Counters from CI
 
 Inspect only the full-check step **after group 1 design completes**.
@@ -108,6 +127,11 @@ similar messages. Join by GitHub job ID. Use these projections.
   milliseconds. Use the outer phase only. Read `pressure_waits` from
   the diagnostic schedule. These are pressure observations, not a
   duration or a count of lost runner slots.
+  When available, project the cold schedule as a separate optional
+  `cold_schedule` object with exactly its `pressure_waits`, `io_backoffs`
+  and `overlap_ns` counters. I/O backoffs are a subset of pressure waits.
+  Actual worker overlap cannot exceed the outer cold duration, allowing
+  one millisecond for rounding. Older jobs supply no schedule samples.
 - For successful advisory workflows classify the actual observation as
   `published`, `discarded`, `blocked`, `no_pair` or `unknown`.
   Only a published pair has a non-null `pair`. Retain its `prediction`
@@ -130,6 +154,10 @@ similar messages. Join by GitHub job ID. Use these projections.
   of next head and proposed-merge service, counting simultaneous work
   once. Exclude stale heads, earlier bases and unsuccessful prerequisites.
   `concurrent_service` counts positive overlaps among observable pairs.
+  `review_run_overlap` and `review_job_overlap` separately intersect
+  the final review interval on the landed pins with the CI run and
+  actual job service. Merge intervals require two consecutive in-window
+  landings, just as in ADR 0093.
 - Compare each observed final-review completion with both CI completion
   proxies. The latest one identifies the measured limiting gate. Without
   a final-review timestamp, withhold this inference. The time from that
@@ -138,6 +166,13 @@ similar messages. Join by GitHub job ID. Use these projections.
   either interval. Keep platform queue delay, necessary predecessor wait,
   missing work and candidate idle time distinct. Nested or simultaneous
   measurements cannot be added to predict wall time.
+- For observed adjacent landings with both initial review handoff and
+  FIFO reservation, separate seconds until the next draft exists from
+  seconds it still needs for preparation after its predecessor lands.
+  A ready draft contributes zero to both. The next draft being absent
+  does not imply the whole queue was empty. These measurements may
+  overlap the preceding main verification and cannot establish lost
+  throughput. Keep them separate from eligibility-to-reservation delay.
 - The ready inventory counts half-open intervals between reviewer handoff
   and merger pickup. It excludes already reserved work. Missing histories
   make the observed depth a lower bound and withhold ready-empty time.

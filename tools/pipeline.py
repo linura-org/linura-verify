@@ -15,10 +15,12 @@ FIELDS = ("timings", "runners", "profiles", "forecasts")
 ACTIVE = ("implementation", "internal_review", "repair", "conflict_resolution", "synchronization",
           "head", "merge_job", "revision", "final_review", "merge")
 WAITS = ("author_to_reviewer", "reviewer_to_merger", "fifo_before_eligible", "eligible_to_reservation",
-         "repair_wait", "dispatch", "runner_queue", "preceding_main_only", "after_last_gate")
+         "repair_wait", "dispatch", "runner_queue", "preceding_main_only", "after_last_gate", "forecast_wait",
+         "next_draft_absent", "next_draft_in_preparation")
 CYCLE = ("start_to_creation", "open_to_merge", "open_to_main", "merge_interval", "guarded_interval",
          "landing_to_next_ci", "landing_to_job_start", "post_merge", "pr_ci", "run_overlap",
-         "job_overlap", "forecast", "author_handoff_interval", "review_handoff_interval")
+         "job_overlap", "review_run_overlap", "review_job_overlap", "forecast",
+         "author_handoff_interval", "review_handoff_interval")
 
 
 def ratio(count, total):
@@ -106,8 +108,10 @@ def runners(entries, index, samples, start, end):
 
 def profiles(entries, jobs):
     seen, counts, measurements = set(), Counter(), defaultdict(list)
+    counters = ("cold_ms", "integration_ms", "pressure_waits")
+    cold = ("cold_pressure_waits", "io_backoffs", "overlap_ns")
     for row in entries:
-        require(set(row) == {"job", "objects", "fallback", "comparison", "cold_ms", "integration_ms", "pressure_waits"}
+        require(set(row) - {"cold_schedule"} == {"job", "objects", "fallback", "comparison", *counters}
                 and positive(row["job"]) and row["job"] in jobs and row["job"] not in seen,
                 "unknown or duplicate workload profile")
         require(row["objects"] in ("compiled", "restored", None) and
@@ -125,7 +129,7 @@ def profiles(entries, jobs):
         if row["fallback"] is not None:
             counts["known"] += 1
             counts["fallback"] += row["fallback"]
-        for key in ("cold_ms", "integration_ms", "pressure_waits"):
+        for key in counters:
             value = row[key]
             if value is not None:
                 require(type(value) is int and 0 <= value < 2**53, "invalid profile duration")
@@ -134,12 +138,21 @@ def profiles(entries, jobs):
                 measurements[key].append(value)
         require((row["cold_ms"] or 0) + (row["integration_ms"] or 0) <= jobs[row["job"]]["service_s"] * 1000,
                 "sequential phase totals exceed job")
+        if "cold_schedule" in row:
+            schedule = row["cold_schedule"]
+            require(type(schedule) is dict and set(schedule) == {"pressure_waits", "io_backoffs", "overlap_ns"}
+                    and all(type(value) is int and 0 <= value < 2**53 for value in schedule.values())
+                    and schedule["io_backoffs"] <= schedule["pressure_waits"]
+                    and row["cold_ms"] and schedule["overlap_ns"] <= (row["cold_ms"] + 1) * 1_000_000,
+                    "invalid cold schedule")
+            for key, value in schedule.items():
+                measurements["cold_pressure_waits" if key == "pressure_waits" else key].append(value)
     return dict(profiled_jobs=len(entries), missing=len(jobs) - len(entries),
                 object_reuse=ratio(counts["restored"], counts["compiled"] + counts["restored"]),
                 fallback=ratio(counts["fallback"], counts["known"]),
                 comparisons={key: counts[key] for key in ("fresh", "warm", "unreviewed")},
                 comparison_fallback=ratio(counts["unreviewed"], counts["unreviewed"] + counts["fresh"]),
-                **{key: stats(measurements[key]) for key in ("cold_ms", "integration_ms", "pressure_waits")})
+                **{key: stats(measurements[key]) for key in counters + cold})
 
 
 def forecasts(entries, landings, samples, start, end):
@@ -180,10 +193,8 @@ def forecasts(entries, landings, samples, start, end):
     return dict(runs=len(seen), outcomes=dict(counts))
 
 
-def job_overlap(before, after):
+def job_overlap(left, right, after):
     """Actual concurrent service, counting simultaneous head/merge processing only once."""
-    main, = before["jobs"]
-    left, right = stamp(main["started_at"]), stamp(main["completed_at"])
     total = 0
     for job in sorted(after["jobs"], key=lambda item: item["started_at"]):
         start, end = max(left, stamp(job["started_at"])), min(right, stamp(job["completed_at"]))
@@ -199,9 +210,10 @@ def cycles(rows, previous, runs, selected, timed, samples):
         number, landed = row["number"], stamp(row["merged_at"])
         prior = previous[number]
         samples["open_to_merge"].append(landed - stamp(row["opened_at"]))
-        samples["merge_interval"].append(landed - prior)
-        if last and last["guarded"] and row["guarded"]:
-            samples["guarded_interval"].append(landed - prior)
+        if last:
+            samples["merge_interval"].append(landed - prior)
+            if last["guarded"] and row["guarded"]:
+                samples["guarded_interval"].append(landed - prior)
         last = row
         if row["main"] == "success":
             samples["post_merge"].append(stamp(row["main_updated_at"]) - landed)
@@ -215,20 +227,27 @@ def cycles(rows, previous, runs, selected, timed, samples):
         head = selected.get(row["pr_run"])
         if head:
             samples["landing_to_job_start"].append(created + head["first_start_s"] - prior)
+        times = timed.get(number, {}).get("times", {})
+        review = times.get("final_review_complete")
+        if review is not None:
+            request = times["final_review_start"]
+            samples["review_run_overlap"].append(max(0, min(review, updated) - max(request, created)))
+            if head:
+                samples["review_job_overlap"].append(job_overlap(request, review, head))
         if row["preceding_main"] != "success":
             continue
         before = runs[row["preceding_run"]]
         finished = stamp(before["updated_at"])
         samples["run_overlap"].append(max(0, min(finished, updated) - max(created, stamp(before["created_at"]))))
         if head and before["id"] in selected:
-            samples["job_overlap"].append(job_overlap(selected[before["id"]], head))
-        review = timed.get(number, {}).get("times", {}).get("final_review_complete")
+            main, = selected[before["id"]]["jobs"]
+            samples["job_overlap"].append(job_overlap(stamp(main["started_at"]), stamp(main["completed_at"]), head))
         if review is None:
             critical["missing_review_timing"] += 1
             continue
         barriers = dict(preceding_main=finished, pr_ci=updated, final_review=review)
         latest = max(barriers.values())
-        dispatch = timed[number]["times"]["merge_start"]
+        dispatch = times["merge_start"]
         require(latest <= dispatch, "merge request before final observations")
         slowest = [name for name, when in barriers.items() if when == latest]
         critical[slowest[0] if len(slowest) == 1 else "tie"] += 1
@@ -261,6 +280,9 @@ def summarize(data, tip, start, end, landings, pushes, by_ref, windows):
     # and platform constraints may account for the entire interval.
     idle = ("author_to_reviewer", "eligible_to_reservation", "repair_wait", "after_last_gate")
     delays = dict(candidate_idle_s={key: sum(samples[key]) if samples[key] else None for key in idle},
+                  forecast_wait_s=sum(samples["forecast_wait"]) if samples["forecast_wait"] else None,
+                  replenishment_s={key: sum(samples[key]) if samples[key] else None
+                                   for key in ("next_draft_absent", "next_draft_in_preparation")},
                   necessary_wait_s={key: sum(samples[key]) if samples[key] else None
                                     for key in ("fifo_before_eligible", "preceding_main_only")},
                   external_queue_s=sum(samples["runner_queue"]) if jobs else None)

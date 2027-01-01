@@ -68,6 +68,9 @@ class Timing(unittest.TestCase):
         for key, value in expected.items():
             self.assertEqual(result["seconds"][key], dict(count=1, median=value, p90=None, p95=None))
         self.assertEqual(result["observed_critical_gate"]["final_review"], 1)
+        self.assertEqual(result["seconds"]["merge_interval"]["count"], 2)
+        self.assertEqual(result["seconds"]["review_run_overlap"]["median"], 20)
+        self.assertIsNone(result["seconds"]["review_job_overlap"]["median"])
         self.assertIsNone(result["supply"]["estimated_ready_target"])
         self.assertEqual(result["seconds"]["repair"]["count"], 0)
 
@@ -133,6 +136,55 @@ class Timing(unittest.TestCase):
             self.assertEqual(result["seconds"]["internal_review"]["count"], int(index == 2))
             self.assertEqual(result["seconds"]["implementation"]["count"], 0)
 
+    def test_historical_sections_preserve_superseded_work_and_exact_final_gate(self):
+        data, history = make_capture()
+        # A newer sync was written into a different section from the rest
+        # of the observations. The first cycle has no repair or fresh sync start.
+        prior = [line(52, "fifo_reserved", 42, 4), line(52, "sync_start", 42, 4),
+                 line(52, "sync_complete", 42, 4), line(53, "final_review_start", 42, 4),
+                 line(56, "final_review_complete", 42, 4)]
+        record = dict(number=2, left_truncated=True,
+                      sections=[[events()[6]], [*prior, *events()[7:]], [prior[-1]]])
+        data["pipeline"]["timings"] = [record]
+        result = observe(data, history)
+        self.assertEqual(result["queue"]["superseded_cycles"], 1)
+        self.assertEqual(result["queue"]["duplicate_section_events"], 1)
+        self.assertIsNone(result["queue"]["empty_seconds"])
+        self.assertEqual(result["seconds"]["final_review"]["count"], 2)
+        self.assertEqual(result["seconds"]["synchronization"]["count"], 1)
+        self.assertEqual(result["observed_critical_gate"], {"final_review": 1, "missing_review_timing": 2})
+        self.assertIsNone(result["seconds"]["eligible_to_reservation"]["median"])
+        for sections in ([prior, events()[7:]], [[*prior, prior[-1]], events()[6:]],
+                         [list(reversed(prior)), events()[6:]], [prior, [events()[6], events()[-1]]],
+                         [[line(58, "sync_complete", 42, 4)], prior, events()[7:]],
+                         [prior, events()[6:], ["not an event"]], [], [None]):
+            with patch.dict(record, sections=sections), self.assertRaises(ValueError):
+                observe(data, history)
+
+    def test_replenishment_and_observed_forecast_pause_have_separate_denominators(self):
+        data, history = make_capture()
+        record = data["pipeline"]["timings"][0]
+        first = observe(data, history)
+        self.assertIsNone(first["waiting"]["forecast_wait_s"])
+        self.assertEqual(first["waiting"]["replenishment_s"],
+                         dict(next_draft_absent=40, next_draft_in_preparation=15))
+        record["events"][5:5] = [line(56, "forecast_wait_start", 42), line(58, "forecast_wait_end", 42)]
+        report = observe(data, history)
+        self.assertEqual(report["waiting"]["forecast_wait_s"], 2)
+        self.assertEqual(report["seconds"]["synchronization"]["median"], 3)
+        self.assertEqual(report["seconds"]["eligible_to_reservation"]["median"], 1)
+        record["events"].pop(6)
+        with self.assertRaises(ValueError):
+            observe(data, history)
+
+    def test_legacy_reservation_before_predecessor_cannot_claim_eligibility(self):
+        data, history = make_capture()
+        data["pulls"][1]["created_at"] = when(-5)
+        data["pipeline"]["timings"] = [dict(number=2, left_truncated=True,
+                                             events=[line(-1, "fifo_reserved", 42), *events()[5:]])]
+        with self.assertRaises(ValueError):
+            observe(data, history)
+
     def test_draft_pins_follow_actual_work_without_assuming_the_live_base_is_its_parent(self):
         data, history = make_capture()
         extra = data["pipeline"]["timings"]
@@ -195,6 +247,8 @@ class Integration(unittest.TestCase):
         result = observe(data, history)
         self.assertEqual(result["runner_observation"]["peak_jobs"], 3)
         self.assertEqual(result["seconds"]["job_overlap"]["median"], 8)
+        self.assertEqual(result["seconds"]["review_run_overlap"]["median"], 20)
+        self.assertEqual(result["seconds"]["review_job_overlap"]["median"], 11)
         self.assertEqual(result["seconds"]["landing_to_job_start"]["median"], 74)
         self.assertEqual(result["seconds"]["head"]["median"], 10)
         self.assertEqual([item["minutes"] for item in result["ci_targets"]], [8, 6, 5])
@@ -232,6 +286,26 @@ class Integration(unittest.TestCase):
         self.assertEqual(workload["pressure_waits"]["median"], 1)
         for key, value in (("job", 31), ("comparison", "warm"), ("fallback", 0), ("pressure_waits", True)):
             with patch.dict(sample, {key: value}), self.assertRaises(ValueError):
+                observe(data, history)
+
+    def test_cold_schedule_unknown_or_distinct_from_diagnostic_pressure(self):
+        data, history = make_capture()
+        extra = data["pipeline"]
+        extra["runners"] = [runner(data["runs"][2], [(72, 74, 84), (73, 76, 85)])]
+        profile = dict(job=30, objects=None, fallback=None, comparison=None, cold_ms=4000,
+                       integration_ms=1000, pressure_waits=1)
+        extra["profiles"] = [profile]
+        self.assertIsNone(observe(data, history)["workload"]["overlap_ns"]["median"])
+        schedule = dict(pressure_waits=3, io_backoffs=2, overlap_ns=4_000_000_000)
+        profile["cold_schedule"] = schedule
+        workload = observe(data, history)["workload"]
+        self.assertEqual(workload["pressure_waits"]["median"], 1)
+        self.assertEqual(workload["cold_pressure_waits"]["median"], 3)
+        self.assertEqual(workload["io_backoffs"]["median"], 2)
+        self.assertEqual(workload["overlap_ns"]["median"], 4_000_000_000)
+        for key, value in (("pressure_waits", True), ("io_backoffs", 4), ("overlap_ns", -1),
+                           ("overlap_ns", 4_002_000_000), ("unknown", 1)):
+            with patch.dict(schedule, {key: value}), self.assertRaises(ValueError):
                 observe(data, history)
 
     def test_stale_forecasts_and_failures_stay_distinct(self):

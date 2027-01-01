@@ -15,7 +15,9 @@ NEXT = {
     "author_handoff": ("review_start",),
     "review_start": ("review_handoff",),
     "review_handoff": ("fifo_reserved",),
-    "fifo_reserved": ("sync_start", "final_review_start", "repair_requested"),
+    "fifo_reserved": ("sync_start", "final_review_start", "repair_requested", "forecast_wait_start"),
+    "forecast_wait_start": ("forecast_wait_end",),
+    "forecast_wait_end": ("sync_start", "final_review_start", "repair_requested"),
     "sync_start": ("sync_complete", "repair_requested"),
     "sync_complete": ("final_review_start", "repair_requested"),
     "repair_requested": ("repair_start",),
@@ -31,6 +33,7 @@ DURATIONS = {
     "author_handoff": ("implementation_start", "implementation"),
     "review_start": ("author_handoff", "author_to_reviewer"),
     "review_handoff": ("review_start", "internal_review"),
+    "forecast_wait_end": ("forecast_wait_start", "forecast_wait"),
     "repair_start": ("repair_requested", "repair_wait"),
     "repair_handoff": ("repair_start", "repair"),
     "conflict_resolved": ("conflict_start", "conflict_resolution"),
@@ -46,7 +49,28 @@ def stats(values):
     return dict(distribution(values), p90=sorted(values)[(90 * count - 1) // 100] if count >= 10 else None)
 
 
-def replay(pull, lines, cutoff, *, left_truncated=False):
+def sections(groups):
+    """Reassemble old body sections without changing order within a section."""
+    require(type(groups) is list and 1 <= len(groups) <= 256, "invalid timing sections")
+    unique, total = {}, 0
+    for lines in groups:
+        require(type(lines) is list and 1 <= len(lines) <= 256 - total, "invalid timing section")
+        previous = None
+        seen = set()
+        for line in lines:
+            require(type(line) is str and 22 <= len(line) <= 160 and line not in seen, "invalid repeated event")
+            seen.add(line)
+            when = stamp(line[2:22])
+            require(previous is None or when >= previous, "unordered timing section")
+            previous = when
+            unique[line] = when
+            total += 1
+    # Stable ties retain the original section and line order. Never guess
+    # at a different order to repair an impossible transition.
+    return sorted(unique, key=unique.get), total - len(unique)
+
+
+def replay(pull, lines, cutoff, *, left_truncated=False, legacy=False):
     """Validate a prefix from the first implementation. Never interpolate a missing endpoint."""
     opened = stamp(pull.get("created_at"))
     end = stamp(pull["merged_at"]) if pull["merged_at"] else cutoff
@@ -54,6 +78,7 @@ def replay(pull, lines, cutoff, *, left_truncated=False):
     previous, moment, pin = None, None, None
     clock, spans = {}, defaultdict(list)
     ready, arrivals, intervals = [], [], []
+    superseded = 0
     for line in lines:
         require(type(line) is str and len(line) <= 160, "invalid timing line")
         match = re.fullmatch(r"- (\S+) ([a-z_]+) ([0-9a-f]{40}) ([0-9a-f]{40})", line)
@@ -63,6 +88,16 @@ def replay(pull, lines, cutoff, *, left_truncated=False):
         allowed = NEXT[previous]
         if previous is None and left_truncated:
             allowed = ("review_start", "review_handoff", "fifo_reserved")
+        # Older body writers sometimes appended the replacement synchronization
+        # alone in a separate section. Count the old reviewed work, but never
+        # attribute its review, reservation or sync start to the new revision.
+        if (legacy and previous in ("final_review_start", "final_review_complete")
+                and stage == "sync_complete" and head != pin[0]):
+            allowed = (stage,)
+            superseded += 1
+            for key in ("sync_start", "final_review_start", "final_review_complete"):
+                clock.pop(key, None)
+            arrivals.clear()
         require(stage in allowed and oid(head) and oid(base) and head != base,
                 "unknown, missing or repeated transition")
         if previous is None:
@@ -101,7 +136,8 @@ def replay(pull, lines, cutoff, *, left_truncated=False):
     if pull["merged_at"]:
         require(previous == "merge_start", "truncated landed timing record")
         spans["merge"].append(end - moment)
-    return dict(times=clock, spans=spans, ready=ready, arrivals=arrivals, intervals=intervals, last=previous)
+    return dict(times=clock, spans=spans, ready=ready, arrivals=arrivals, intervals=intervals,
+                last=previous, superseded=superseded)
 
 
 def measure(exports, pulls, start, end, samples, previous):
@@ -126,16 +162,21 @@ def measure(exports, pulls, start, end, samples, previous):
         last = max(closed, last)
     empty += end - last
     timed, arrivals, intervals = {}, defaultdict(list), []
-    truncated = 0
+    truncated = duplicates = superseded = 0
     for entry in exports:
         number = entry.get("number")
         partial = entry.get("left_truncated", False)
-        require(type(partial) is bool and set(entry) - {"left_truncated"} == {"number", "events"}
+        legacy = "sections" in entry
+        field = "sections" if legacy else "events"
+        require(type(partial) is bool and set(entry) - {"left_truncated"} == {"number", field}
                 and positive(number) and number in by_number and number not in timed,
                 "unmatched or repeated timing inventory")
         row = by_number[number]
         require(row["merged_at"] or row["state"] == "open", "closed without landing")
-        result = replay(row, entry["events"], end, left_truncated=partial)
+        lines, repeated = sections(entry[field]) if legacy else (entry[field], 0)
+        result = replay(row, lines, end, left_truncated=partial, legacy=legacy)
+        duplicates += repeated
+        superseded += result["superseded"]
         truncated += partial
         timed[number] = result
         for key, values in result["spans"].items():
@@ -143,9 +184,14 @@ def measure(exports, pulls, start, end, samples, previous):
         for key in ("author_handoff", "review_handoff"):
             if key in result["times"] and start < result["times"][key] <= end:
                 arrivals[key].append(result["times"][key])
+        if result["arrivals"] and number in previous:
+            require(previous[number] <= result["arrivals"][0], "early FIFO reservation")
         if result["arrivals"] and result["ready"] and number in previous and result["ready"][0] <= result["arrivals"][0]:
             eligible = max(result["ready"][0], previous[number])
             require(eligible <= result["arrivals"][0], "early FIFO reservation")
+            opening = stamp(row["created_at"])
+            samples["next_draft_absent"].append(max(0, opening - previous[number]))
+            samples["next_draft_in_preparation"].append(max(0, eligible - max(opening, previous[number])))
             samples["fifo_before_eligible"].append(eligible - result["ready"][0])
             samples["eligible_to_reservation"].append(result["arrivals"][0] - eligible)
         intervals.extend(result["intervals"])
@@ -166,8 +212,9 @@ def measure(exports, pulls, start, end, samples, previous):
         depth += delta
         last = instant
     missing = len(by_number) - len(timed)
-    complete = not (missing or truncated)
+    complete = not (missing or truncated or superseded)
     return timed, dict(timed=len(timed), missing=missing, left_truncated=truncated, complete=complete,
+                       duplicate_section_events=duplicates, superseded_cycles=superseded,
                        no_open_seconds=empty, created=sum(start < stamp(row["created_at"]) <= end
                                                         for row in by_number.values()),
                        observed_ready_at_end=depth, observed_seconds_by_depth=dict(sorted(histogram.items())),
