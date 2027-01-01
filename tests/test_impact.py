@@ -82,6 +82,49 @@ class Impact(unittest.TestCase):
         with self.assertRaises(ValueError):
             impact.validate(observations)
 
+    def test_domain_boundaries_keep_repeated_uses_and_generation_separation(self):
+        full, denial = impact.boundaries()
+        self.assertEqual(len(full["current"]), 256)
+        self.assertEqual(full["current"][-1]["imports"], [[i, 0] for i in range(64)])
+        self.assertEqual(full["selected"], [])
+        self.assertEqual(denial["revoked"], [3])
+        self.assertEqual(denial["roots"], [2, 3])
+        self.assertEqual(denial["selected"], [3])
+        self.assertNotEqual(denial["prior"][2], denial["current"][2])
+
+    def test_transport_control_inventory_and_identity(self):
+        bad = list(impact.malformed())
+        self.assertEqual(len({impact.digest(row) for row in bad}), 14)
+        links = {name: impact.digest(name) for name in impact.CASES}
+        source = impact.sources()
+        expected = impact.scope(source, links)
+        self.assertEqual(expected["domain_controls"], len(bad))
+        self.assertEqual(expected["controls"], 16)
+        self.assertEqual(expected["boundary_cases"], 2)
+        bad[-1]["order"].pop()
+        with patch.object(impact, "malformed", return_value=bad):
+            changed = impact.scope(source, links)
+        self.assertNotEqual(expected["boundary_digest"], changed["boundary_digest"])
+
+    def test_selector_only_output_and_unchecked_domains_are_refused(self):
+        rows = {name: ("a"*64, self.claim(self.base, [])) for name in impact.CASES}
+        good, bad, malformed = [True, True], [False, False], [True, False]
+        expected = [good] * 13 + [bad] * 16 + [malformed] * 14 + [good] * 2
+
+        def worker(compiler, source, work):
+            def stage(module):
+                (work / "Impact.lean").write_bytes((source / "Impact.lean").read_bytes())
+                return "Impact.lean"
+            return stage, None, None, lambda *args, **kwargs: impact.canonical(output)
+
+        with TemporaryDirectory() as parent, patch.object(native, "lean_tools", side_effect=worker):
+            output = expected
+            impact.exercise(None, parent, rows)
+            for output in ([True] * 13 + [False] * 16, expected[:-1], expected[:29] + [good] * 16,
+                           expected[:29] + [bad] * 14 + [good] * 2):
+                with self.assertRaisesRegex(ValueError, "disagrees"):
+                    impact.exercise(None, parent, rows)
+
     def test_no_partial_output_or_success_on_negative_control(self):
         rows = {name: ("a"*64, self.claim(self.base, [])) for name in impact.CASES}
         with TemporaryDirectory() as parent:

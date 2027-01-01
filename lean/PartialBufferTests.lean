@@ -1,4 +1,4 @@
-import PartialBuffer
+import PartialRecords
 import Lean
 
 open PartialBuffer
@@ -32,27 +32,7 @@ private def record (cap total fuel : Nat) (stage : Bool) (tag : UInt8) (out : By
     ByteArray := Id.run do
   let planned := (List.range total).map fun i => UInt8.ofNat (i + 1)
   let f := prepare (FixedBuffer.empty cap none) planned fuel stage
-  let stop : UInt8 := match f.stop with
-    | .complete => 0
-    | .before => 1
-    | .staged => 2
-    | .full => 3
-  let exit : Exit := match tag with
-    | 0 => .normal
-    | 1 => .unwind
-    | 2 => .abort
-    | _ => .unknown
-  let mut output := out.push stop
-  output := (output.push (f.pending.getD 0)).push (UInt8.ofNat f.untouched.length)
-  output := output.push (UInt8.ofNat f.buffer.size)
-  for h : i in [:f.buffer.size] do
-    output := output.push ((FixedBuffer.visible f.buffer).get ⟨i, h.upper⟩).get!
-  let some r := finish f exit | return output.push 255
-  output := (output.push tag).push (UInt8.ofNat r.dropped.length)
-  for id in r.dropped do output := output.push id
-  output := output.push (UInt8.ofNat r.outstanding.length)
-  for id in r.outstanding do output := output.push id
-  return output
+  return PartialRecords.write f tag (finish f (PartialRecords.decode tag)) out
 
 def main : IO Unit := do
   let data ← IO.FS.readBinFile "cuts.bin"

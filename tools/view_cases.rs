@@ -13,7 +13,37 @@ macro_rules! observations {
     }};
 }
 
+// A write followed by a read at the requested index can miss a coupled
+// addressing error. Also inspect every other location and the owner.
+macro_rules! round_trip {
+    ($module:ident, $initial:expr, $index:expr) => {{
+        let mut bytes = $initial;
+        assert!($module::update(&mut bytes, $index, 77));
+        let loan = $module::acquire(&bytes, 0, bytes.len()).unwrap();
+        let reads = std::array::from_fn::<_, 4, _>(|j| loan.read(j).unwrap());
+        loan.release();
+        (reads, bytes)
+    }};
+}
+
+fn check_indices() {
+    let original = [11, 22, 33, 44];
+    for i in 1..original.len() {
+        let mut expected = original;
+        expected[i] = 77;
+        assert_eq!(round_trip!(v0, original, i), (expected, expected));
+        assert_eq!(round_trip!(v1, original, i), (expected, expected));
+        assert_eq!(round_trip!(v2, original, i), (expected, expected));
+        let (reads, bytes) = round_trip!(v14, original, i);
+        assert_eq!(reads[i], expected[i]);
+        assert_eq!(reads, [77; 4]);
+        assert_eq!(bytes, [77, 22, 33, 44]);
+        assert_ne!(bytes, expected);
+    }
+}
+
 fn main() {
+    check_indices();
     let baseline = observations!(v0);
     assert_eq!(
         baseline,
@@ -32,5 +62,5 @@ fn main() {
     assert!(!observations!(v11).3);
     assert!(observations!(v12).4);
     assert_eq!(observations!(v13), baseline);
-    println!("14 view controls");
+    println!("15 view controls");
 }

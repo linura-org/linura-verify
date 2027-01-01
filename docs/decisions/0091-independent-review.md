@@ -33,15 +33,15 @@ with credentials. Never enter credentials as arguments.
 python3 -I -B tools/review_guard.py "$PR" "$HEAD_SHA" "$MAIN_SHA"
 ```
 
-[The reader](../../tools/review_guard.py) checks the PR and base before and
-after reading the issue discussion. It compares the unique summary with
-GitHub GraphQL by node ID, body, update time, author, visibility and last
-editor. The REST record must identify bot 199175422 and App 1144995.
-Both review channels must be clean on the full head SHA, except that an
-entirely inactive security channel can be null. A missing, contradictory,
-ambiguous or unfamiliar record yields no positive diagnostic. The small
-reader declines a full page of 100 comments. In that case the merger must
-inspect the complete paginated discussion independently.
+[ADR 0146](0146-review-clocks.md) records the current timestamp checks
+and interrupted-request procedure. [The reader](../../tools/review_guard.py)
+repeats the PR, main, discussion, timeline and GraphQL checks. Require
+bot 199175422 and App 1144995, the current full head and clean completion
+of both review channels, except for an entirely inactive security channel.
+It distinguishes publication from a later object update. Missing, stale,
+contradictory or unfamiliar records yield no positive diagnostic. The
+reader declines a full page of 100 REST comments or timeline events.
+In that case hold and inspect the complete paginated data independently.
 
 Success identifies one observed review. This tool cannot authenticate its own
 execution, prove current ancestry, settle objections, validate a CI checkout,
