@@ -277,6 +277,8 @@ def validate_run(record, *, live=True):
     mixed_loans.validate(observed)
     from tools import span_reborrow
     span_reborrow.validate(observed)
+    from tools import view_program
+    view_program.validate(observed)
     from tools import buffer_allocation
     buffer_allocation.validate(observed)
     for case in ("baseline", "shared", "private", "unchanged"):
