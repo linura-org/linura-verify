@@ -31,7 +31,7 @@ class CallingConventionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             convention.audit(f6.lower(f6.leaf("add")), -1, 0)
         with self.assertRaises(ValueError):
-            convention.execute(b"\xc3", 0, 0)
+            convention.execute(b"\x00", 0, 0)
 
 
 if __name__ == "__main__":
