@@ -33,21 +33,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          base="$(git rev-parse HEAD)"
-          snapshot() {
-            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$base"
-            gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100&sort=created&direction=asc" \
-              --paginate --jq '.[] | [.number,.head.repo.full_name,.head.ref,.head.sha,.base.ref]' |
-              jq -sc 'sort_by(.[0])'
-            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$base"
-          }
-          snapshot > "$RUNNER_TEMP/before"
-          env -i PATH=/usr/bin:/bin LINURA_QUEUE_TURN="${GITHUB_RUN_NUMBER:-1}" timeout 210s python3 -I -B tools/queue_overlap.py \
-            --prepare "$GITHUB_REPOSITORY" "$base" \
-            < "$RUNNER_TEMP/before" > "$RUNNER_TEMP/report"
-          snapshot > "$RUNNER_TEMP/after"
-          cmp -s "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
-          marker="$(cat /proc/sys/kernel/random/uuid)"
-          echo "::stop-commands::$marker"
-          cat "$RUNNER_TEMP/report"
-          echo "::$marker::"
+          EXPECTED="$(git rev-parse HEAD)"
+          source tools/forecast_snapshot.sh scan

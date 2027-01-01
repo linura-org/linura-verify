@@ -171,6 +171,8 @@ Qualification covers only the published subset and configurations. Arbitrary Car
 
 The [G1 withdrawal experiment](docs/decisions/0073-platform-premise-withdrawal.md) exercises Q13 and Q20 with two exact CPU simulation configurations. Losing one scratch slot withholds the larger simulation while historical replay and the smaller simulation still work. Both configurations retain all release gates.
 
+The [offline S4 comparison](docs/decisions/0104-release-gate-snapshot.md) binds both configurations to a consumer-selected release plan and checks unrelated R0 reports for changes. Independent host replay, hardware observations and release review remain open.
+
 ## Expansion tracks
 
 Each extension needs its own semantics, claims, passing and failing examples, replay tests and performance baseline. Qualify extensions independently so a project can adopt one without installing every backend.

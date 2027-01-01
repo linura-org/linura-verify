@@ -105,6 +105,7 @@ def snapshot(repo, base, candidates, out, *, verify=None):
     queue = forecast.plan(base, candidates, ())
     pins = [queue["base"], *queue["candidates"]]
     forecast.check_pins(repo, pins)
+    runtime = forecast.runtime()
     created = False
     try:
         with TemporaryDirectory(prefix="verify-build-") as directory:
@@ -113,7 +114,7 @@ def snapshot(repo, base, candidates, out, *, verify=None):
             steps = []
             forecast.integrate(scratch, queue, steps, check=False)
             tree = steps[-1]["tree"]
-            report = dict(format=FORMAT, advisory_only=True, queue=queue, steps=steps, tree=tree)
+            report = dict(format=FORMAT, advisory_only=True, queue=queue, steps=steps, tree=tree, runtime=runtime)
             # Retain this identifier with the caller, outside the tested directory.
             digest = sha256(json.dumps(report, sort_keys=True).encode("ascii")).hexdigest()
             if verify is not None and verify != digest:
@@ -124,6 +125,7 @@ def snapshot(repo, base, candidates, out, *, verify=None):
                 created = True
             transfer(scratch, out, entries, verify is not None)
         forecast.check_pins(repo, pins)
+        forecast.check_runtime(runtime)
     except BaseException:
         if created:
             shutil.rmtree(out)

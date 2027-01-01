@@ -58,6 +58,19 @@ class Predictions(unittest.TestCase):
         self.assertNotIn("prediction", result)
         self.assertIs(result["advisory_only"], True)
 
+    def test_driver_and_tool_drift_clears_the_prediction(self):
+        left = self.branch(1, {"independent": "landed"})
+        original = self.predict(left)
+        changed = prediction.identity(dict(runtime=prediction.runtime(), extra="change"))
+        with patch.object(prediction, "runtime", return_value=changed):
+            after = self.predict(left)
+        self.assertEqual(original["steps"], after["steps"])
+        self.assertNotEqual(original["prediction"], after["prediction"])
+        with patch.object(prediction, "runtime", side_effect=[original["runtime"], changed]):
+            failure = self.predict(left)
+        self.blocked(failure, "changed_prediction_runtime")
+        self.assertEqual(failure["steps"], [])
+
     def test_overlap_matches_real_squashes_and_reordered_queue_has_own_identity(self):
         left = self.branch(1, {"shared": "left\nb\nc\nd\ne\n"})
         right = self.branch(2, {"shared": "a\nb\nc\nd\nright\n"})
