@@ -17,16 +17,7 @@ class BufferSourceMap(unittest.TestCase):
     def setUpClass(cls):
         cls.root = Path(__file__).resolve().parents[1]
         cls.path = cls.root / mapping.PROFILE
-        if cls.path.is_file():
-            cls.source = cls.path.read_bytes()
-        else:
-            cls.source = (b'#![forbid(unsafe_code)]\n'
-                          b'pub struct Buffer<const N: usize> { bytes: [u8; N], len: usize }\n'
-                          b'impl<const N: usize> Buffer<N> {\n'
-                          b'pub const fn new() -> Self { Self { bytes: [0; N], len: 0 } }\n'
-                          b'pub fn as_slice(&self) -> &[u8] { &self.bytes[..self.len] }\n'
-                          b'pub fn get(&self, index: usize) -> Option<u8> { self.as_slice().get(index).copied() }\n'
-                          b'pub fn push(&mut self, value: u8) -> Result<(), u8> { if self.len == N { return Err(value); } self.bytes[self.len] = value; self.len += 1; Ok(()) }\n}')
+        cls.source = cls.path.read_bytes()
 
     def test_real_profile_has_all_four_mapped_obligations(self):
         report = mapping.map_source(mapping.PROFILE, self.source)
@@ -52,19 +43,62 @@ class BufferSourceMap(unittest.TestCase):
         with self.assertRaises(ValueError):
             mapping.map_source(mapping.PROFILE, self.source.replace(b"bytes: [u8; N]", b"bytes: [u16; N]"))
 
+    def test_nonprivate_state_and_reordered_effects_are_not_accepted(self):
+        old = b"self.bytes[self.len] = value;\n        self.len += 1;"
+        for code in (self.source.replace(b"len: usize", b"pub len: usize"),
+                     self.source.replace(old, b"self.len += 1;\n        self.bytes[self.len] = value;"),
+                     self.source.replace(b"if self.len", b"/* if self.len */ if self.len"),
+                     self.source.replace(b"Ok(())", b"self.len += 0; Ok(())"),
+                     self.source + b"\npub fn get() {}"):
+            with self.subTest(code=code), self.assertRaises(ValueError):
+                mapping.map_source(mapping.PROFILE, code)
+
+    def test_program_and_spans_come_from_the_same_tokens(self):
+        for raw in (self.source, self.source.replace(b"index", b"idx").replace(b"\n", b"\r\n")):
+            method, spans = mapping.project(raw)
+            self.assertEqual(method["program"], mapping.buffer_program.Parser(raw).extract())
+            self.assertEqual(spans, mapping.map_source(mapping.PROFILE, raw)["methods"])
+            last = 0
+            for name, row in spans.items():
+                self.assertGreater(row["start"], last)
+                last = row["end"]
+                part = raw[row["start"]:last]
+                self.assertTrue(part.startswith(b"pub ") and part.endswith(b"}"))
+                self.assertIn(b"fn " + name.encode() + b"(", part)
+                self.assertEqual(mapping.sha256(part).hexdigest(), row["bytes"])
+
+    def test_guard_and_index_mutations_reach_the_decision_packet(self):
+        codes, packet, answers, details = mapping.prepare(self.source, "b" * 64)
+        methods = json.loads(packet)
+        self.assertEqual(json.loads(answers), [True, True, False, False, False, False])
+        self.assertEqual(methods[1]["guard"], dict(inclusive=False, bound="length"))
+        self.assertTrue(methods[2]["guard"]["inclusive"])
+        self.assertEqual(methods[3]["guard"]["bound"], "capacity")
+        self.assertEqual(methods[4]["program"]["fixedIndex"], 0)
+        self.assertIsNone(methods[5]["guard"])
+        self.assertFalse(methods[5]["program"]["throughView"])
+        self.assertEqual(details["accepted"], 2)
+        for old, new in ((b"if index", b"if other"), (b"[index]", b"[other]"),
+                         (b"index <", b"index >"), (b"else { None }", b"else { Some(0) }")):
+            with self.assertRaises(ValueError):
+                mapping.project(codes[1].replace(old, new))
+        with self.assertRaises(ValueError):
+            mapping.buffer_program.Parser(codes[1]).extract()
+
+    def test_redirected_or_missing_inputs_do_not_use_a_fallback(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaises(ValueError):
+                mapping.report(root)
+            (root / "profiles").symlink_to(self.root / "profiles", target_is_directory=True)
+            with self.assertRaises(ValueError):
+                mapping.report(root)
+
     def test_report_is_diagnostic_and_cli_reads_repository(self):
         root = self.root
-        temporary = None
-        if not self.path.is_file():
-            temporary = TemporaryDirectory()
-            root = Path(temporary.name)
-            (root / mapping.PROFILE).parent.mkdir(parents=True)
-            (root / mapping.PROFILE).write_bytes(self.source)
-        self.addCleanup(temporary.cleanup if temporary else lambda: None)
         report = mapping.report(root)
         self.assertTrue(report["diagnostic_only"])
         result = subprocess.run([sys.executable, "-I", "-B", mapping.__file__, str(root)],
                                 check=True, capture_output=True, text=True, timeout=15)
         self.assertEqual(json.loads(result.stdout), json.loads(json.dumps(report)))
         self.assertEqual(mapping.report(root), deepcopy(report))
-

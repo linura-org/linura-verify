@@ -218,6 +218,7 @@ def doctor(*, replay_only=False):
                  "lean/OwnerProgram.lean", "tools/owner_program.py", "tests/test_owner_program.py",
                  "lean/FixedBuffer.lean", "lean/FixedBufferTests.lean", "tools/fixed_buffer.py",
                  "lean/BufferProgram.lean", "tools/buffer_program.py", "tests/test_buffer_program.py",
+                 "lean/BufferReads.lean", "tools/buffer_source_map.py", "tests/test_buffer_source_map.py",
                  "tests/test_fixed_buffer.py", "profiles/buffer/fixed.rs", "profiles/buffer/corpus.rs",
                  "lean/SpecMutations.lean", "lean/SpecMutationTests.lean",
                  "tools/tooling_tests.py", "tests/test_tooling_tests.py",

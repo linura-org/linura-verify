@@ -1,32 +1,34 @@
-# 0137 · Map the fixed-buffer source obligations
+# 0137 · Bind fixed-buffer method spans and guarded reads
 
 ## Decision
 
-A15 needs a checked correspondence boundary for the real fixed-buffer source,
-not just a model or a lexical body inventory. The adapter in
-`tools/buffer_source_map.py` authenticates `profiles/buffer/fixed.rs` and maps
-the const-generic `Buffer` declaration plus its `new`, `as_slice`, `get` and
-`push` methods. It binds exact byte spans and digests for every method and
-requires the initialized array, private length, bounded view, checked read and
-unchanged full-buffer push obligations.
+A15 extends the [B2 expression checker](../../tools/buffer_program.py)
+instead of scanning for expected substrings. A public length field and a
+store after advancing the length can contain all those substrings. Parse
+the closed method grammar once per projection and take exact byte ranges
+from the same tokens. The diagnostic names only the reviewed program.
+Its projection digest binds the declared method shape. It cannot certify
+an alternate source by itself.
 
-The mapper is intentionally strict and finite. It rejects a missing field,
-unsafe-code allowance, altered view receiver, changed store or length update,
-and duplicate or missing method. It reads the actual repository profile and
-does not infer semantics from a summary or terminal state.
+The new `buffer.reads` measurement binds each method span, source, program,
+read guard, expected decision and proof to `buffer.correspondence`. The real
+[fixed buffer](../../profiles/buffer/fixed.rs) reads the visible slice.
+We also check a direct subscript guarded by an index below the published
+length. Lean distinguishes an out-of-bounds trap from a returned absence.
+For every accepted read and every index it proves agreement with the
+fixed-buffer model. Rejection cases change the bound to capacity, permit
+equality, fix the index at zero or bypass the visible view.
 
 ## Acceptance and limits
 
-`python3 -I -B -m unittest discover -s tests -p 'test_buffer_source_map.py'`
-runs against the real `profiles/buffer/fixed.rs` when present, exercises four
-mutations, path and unsafe controls, and runs the CLI against the repository
-root. `python3 -m py_compile tools/buffer_source_map.py tests/test_buffer_source_map.py`
-is also required.
+Run `make check`. The existing native driver compiles the alternatives and
+executes the accepted equivalent at both optimization levels against the
+same byte corpus. The old program inventory, scanner composition and
+rejection controls remain required. Run
+`python3 -I -B tools/buffer_source_map.py .` for the diagnostic.
+The CLI and tests require the real profile.
 
-This is diagnostic source correspondence, not a Rust parser, compiler proof,
-unsafe-code guarantee, allocator result, native execution result or release
-qualification. The existing model, Rust differential, buffer expression proof
-and allocation observations remain separate. The mapper gives no authority to
-weaken those checks and future generalized extraction must preserve the same
-strict rejection boundary.
-
+The parser, projection, generated controls and driver remain trusted for
+the experiment. The theorem covers the extracted read operation. It does
+not verify Rust parsing, compilation, allocation or arbitrary methods.
+There is no admission or release qualification change.
