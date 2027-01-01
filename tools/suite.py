@@ -228,6 +228,11 @@ def _exercise(name, compiler, root, out, env):
     def run(*args, limit=None, cwd=root):
         return native.run_tool(args, env=env, cwd=cwd, limit=limit)
 
+    def allocation():
+        from tools import allocation_client
+        buffer_allocation.exercise(out / "allocation", run)
+        allocation_client.exercise(compiler, root, out / "handles", run)
+
     def implication():
         with benchmark.phase("i4.implication"):
             i4.exercise(compiler)
@@ -271,7 +276,7 @@ def _exercise(name, compiler, root, out, env):
         "mutable": lambda: mutable_checks.exercise(compiler, root, out / "mutable-views", run, env),
         "borrow": lambda: shared_views.exercise(compiler, root, out / "borrow", run, env),
         "reborrow": lambda: span_reborrow.exercise(compiler, root, out / "subloans", run, env),
-        "allocation": lambda: buffer_allocation.exercise(out / "allocation", run),
+        "allocation": allocation,
         "gather": lambda: gather_numerics.exercise(compiler, root, out / "gather-numerics", run),
         "grid": lambda: workgroup.exercise(compiler, root, out / "grid"),
         "platform": lambda: platform_checks.exercise(compiler, root, out),

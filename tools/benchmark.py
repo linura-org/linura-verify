@@ -285,6 +285,8 @@ def validate_run(record, *, live=True):
     span_reborrow.validate(observed)
     from tools import buffer_allocation
     buffer_allocation.validate(observed)
+    from tools import allocation_client
+    allocation_client.validate(observed)
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
