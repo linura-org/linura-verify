@@ -82,6 +82,11 @@ pub fn escape<'a>() -> views::Loan<'a> {
 
 def rejection(status, raw, expected):
     require(status == 1 and expected in CONTROLS and expected != "valid", "unexpected rustc failure")
+    line = {"E0502": 7, "E0505": 7, "E0382": 8, "E0515": 4}[expected]
+    check_diagnostic(raw, expected, line)
+
+
+def check_diagnostic(raw, expected, site):
     records = [json.loads(line, object_pairs_hook=unique_object) for line in raw.splitlines()]
     require(all(type(row) is dict and row.get("$message_type") == "diagnostic" for row in records),
             "unexpected rustc output")
@@ -90,10 +95,9 @@ def rejection(status, raw, expected):
             and errors[1].get("message", "").startswith("aborting due to 1 previous error"),
             "unexpected rustc error inventory")
     primary = [span for span in errors[0]["spans"] if span["is_primary"] is True]
-    line = {"E0502": 7, "E0505": 7, "E0382": 8, "E0515": 4}[expected]
     require(errors[0].get("code") and errors[0]["code"]["code"] == expected
             and len(primary) == 1 and primary[0]["file_name"] == "control.rs"
-            and primary[0]["line_start"] == line, "wrong loan control diagnostic")
+            and primary[0]["line_start"] == site, "wrong loan control diagnostic")
 
 
 def check_controls(work, env):
@@ -102,6 +106,10 @@ def check_controls(work, env):
 
 def compile_controls(work, env, controls):
     require(list(controls) == list(CONTROLS), "incomplete lifetime controls")
+    compile_cases(work, env, controls, rejection)
+
+
+def compile_cases(work, env, controls, reject):
     path = work / "control.rs"
     for label, code in controls.items():
         path.write_text(code, encoding="ascii")
@@ -111,7 +119,7 @@ def compile_controls(work, env, controls):
         try:
             native.run_tool(args, env=env, cwd=work, limit=65536, capture_errors=True)
         except subprocess.CalledProcessError as exc:
-            rejection(exc.returncode, exc.output, label)
+            reject(exc.returncode, exc.output, label)
             require(not output.exists(), "rejected borrow left metadata")
         else:
             require(label == "valid" and output.is_file() and output.stat().st_size, "invalid borrow compiled")
