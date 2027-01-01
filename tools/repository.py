@@ -255,6 +255,7 @@ def doctor(*, replay_only=False):
                  "tools/span_reborrow.py", "tests/test_span_reborrow.py",
                  "lean/ViewProgram.lean", "tools/view_program.py", "tools/view_cases.rs", "tests/test_view_program.py",
                  "tools/allocation_provenance.py", "tests/test_allocation_provenance.py",
+                 "lean/AllocationMeter.lean", "tools/unsafe_allocator_map.py", "tests/test_unsafe_allocator_map.py",
                  "tools/buffer_allocation.py", "tests/test_buffer_allocation.py",
                  "profiles/allocation/meter.rs", "profiles/allocation/trial.rs",
                  "tools/cargo_offline.py", "tests/test_cargo_offline.py",
