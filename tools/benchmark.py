@@ -335,6 +335,8 @@ def validate_run(record, *, live=True):
                 "inconsistent R0 measurement")
     from tools import trust_path_checks
     trust_path_checks.validate(observed)
+    from tools import meter_target
+    meter_target.validate(observed)
     from tools import meter_stream
     meter_stream.validate(observed)
     from tools.construction_checks import validate_measurement

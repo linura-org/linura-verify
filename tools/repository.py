@@ -100,6 +100,7 @@ def doctor(*, replay_only=False):
                  "tools/meter_stream.py", "lean/MeterStream.lean", "tests/test_meter_stream.py",
                  "profiles/meter/stream.rs", "profiles/meter/chunks.rs",
                  "tools/meter.py", "tests/test_meter.py", "lean/Meter.lean", "lean/MeterReplay.lean",
+                 "lean/MeterTarget.lean", "lean/MeterTargetReplay.lean", "tools/meter_target.py", "tests/test_meter_target.py",
                  "profiles/meter/device.rs", "profiles/meter/corpus.rs",
                  "tools/meter_monitor.py", "lean/MeterMonitor.lean", "lean/MeterMonitorReplay.lean",
                  "profiles/meter/monitor.rs", "profiles/meter/attempts.rs", "tests/test_meter_monitor.py",

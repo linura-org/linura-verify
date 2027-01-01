@@ -53,6 +53,7 @@ OUTPUTS = {
     "CheckPacket.lean": ("checked.json", "inventory.json"),
     "ProofNodesReplay.lean": ("checked.json", "inventory.json"),
     "LaunchReplay.lean": ("answers.json",),
+    "MeterTargetReplay.lean": ("checked.json", "inventory.json"),
     "MeterReplay.lean": ("checked.json", "inventory.json"),
     "MeterMonitorReplay.lean": ("checked.json", "inventory.json"),
     "SourceReplay.lean": ("checked.json", "inventory.json"),
