@@ -350,6 +350,8 @@ Implement the [proposal and repair loop](ARCHITECTURE.md#ai-assisted-development
 
 The [H2 repair experiment](docs/decisions/0059-loop-repair.md) changes one A7 provider, discovers a revised invariant and rank from two failed transitions, then rechecks the caller contract offline. It exercises a scripted search over a bounded family. Model adapters and evaluation on held-out changes remain open.
 
+The [H3 guard repair](docs/decisions/0125-guard-repair.md) checks two failing Rust edits, uses their verified inputs to select a safe guard and replays the original caller guarantee with the worker disabled. General refactoring and held-out repair remain open.
+
 At H1, record human and scripted attempts on frozen goals before adding model adapters. At H2, try proof repair on one changed provider while keeping the caller's contract fixed. At H5, compare single and parallel workers on held-out changes with the same checker, specifications and total resource ceilings. Include coordination, retries, review and integration in elapsed time and record human effort separately. Recheck outputs against the frozen goals with all workers disabled. Repeat stochastic searches and report variability. Require the same decision for the same completed replay across producers. Publish no cost or productivity claim without a measured baseline.
 
 The [H5 accounting experiment](docs/decisions/0077-h5-evaluation-records.md) measures the authored export and scripted retries on known H1 inputs. The [paired H2 calibration](docs/decisions/0106-parallel-goal-accounting.md) measures one and two workers on two known goals with worker-free replay. Human authoring time, stochastic repetitions and a held-out parallel study remain open.
@@ -453,7 +455,7 @@ The table assigns existing work, including open obligations. Requires lists dire
 | `G5` | G | GPU execution and memory semantics | G1 | L5, L10 | [Expansion tracks](ROADMAP.md#expansion-tracks) |
 | `H1` | H | Frozen proof goals | S1 | - | [ADR 0032](docs/decisions/0032-frozen-goals.md) |
 | `H2` | H | Proof search and discovery | H1 | - | [ADR 0059](docs/decisions/0059-loop-repair.md) |
-| `H3` | H | Code repair | H2, S2 | - | [AI-assisted development](ROADMAP.md#ai-assisted-development) |
+| `H3` | H | Code repair | H2, S2 | - | [ADR 0125](docs/decisions/0125-guard-repair.md) |
 | `H4` | H | Incremental maintenance | H3, S3 | - | [AI-assisted development](ROADMAP.md#ai-assisted-development) |
 | `H5` | H | Evaluation | H4 | - | [ADR 0077](docs/decisions/0077-h5-evaluation-records.md) |
 | `I1` | I | Measurement | S3.1 | - | [ADR 0013](docs/decisions/0013-replay-measurements.md) |

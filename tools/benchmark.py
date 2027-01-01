@@ -369,6 +369,8 @@ def validate_run(record, *, live=True):
     h1.validate(observed)
     from tools import h2
     h2.validate(observed)
+    from tools import h3
+    h3.validate(observed)
     from tools import measurement_scope
     measurement_scope.validate(observed)
     validate_calibration(record, live=live)
