@@ -2,32 +2,53 @@
 
 ## Decision
 
-Add a bounded source inventory for Rust function bodies. The scanner records
-every discovered body, its byte span, direct calls to other discovered bodies,
-simple control-flow markers and exit/fault markers. A selected root is resolved
-through the discovered call graph; bodies outside that closure remain visible
-as disconnected rather than being silently dropped.
+A15 adds a bounded lexical inventory for the [lifetime caller](../../profiles/lifetime/calls.rs).
+It complements the [A4–A6 flow audit](0066-control-flow.md). It neither
+extends the source profiles nor supplies semantic call resolution.
 
-The inventory fails closed for duplicate names, missing bodies, unbalanced
-braces, missing selected roots and unresolved calls. Unresolved calls are
-diagnostic evidence, not proof of a source-to-model mapping. The scanner is a
-bounded control and is not a Rust parser; macros, attributes, conditional
-compilation, traits, generics, name resolution and semantic types remain
-explicitly outside this result.
+Read up to 32 files, 65,536 bytes per file and 256 KiB overall, using the
+A4 and R0 limits. Require at most 128 bodies, 128 nested delimiters or block
+comments and 64 bytes per identifier. Record spans from the `fn` token to
+the byte after the closing brace. Retain every discovered body, even when
+the selected roots cannot reach it. Reject missing roots, empty inventories,
+repeated names anywhere in the input, unbalanced delimiters, unsupported
+items and declarations without bodies.
+
+The scanner accepts the caller's ASCII spelling of free functions, inherent
+methods, simple imports, external module declarations and data declarations.
+It skips ordinary comments and treats quoted strings as opaque. Raw strings,
+character literals, conditional attributes, generic function declarations,
+nested function definitions and unsupported macros stop the scan. The
+reviewed unsafe-code prohibition and the `assert!`, `assert_eq!`, `panic!`
+and `vec!` spellings are recognized without expanding macros. The scanner
+does not check Rust grammar, types, lifetime rules or generated code.
+
+Edges are spelling matches for direct call syntax. Match receiver calls only
+to methods and unqualified calls only to free functions. Keep explicit
+paths and simple parameter or local bindings unresolved. In particular,
+the helper's callback `apply` cannot establish a call to `Loans::apply`.
+The report conservatively includes unmatched call-shaped syntax such as
+constructors and library methods. Each unresolved site records its file,
+caller, name and byte offset. An unresolved site is reported even in a
+disconnected body. It leaves correspondence unsupported. No inference
+about dynamic dispatch, closure bindings or execution follows from this graph.
 
 ## Acceptance and negative controls
 
-The focused regression checks a real call edge, a disconnected body, a missing
-root, an unresolved call, duplicate bodies and an unclosed body. Three source
-mutations remove a return edge, remove a failure propagation operator or remove
-the final brace; each remains distinct and bounded. The repository inventory
-includes the tool and test so the pinned check cannot silently omit them.
+The [tests](../../tests/test_body_inventory.py) check all seven bodies and
+the diagnostic call graph in the real profile. They check disconnected code,
+cycles, missing roots, duplicate names across files, misleading text in
+comments and strings, malformed syntax and size limits. Three mutations
+remove a return token, a failure propagation operator and a closing brace.
+The first two must lose their respective exit markers. The third must fail
+delimiter validation.
 
-Reproduce the focused development test with:
+From the checkout run:
 
-```text
+```sh
+python3 -I -B tools/body_inventory.py
 python3 -I -B -m unittest discover -s tests -p 'test_body_inventory.py'
 ```
 
-This evidence is diagnostic. It does not qualify the Rust compiler, native
-execution, unsafe code, or a release profile.
+This is diagnostic evidence. It does not qualify the Rust compiler, native
+execution, unsafe code or a release profile.
