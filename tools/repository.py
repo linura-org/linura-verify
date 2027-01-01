@@ -216,6 +216,8 @@ def doctor(*, replay_only=False):
                  "tools/runner_capacity.py", "tests/test_runner_capacity.py",
                  "tools/runner_trial.py", "tests/test_runner_trial.py", ".github/workflows/runner-trial.yml",
                  "tools/d1.py", "tests/test_d1.py", "lean/D1.lean", "lean/D1Replay.lean", "lean/D1Tests.lean",
+                 "lean/GuardProgram.lean", "tools/guard_program.py", "tests/test_guard_program.py",
+                 "lean/OwnerKernel.lean", "lean/PartialRecords.lean",
                  "lean/PartialBuffer.lean", "lean/PartialBufferTests.lean", "tools/partial_buffer.py",
                  "tests/test_partial_buffer.py", "profiles/cleanup/guard.rs", "profiles/cleanup/corpus.rs",
                  "lean/OwnedBuffer.lean", "lean/OwnedBufferTests.lean", "tools/owned_buffer.py",
