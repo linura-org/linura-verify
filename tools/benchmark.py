@@ -261,6 +261,8 @@ def validate_run(record, *, live=True):
     mutable_checks.validate(observed)
     from tools import shared_views
     shared_views.validate(observed)
+    from tools import mixed_loans
+    mixed_loans.validate(observed)
     from tools import span_reborrow
     span_reborrow.validate(observed)
     from tools import buffer_allocation

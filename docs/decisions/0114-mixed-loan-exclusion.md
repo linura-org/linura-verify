@@ -2,27 +2,42 @@
 
 ## Decision
 
-Add a small caller-level boundary check for a shared loan and a mutable lease.
-Either loan excludes the other while it is live; releasing the first loan
-permits the other kind. An owner-wide update is also rejected while either
-loan is live.
+Check A10 at the boundary between the existing [shared view](0044-shared-views.md)
+and [mutable lease](0084-mutable-references.md) APIs. Each call borrows the same
+whole owner. A shared loan permits another shared loan. A mutable loan excludes
+either kind, and a shared loan excludes a mutable loan. Releasing the sole live
+loan permits the other kind. An owner update is blocked while either loan is
+live. The disjoint split within a single call to `pair` remains valid.
 
-The Python model enumerates both acquisition orders, both release-then-acquire
-routes, and both owner-update failures. `profiles/mutable/mixed.rs` is the
-positive Rust caller: it releases a shared view before taking a mutable lease,
-writes through the lease, and retains the empty lease until explicit release.
-The negative routes remain compiler controls and are not represented as a
-successful runtime result.
+## Replay
+
+The Python model checks eight routes, including both same-kind acquisitions,
+both mixed orders, both release orders and both owner updates. The dedicated
+[caller](../../profiles/mixed_loans/mixed.rs) stages the original view modules
+under different names. Its debug and optimized builds check overlapping shared
+reads, release before mutable acquisition, writes through the lease, explicit
+empty lease release and a fresh shared read after the write. Both builds must
+print the final owner bytes `9 7`.
+
+A separate valid compiler control uses two shared loans. Five negative controls
+use the original loan after the attempted call to prevent early lifetime end.
+The two mixed orders and update during a shared loan require E0502. A second
+mutable loan and update during a mutable loan require E0499. Wrong locations,
+additional errors and unexpected success fail the check. The offline group 7
+replay measures `mixed.model`, `mixed.rust` and `mixed.controls` against the
+same source identity, routes, controls and expected bytes.
 
 ## Scope and limits
 
-This is a diagnostic Rust correspondence fixture, not a proof of general
-lifetime inference, unsafe aliasing, panic/unwind behavior, concurrency or
-platform qualification. It keeps shared and mutable histories distinct and
-does not infer safety from matching token fields or printed identifiers.
+These diagnostics depend on Rust 2024 compiler behavior and bounded examples.
+General lifetime inference, source correspondence, unsafe aliasing, panic
+paths, concurrency and qualification remain open. No negative example runs
+as an executable. No claim follows from a printed identifier.
 
-Reproduce the focused model regression with:
+Run the model and measurement regressions with:
 
-```text
+```sh
 python3 -I -B -m unittest discover -s tests -p 'test_mixed_loans.py'
 ```
+
+Run `make check` with the pinned tools for the full offline replay.
