@@ -28,6 +28,11 @@ def _digest(value, label):
         raise PlatformEvidenceError(f"invalid {label} digest")
 
 
+def names_simulator(value):
+    """Recognize the conflicting words specified by ADR 0118."""
+    return bool(NONPHYSICAL.intersection(re.findall("[a-z]+", value.lower())))
+
+
 def validate(record):
     """Validate one canonical observation record and return a stable summary."""
     if (type(record) is not dict or len(record) != len(FIELDS)
@@ -47,7 +52,7 @@ def validate(record):
             raise PlatformEvidenceError(f"invalid {key}")
         # A conflicting label can disprove a physical claim. Its absence
         # can never authenticate a collecting host or the observed target.
-        if record["kind"] == "physical" and NONPHYSICAL.intersection(re.findall("[a-z]+", value.lower())):
+        if record["kind"] == "physical" and names_simulator(value):
             raise PlatformEvidenceError("physical observation names a simulator")
     return {key: record[key] for key in ("revision", *DESCRIPTION, "kind")}
 

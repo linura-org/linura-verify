@@ -13,6 +13,7 @@ from tools.evidence import canonical  # noqa: E402
 from tools.repository import require  # noqa: E402
 
 FORMAT = "linura-verify.f6-observation/v1"
+CAMPAIGN_FORMAT = "linura-verify.f6-campaign/v1"
 LIMIT = 4096
 LANES = ("al", "dl", "bl")
 SIZE = len(LANES) * f6.PAIRS
@@ -32,23 +33,48 @@ def plan(revision):
                 contract=trust.digest(canonical(contract))), images
 
 
-def read(supplied):
+def _platform(record):
+    # The existing G4 validator also uses revision_id from this module.
+    from tools import platform_identity as platform
+    return {key: record[key] for key in platform.FIELDS - {"format"}} | {"format": platform.FORMAT}
+
+
+def _read(supplied, *, campaign):
     """The consumer supplies all paths, record pins and collection classifications."""
     path, pin, kind, site, stream = supplied
     require(kind in ("physical", "simulation", "unverified") and trust.identity(site)
             and trust.identity(pin), "invalid collection context")
     record = trust.read_record(path, LIMIT, "F6 observation")
     require(trust.digest(canonical(record)) == pin, "record differs from consumer pin")
-    require(set(record) == {"format", "run", "target", "runtime", "revision",
-                            "artifact", "workload", "contract", "result"}
-            and record["format"] == FORMAT and revision_id(record["revision"])
-            and all(trust.identity(record[k]) for k in ("run", "target", "artifact",
-                                                        "workload", "contract", "result"))
+    fields = {"format", "run", "target", "runtime", "revision", "artifact", "workload", "contract", "result"}
+    digests = fields - {"format", "runtime", "revision"}
+    if campaign:
+        from tools import platform_identity as platform
+        fields.update(platform.FIELDS, {"host"})
+        digests.update({"source", "host", "toolchain"})
+    require(set(record) == fields and record["format"] == (CAMPAIGN_FORMAT if campaign else FORMAT)
+            and revision_id(record["revision"]) and all(trust.identity(record[k]) for k in digests)
             and type(record["runtime"]) is str
-            and re.fullmatch(r"[a-zA-Z0-9._+~-]{1,128}", record["runtime"]), "invalid F6 observation")
+            and re.fullmatch(r"[a-zA-Z0-9._+~-]{1,128}", record["runtime"]),
+            "invalid F6 campaign observation" if campaign else "invalid F6 observation")
+    if campaign:
+        require("0" * 64 not in [site, *(record[k] for k in digests)], "empty campaign identity")
+        platform.validate(_platform(record))
+        if "physical" in (kind, record["kind"]):
+            require(not platform.names_simulator(record["runtime"]), "physical runtime names a simulator")
+            platform.validate(_platform(record) | {"kind": "physical"})
     data = storage.read_regular(Path(stream).absolute(), SIZE, "F6 stream")
     require(len(data) == SIZE and trust.digest(data) == record["result"], "wrong F6 stream")
     return dict(record, pin=pin, reported_kind=kind, site=site), data
+
+
+def read(supplied):
+    return _read(supplied, campaign=False)
+
+
+def read_campaign(supplied):
+    """Require a single pin over the shared F6 and G4 observation fields."""
+    return _read(supplied, campaign=True)
 
 
 def difference(left, right):
@@ -64,22 +90,32 @@ def difference(left, right):
                 first=left[offset], second=right[offset])
 
 
-def compare(revision, first, repeat=None):
+def _compare(revision, first, repeat, *, campaign):
     scope, images = plan(revision)
-    inputs = {"first": read(first)}
-    if repeat is not None:
-        inputs["repeat"] = read(repeat)
-        for key in ("run", "target", "site"):
-            require(inputs["first"][0][key] != inputs["repeat"][0][key],
-                    "collection identities are not independent")
-    expected = f6.expected_stream(images, changed=False)
+    reader = read_campaign if campaign else read
+    inputs = {"first": reader(first)}
     gaps, observations = [], {}
+    if repeat is not None:
+        inputs["repeat"] = reader(repeat)
+        left, right = inputs["first"][0], inputs["repeat"][0]
+        for key in ("run", "target", "site", "host", "source") if campaign else ("run", "target", "site"):
+            require(left[key] != right[key], "collection identities are not independent")
+        if campaign:
+            from tools import platform_identity as platform
+            require(not Path(first[4]).samefile(repeat[4]), "campaign reuses one stream file")
+            comparison = platform.compare(_platform(left), _platform(right))
+            # The F6 checks below give more precise revision, classification and byte failures.
+            gaps.extend(dict(field=gap["field"]) for gap in comparison["gaps"]
+                        if gap["field"] in platform.DESCRIPTION)
+    expected = f6.expected_stream(images, changed=False)
     for side, (record, data) in inputs.items():
         observations[side] = record
         for field, value in scope.items():
             if record[field] != value:
                 gaps.append(dict(side=side, field=field))
-        if record["reported_kind"] != "physical":
+        if campaign and record["reported_kind"] != record["kind"]:
+            gaps.append(dict(side=side, field="classification"))
+        if record["reported_kind"] != "physical" or (campaign and record["kind"] != "physical"):
             gaps.append(dict(side=side, field="physical_unconfirmed"))
         fault = difference(expected, data)
         if fault is not None:
@@ -93,9 +129,20 @@ def compare(revision, first, repeat=None):
         if fault is not None:
             gaps.append(dict(field="result", difference=fault))
     require(plan(revision)[0] == scope, "F6 comparison scope changed")
-    return dict(format="linura-verify.f6-comparison/v1", scope=scope, observations=observations,
-                match=not gaps, gaps=gaps, diagnostic_only=True, qualification="INCONCLUSIVE",
+    return dict(format=CAMPAIGN_FORMAT if campaign else "linura-verify.f6-comparison/v1",
+                scope=scope, observations=observations, match=not gaps, gaps=gaps,
+                diagnostic_only=True, qualification="INCONCLUSIVE",
                 hardware_authenticated=False, portability_established=False)
+
+
+def compare(revision, first, repeat=None):
+    return _compare(revision, first, repeat, campaign=False)
+
+
+def compare_campaign(revision, first, repeat):
+    """Check independent records and the full F6 oracle, even on equal streams."""
+    require(repeat is not None, "missing campaign repeat")
+    return _compare(revision, first, repeat, campaign=True)
 
 
 def main(argv=None):
@@ -106,14 +153,21 @@ def main(argv=None):
     comparison.add_argument("revision")
     comparison.add_argument("first", nargs=5, metavar="INPUT")
     comparison.add_argument("repeat", nargs="*", metavar="REPEAT")
+    campaign = sub.add_parser("campaign")
+    campaign.add_argument("revision")
+    campaign.add_argument("first", nargs=5, metavar="INPUT")
+    campaign.add_argument("repeat", nargs=5, metavar="REPEAT")
     args = cli.parse_args(argv)
     try:
         if args.action == "scope":
             report, _ = plan(args.revision)
             status = 0
-        else:
+        elif args.action == "compare":
             require(len(args.repeat) in (0, 5), "incomplete repeat arguments")
             report = compare(args.revision, args.first, args.repeat or None)
+            status = 5
+        else:
+            report = compare_campaign(args.revision, args.first, args.repeat)
             status = 5
     except (OSError, ValueError, RecursionError):
         cli.exit(2, "Invalid or unavailable F6 comparison inputs.\n")

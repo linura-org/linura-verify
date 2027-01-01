@@ -14,6 +14,8 @@ CAPTURE = "linura-verify.pipeline-capture/v1"
 REPORT = "linura-verify.pipeline/v1"
 WORK_CAPTURE = "linura-verify.pipeline-capture/v2"
 WORK_REPORT = "linura-verify.pipeline/v2"
+PROGRESS_CAPTURE = "linura-verify.pipeline-capture/v3"
+PROGRESS_REPORT = "linura-verify.pipeline/v3"
 FIELDS = ("timings", "runners", "profiles", "forecasts")
 ACTIVE = ("implementation", "internal_review", "repair", "conflict_resolution", "synchronization",
           "head", "merge_job", "revision", "final_review", "merge")
@@ -261,18 +263,20 @@ def cycles(rows, previous, runs, selected, timed, samples):
 
 def summarize(data, tip, start, end, landings, pushes, by_ref, windows):
     capture = data["pipeline"]
-    require(type(capture) is dict and set(capture) == {"format", "main", "end", *FIELDS}
-            and capture["format"] in (CAPTURE, WORK_CAPTURE)
+    progress = type(capture) is dict and capture.get("format") == PROGRESS_CAPTURE
+    fields = (*FIELDS, "engineering", "obligations") if progress else FIELDS
+    require(type(capture) is dict and set(capture) == {"format", "main", "end", *fields}
+            and capture["format"] in (CAPTURE, WORK_CAPTURE, PROGRESS_CAPTURE)
             and capture["main"] == tip and capture["end"] == utc(end),
             "different pipeline snapshot")
-    for field in FIELDS:
+    for field in fields:
         require(type(capture[field]) is list and len(capture[field]) <= throughput.MAX_ROWS
                 and all(type(row) is dict for row in capture[field]), "invalid pipeline inventory")
     rows = throughput.window(end, landings, pushes, by_ref, span=end-start)["rows"]
     previous = {b["pr"]: a["merged"] for a, b in zip(landings, landings[1:])}
     runs = {run["id"]: run for run in data["runs"]}
     samples = defaultdict(list)
-    work_ids = capture["format"] == WORK_CAPTURE
+    work_ids = progress or capture["format"] == WORK_CAPTURE
     timed, queue = measure(capture["timings"], data["pulls"], start, end, samples, previous,
                            parents={item["pr"]: item["parent"] for item in landings}, work_ids=work_ids)
     selected, jobs, occupancy = runners(capture["runners"], runs, samples, start, end)
@@ -302,7 +306,13 @@ def summarize(data, tip, start, end, landings, pushes, by_ref, windows):
         effort["missing_histories"] = queue["missing"]
         effort["left_truncated_histories"] = queue["left_truncated"]
         extra["effort"] = effort
-    return dict(format=WORK_REPORT if work_ids else REPORT, diagnostic_only=True,
+    version = WORK_REPORT if work_ids else REPORT
+    if progress:
+        from tools import engineering
+
+        version = PROGRESS_REPORT
+        extra["engineering"] = engineering.summarize(capture, rows, selected, timed, start, end)
+    return dict(format=version, diagnostic_only=True,
                 repository=throughput.REPO, main=tip, **extra,
                 snapshot_sha256=sha256(benchmark.comparable(data).encode()).hexdigest(), waiting=delays,
                 concurrent_service=ratio(sum(value > 0 for value in samples["job_overlap"]),

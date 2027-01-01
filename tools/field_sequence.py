@@ -46,9 +46,9 @@ def cases():
     yield 33, nested
 
 
-def observe(depth, data, *, reset=False, ignore=False):
+def logical(depth, data, *, reset=False, ignore=False):
     """Use mathematical offsets into a single array and explicit upper bounds."""
-    records = bytearray()
+    fields = []
 
     def scan(level, pos, limit):
         while pos < limit:
@@ -60,8 +60,7 @@ def observe(depth, data, *, reset=False, ignore=False):
                 return 1, level, pos
             if end > limit:
                 return 2, level, pos
-            records.extend((3, level))
-            records.extend(pos.to_bytes(4, "little") + size.to_bytes(2, "little"))
+            fields.append((level, pos, size))
             if level:
                 fault = scan(level - 1, pos + 2, end)
                 if fault and not ignore:
@@ -70,8 +69,18 @@ def observe(depth, data, *, reset=False, ignore=False):
         return None
 
     tag, level, pos = scan(depth, 0, len(data)) or (4, 0, len(data))
+    return fields, (tag, level, 0 if reset and tag != 4 else pos)
+
+
+def observe(depth, data, *, reset=False, ignore=False):
+    """Serialize the independent oracle without consulting the candidate readers."""
+    fields, (tag, level, pos) = logical(depth, data, reset=reset, ignore=ignore)
+    records = bytearray()
+    for remaining, offset, size in fields:
+        records.extend((3, remaining))
+        records.extend(offset.to_bytes(4, "little") + size.to_bytes(2, "little"))
     records.extend((tag, level))
-    records.extend((0 if reset and tag != 4 else pos).to_bytes(4, "little"))
+    records.extend(pos.to_bytes(4, "little"))
     return bytes(records)
 
 
