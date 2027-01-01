@@ -1,5 +1,6 @@
 import BufferKernel
 import LinkedKernel
+import SequenceFrames
 
 namespace BufferedScanner
 open FixedBuffer BufferProgram FieldSequence
@@ -70,6 +71,41 @@ theorem rejected_suffix (p : Pipeline) (ok : accepts p = true) (b : State cap)
   rw [(composition p ok b (xs ++ ys) depth later).1, (composition p ok b xs depth first).1,
       append, fullSequence _ ys full]
 
+-- Account for suspended parent suffixes in the report that actually
+-- reached the caller. A malformed message may still fit the budget.
+open SequenceFrames
+
+def limited (slots depth : Nat) (result : Option Report) : Option Report := do
+  let report ← result
+  if peak depth report.fields ≤ slots then some report else none
+
+theorem budget (p : Pipeline) (ok : accepts p = true) (b : State cap)
+    (xs : List Byte) (depth slots : Nat) (incoming : LengthField.Bytes) :
+    let view := visible (extend b xs).1
+    let report := parse depth view
+    let result := run p (Bool.and_eq_true_iff.mp ok).2 b xs depth incoming
+    let required := peak depth report.fields
+    (limited slots depth result = some report ↔
+      Bounded slots depth 0 view report.fields report.cursor report.fault) ∧
+    (limited slots depth result = none ↔ slots < required) ∧
+    required ≤ min depth (min cap (b.size + xs.length) / 2) := by
+  obtain ⟨eq, size, correct, _⟩ := composition p ok b xs depth incoming
+  dsimp only
+  rw [eq]
+  refine ⟨admits slots depth _, ?_, Nat.le_min.mpr ⟨depthBound _ _, ?_⟩⟩
+  · simp [limited, Nat.not_le]
+  · have h := byteBound correct.1
+    rw [size] at h
+    rw [Nat.le_div_iff_mul_le (by decide : 0 < 2), Nat.mul_comm]
+    exact h
+
+theorem fixedBudget (p : Pipeline) (ok : accepts p = true) (b : State cap)
+    (xs ys : List Byte) (filled : cap ≤ b.size + xs.length) (depth slots : Nat)
+    (first later : LengthField.Bytes) :
+    limited slots depth (run p (Bool.and_eq_true_iff.mp ok).2 b (xs ++ ys) depth later) =
+    limited slots depth (run p (Bool.and_eq_true_iff.mp ok).2 b xs depth first) :=
+  congrArg _ (rejected_suffix p ok b xs ys filled depth first later)
+
 structure Trials where
   clients : List Bool
   buffers : List BufferProgram.Program
@@ -81,7 +117,8 @@ end BufferedScanner
 open Lean
 run_cmd do
   for root in [``BufferedScanner.accepts, ``BufferedScanner.composition,
-      ``BufferedScanner.fresh, ``BufferedScanner.rejected_suffix] do
+      ``BufferedScanner.fresh, ``BufferedScanner.rejected_suffix,
+      ``BufferedScanner.budget, ``BufferedScanner.fixedBudget] do
     for ax in (← collectAxioms root) do
       if ax != ``propext then throwError "unexpected axiom {ax} in {root}"
 
