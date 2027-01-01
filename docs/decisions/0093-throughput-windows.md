@@ -34,6 +34,12 @@ Use adjacent windows of 86,400 seconds, excluding the start and including the en
 
 Use the run's update time as an observable proxy for completion. Metadata updates can occur after execution. These timestamps cannot establish the exact completion time of an individual job. Durations use seconds. PR CI latency runs from the selected run's creation to its update. Open-to-main includes review and queue time. Merge intervals require two consecutive landings in the same window. Use the [existing measurement rule](../../tools/benchmark.py) for medians and nearest-rank p95, withholding p95 below twenty observations.
 
+## Optional pipeline observation
+
+Use the [pipeline extension](0103-pipeline-latency.md) on the same exports
+to measure stage timing, actual runner overlap, queue availability,
+speculation and rolling guarded throughput. The default report is unchanged.
+
 ## Historical observation
 
 The two windows end at 05:10:26 UTC on the dates below. The [tests](../../tests/test_throughput.py) use synthetic histories, independently of this observation.
