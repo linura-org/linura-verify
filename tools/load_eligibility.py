@@ -4,14 +4,13 @@ The checker compares retained load inputs with a current observation.  It does
 not invoke a loader, execute native bytes, or authenticate the observation.
 """
 
-import re
+from tools import object_relocation, target_evidence, trust
 
 
 FORMAT = "linura-verify.load-eligibility/v1"
-FIELDS = {"format", "image", "manifest", "entry", "load_base", "target", "runtime",
-          "toolchain", "policy_epoch", "source", "revoked"}
-HEX64 = re.compile(r"[0-9a-f]{64}\Z")
-HEX40 = re.compile(r"[0-9a-f]{40}\Z")
+LOAD_FIELDS = ("image", "manifest", "entry", "load_base")
+CONTEXT_FIELDS = ("target", "runtime", "toolchain", "policy_epoch", "source", "revoked")
+FIELDS = {"format", *LOAD_FIELDS, *CONTEXT_FIELDS}
 
 
 class EligibilityError(ValueError):
@@ -19,37 +18,58 @@ class EligibilityError(ValueError):
 
 
 def _digest(value, label):
-    if type(value) is not str or not HEX64.fullmatch(value) or value == "0" * 64:
+    if not trust.identity(value) or value == "0" * 64:
         raise EligibilityError(f"invalid {label} digest")
 
 
-def validate(record):
-    if type(record) is not dict or set(record) != FIELDS or record["format"] != FORMAT:
+def _snapshot(record, fields):
+    if (type(record) is not dict or len(record) != len(fields)
+            or any(type(key) is not str or key not in fields for key in record)):
         raise EligibilityError("incomplete load record")
-    for key in ("image", "manifest", "target", "runtime", "policy_epoch", "source"):
-        _digest(record[key], key)
-    if type(record["entry"]) is not str or not 1 <= len(record["entry"]) <= 128:
-        raise EligibilityError("invalid entry")
-    if type(record["load_base"]) is not int or record["load_base"] < 0x1000 or record["load_base"] % 0x1000:
-        raise EligibilityError("invalid load base")
-    if type(record["toolchain"]) is not str or not HEX40.fullmatch(record["toolchain"]):
-        raise EligibilityError("invalid toolchain")
-    if type(record["revoked"]) is not bool:
-        raise EligibilityError("invalid revocation flag")
+    return record.copy()
+
+
+def validate(record):
+    _validated(record)
     return True
 
 
+def _validated(record):
+    record = _snapshot(record, FIELDS)
+    if type(record["format"]) is not str or record["format"] != FORMAT:
+        raise EligibilityError("incomplete load record")
+    for key in ("image", "manifest", "target", "runtime", "policy_epoch", "source"):
+        _digest(record[key], key)
+    entry, base = record["entry"], record["load_base"]
+    if type(entry) is not str or not 1 <= len(entry) <= 128 or not entry.isprintable() or entry.strip() != entry:
+        raise EligibilityError("invalid entry")
+    if (type(base) is not int or not object_relocation.MIN_LOAD <= base < object_relocation.MAX_LOAD
+            or base % object_relocation.LOAD_ALIGNMENT):
+        raise EligibilityError("invalid load base")
+    if not target_evidence.revision_id(record["toolchain"]):
+        raise EligibilityError("invalid toolchain")
+    if type(record["revoked"]) is not bool:
+        raise EligibilityError("invalid revocation flag")
+    return record
+
+
+def observe(linked, *, expected_roots, expected_relations, expected_manifest_root, context):
+    """Use the F7 inert reconstruction with pins supplied by the consumer."""
+    fields = _snapshot(context, CONTEXT_FIELDS)
+    summary = object_relocation.load(linked, expected_roots=expected_roots,
+                                     expected_relations=expected_relations,
+                                     expected_manifest_root=expected_manifest_root)
+    return _validated(dict(format=FORMAT, image=summary["image_sha256"], manifest=expected_manifest_root,
+                           entry=summary["entry"], load_base=summary["load_base"], **fields))
+
+
 def revalidate(retained, current):
-    """Compare all use-time inputs; any change withholds modeled execution."""
-    validate(retained)
-    validate(current)
+    """A withdrawn observation cannot serve as a fresh baseline."""
+    retained, current = _validated(retained), _validated(current)
     gaps = []
-    for key in ("image", "manifest", "entry", "load_base", "target", "runtime", "toolchain",
-                "policy_epoch", "source"):
-        if retained[key] != current[key]:
-            gaps.append({"field": key})
-    if current["revoked"]:
-        gaps.append({"field": "revoked"})
+    for key in (*LOAD_FIELDS, *CONTEXT_FIELDS):
+        if retained[key] != current[key] or (key == "revoked" and current[key]):
+            gaps.append({"field": key, "retained": retained[key], "current": current[key]})
     return {
         "format": "linura-verify.load-revalidation/v1",
         "eligible": not gaps,
@@ -66,6 +86,9 @@ def controls():
     return {
         "missing_source": {key: value for key, value in base.items() if key != "source"},
         "bad_base": base | {"load_base": 3},
+        "upper_bound": base | {"load_base": object_relocation.MAX_LOAD},
+        "zero_toolchain": base | {"toolchain": "0" * 40},
+        "blank_entry": base | {"entry": " "},
         "bad_toolchain": base | {"toolchain": "bad"},
         "bad_revocation": base | {"revoked": "false"},
     }

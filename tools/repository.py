@@ -167,6 +167,7 @@ def doctor(*, replay_only=False):
                  "lean/F6Use.lean", "tools/f6_use.py", "tests/test_f6_use.py",
                  "tools/target_evidence.py", "tests/test_target_evidence.py",
                  "tools/object_relocation.py", "tests/test_object_relocation.py",
+                 "tools/load_eligibility.py", "tests/test_load_eligibility.py",
                  "tools/editor_diagnostics.py", "tests/test_editor_diagnostics.py",
                  "tools/a4.py", "tools/a4_checks.py", "tools/extract.py", "tests/test_a4.py",
                  "lean/A4.lean", "lean/A4Replay.lean", "lean/A4Corpus.lean", "profiles/a4/lib.rs", "profiles/a4/forward.rs",
