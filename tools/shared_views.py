@@ -146,10 +146,9 @@ def campaign(root):
     for path in ("tools/a1.py", "tools/a4.py", "tools/native.py", "tools/shared_views.py",
                  "tools/shared_view_source_map.py"):
         inputs[path] = (native.ROOT / path).read_bytes()
-    inputs["shared_view_source_map"] = canonical(source_map)
     context = canonical([native.HOST, native.lean_pin(), native.rust_pin(), "2024", [0, 3], True])
     data, expected = corpus()
-    scope = dict(subject=replay.identity(dict(inputs, **files, context=context)), corpus=sha256(data).hexdigest(),
+    scope = dict(subject=replay.identity(dict(inputs, **files, context=context, source_map=canonical(source_map))), corpus=sha256(data).hexdigest(),
                  expected=sha256(expected).hexdigest(), trials=TRIALS, controls=list(CONTROLS))
     return files, inputs, data, expected, scope
 
