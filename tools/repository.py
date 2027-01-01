@@ -196,6 +196,7 @@ def doctor(*, replay_only=False):
                  "tools/throughput.py", "tests/test_throughput.py",
                  "tools/benchmark.py", "tools/budget.py", "tests/test_benchmark.py",
                  "tools/h5.py", "tools/h5_calibration.py", "tests/test_h5.py",
+                 "tools/h5_workers.py", "tests/test_h5_workers.py",
                  "tools/measurement_scope.py", "tests/test_measurement_scope.py",
                  "tools/runner_capacity.py", "tests/test_runner_capacity.py",
                  "tools/runner_trial.py", "tests/test_runner_trial.py", ".github/workflows/runner-trial.yml",
