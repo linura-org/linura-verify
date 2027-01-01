@@ -421,7 +421,7 @@ The table assigns existing work, including open obligations. Requires lists dire
 | `B5` | B | Allocation, provenance and aliasing | A10 | L2, L3 | [Extending the Rust subset](ARCHITECTURE.md#extending-the-rust-subset) |
 | `B6` | B | Foreign function interfaces | B2 | L3, L4 | [ADR 0078](docs/decisions/0078-buffer-abi.md) |
 | `B7` | B | ABI contracts and interoperability | B6 | L3, L9 | [ADR 0078](docs/decisions/0078-buffer-abi.md) |
-| `B8` | B | Extended unsafe implementation correspondence | B2, B5 | L3, L4 | [Layer roadmap](ROADMAP.md#layer-roadmap) |
+| `B8` | B | Extended unsafe implementation correspondence | B2, B5 | L3, L4 | [ADR 0141](docs/decisions/0141-unsafe-allocator-correspondence.md) |
 | `C1` | C | FIFO histories and linearizability | S2 | L5 | [ADR 0046](docs/decisions/0046-fifo-histories.md) |
 | `C2` | C | Bounded service and progress | C1 | L5, L6 | [ADR 0057](docs/decisions/0057-bounded-service.md) |
 | `C3` | C | Observed Rust queue execution | C1 | L5 | [ADR 0063](docs/decisions/0063-observed-queue.md) |

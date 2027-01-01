@@ -230,7 +230,7 @@ def _exercise(name, compiler, root, out, env):
 
     def allocation():
         from tools import allocation_client
-        buffer_allocation.exercise(out / "allocation", run)
+        buffer_allocation.exercise(out / "allocation", run, compiler=compiler, root=root)
         allocation_client.exercise(compiler, root, out / "handles", run)
 
     def implication():

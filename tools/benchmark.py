@@ -293,6 +293,7 @@ def validate_run(record, *, live=True):
     view_program.validate(observed)
     from tools import buffer_allocation
     buffer_allocation.validate(observed)
+    buffer_allocation.validate_meter(observed)
     from tools import allocation_client
     allocation_client.validate(observed)
     for case in ("baseline", "shared", "private", "unchanged"):
