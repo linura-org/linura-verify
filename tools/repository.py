@@ -221,6 +221,7 @@ def doctor(*, replay_only=False):
                  "lean/BufferProgram.lean", "tools/buffer_program.py", "tests/test_buffer_program.py",
                  "tests/test_fixed_buffer.py", "profiles/buffer/fixed.rs", "profiles/buffer/corpus.rs",
                  "lean/SpecMutations.lean", "lean/SpecMutationTests.lean",
+                 "lean/ScanAdequacy.lean", "tools/scan_adequacy.py", "tests/test_scan_adequacy.py",
                  "tools/tooling_tests.py", "tests/test_tooling_tests.py",
                  "tools/spec_mutations.py", "tests/test_spec_mutations.py",
                  "lean/BufferAdequacy.lean", "tools/buffer_adequacy.py", "tests/test_buffer_adequacy.py",

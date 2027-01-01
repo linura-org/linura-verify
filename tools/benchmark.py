@@ -254,6 +254,8 @@ def validate_run(record, *, live=True):
     buffer_program.validate(observed)
     from tools import spec_mutations
     spec_mutations.validate(observed)
+    from tools import scan_adequacy
+    scan_adequacy.validate(observed)
     from tools import buffer_abi
     buffer_abi.validate(observed)
     validate_parser(observed)
