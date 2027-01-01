@@ -40,6 +40,33 @@ class BufferedScanner(unittest.TestCase):
         self.assertNotEqual(pipe.observe(4, 1, full + b"\x01", "overwrite")[4:], answer[4:])
         self.assertEqual(pipe.observe(0, 2, full, "published")[-6:], bytes((4, 0, 0, 0, 0, 0)))
 
+    def test_rejection_changes_needed_slots_only_if_the_wrong_input_is_selected(self):
+        frame = field_sequence.frame
+        full = frame(frame(b""))
+        data = full + frame(full)
+        for extra in (b"", b"\x00", b"\xff\xff"):
+            published = pipe.observe(4, 3, data + extra, "published")
+            self.assertEqual(pipe.pressure(3, published, 4), 2)
+        attempted = pipe.observe(4, 3, data, "attempted")
+        self.assertEqual(pipe.pressure(3, attempted, len(data)), 3)
+        with self.assertRaisesRegex(ValueError, "impossible"):
+            pipe.pressure(3, attempted, 4)
+
+    def test_first_failure_preempts_high_pressure_sibling(self):
+        frame = field_sequence.frame
+        data = frame(b"x") + frame(frame(frame(b"")))
+        report = pipe.observe(32, 3, data, "published")
+        self.assertEqual(report[-6:], bytes((0, 2, 2, 0, 0, 0)))
+        self.assertEqual(pipe.pressure(3, report, len(data)), 1)
+        self.assertEqual(pipe.pressure(0, pipe.observe(32, 0, data, "published"), len(data)), 0)
+
+    def test_budget_needs_complete_record_and_real_ancestry(self):
+        report = pipe.observe(2, 1, bytes(2), "published")
+        self.assertEqual(pipe.pressure(1, report, 2), 1)
+        for invalid in (report[:4], report[:-1], report[:8] + bytes(1) + report[9:]):
+            with self.assertRaises(ValueError):
+                pipe.pressure(1, invalid, 2)
+
     def test_complete_product_and_controls(self):
         files, _, subject = field_sequence.subject_inputs(native.ROOT)
         packet, decisions, _, _, links = linked_scanner.prepare(files, subject)
@@ -52,6 +79,9 @@ class BufferedScanner(unittest.TestCase):
         ])
         self.assertEqual(set(builds), set(outputs))
         self.assertEqual(len(set(outputs.values())), 4)
+        self.assertEqual(details["budget"], dict(one_short=989, fault_with_frames=893,
+                                                 full_with_frames=362, attempted=1004,
+                                                 spare=23, overwrite=120))
         self.assertEqual(details["trials"], 16243)
         self.assertEqual(details["rejecting_batches"], 10367)
         self.assertEqual(details["changed"], dict(attempted=6051, spare=5432, overwrite=6174))
@@ -59,7 +89,8 @@ class BufferedScanner(unittest.TestCase):
 
     def test_stale_component_or_partial_matrix_cannot_pass(self):
         current = pipe.current()
-        rows = {pipe.PHASE: current, linked_scanner.PHASE: dict(subject=current["links"]),
+        rows = {"frames.stack": dict(subject=current["frames"]), pipe.PHASE: current,
+                linked_scanner.PHASE: dict(subject=current["links"]),
                 "buffer.correspondence": dict(projection=current["buffer"])}
         pipe.validate(rows)
         for key in rows:

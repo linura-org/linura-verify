@@ -94,12 +94,26 @@ class Parser(r0.Parser):
         self.words(f": usize > {{ bytes : [ u8 ; {self.capacity} ] , len : usize , }}")
         self.words(f"impl < const {self.capacity} : usize > Buffer < {self.capacity} > {{")
 
+    def span(self, name, start):
+        self.spans[name] = self.tokens[start][1], self.tokens[self.index - 1][2]
+
     def views(self):
+        start = self.index
         self.words("pub fn as_slice ( & self ) -> & [ u8 ] { & self . bytes [ ..")
         stop = self.position()
-        self.words("] } pub fn get ( & self ,")
+        self.words("] }")
+        self.span("as_slice", start)
+        start = self.index
+        self.words("pub fn get ( & self ,")
         parameter = self.name()[0]
-        self.words(": usize ) -> Option < u8 > { self .")
+        self.words(": usize ) -> Option < u8 > {")
+        through, fixed_index = self.getter(parameter)
+        self.take("}")
+        self.span("get", start)
+        return dict(stop=stop, throughView=through, fixedIndex=fixed_index)
+
+    def getter(self, parameter):
+        self.words("self .")
         through = self.word == "as_slice"
         self.words("as_slice ( )" if through else "bytes")
         self.words(". get (")
@@ -108,17 +122,21 @@ class Parser(r0.Parser):
             fixed_index = None
         else:
             fixed_index = self.number()
-        self.words(") . copied ( ) }")
-        return dict(stop=stop, throughView=through, fixedIndex=fixed_index)
+        self.words(") . copied ( )")
+        return through, fixed_index
 
     def extract(self):
+        self.spans = {}
         self.structure()
+        start = self.index
         self.words("pub const fn new ( ) -> Self { Self { bytes : [")
         fill = self.number()
         self.words(f"; {self.capacity} ] , len :")
         initial = self.number()
         self.words(", } }")
+        self.span("new", start)
         views = self.views()
+        start = self.index
         self.words("pub fn push ( & mut self ,")
         self.incoming = self.name()[0]
         self.words(": u8 ) -> Result < ( ) , u8 > { if")
@@ -131,7 +149,9 @@ class Parser(r0.Parser):
             if len(steps) == MAX_COMMANDS:
                 self.fail("command limit", "INCONCLUSIVE")
             steps.append(self.command())
-        self.words("Ok ( ( ) ) } }")
+        self.words("Ok ( ( ) ) }")
+        self.span("push", start)
+        self.take("}")
         if self.word:
             self.words("# [ cfg ( test ) ] mod tests {")
             depth = 1
@@ -189,8 +209,14 @@ def exercise(source, subject, work, stage, build, execute, run, check, answer):
                 "changed buffer kernel")
         return stage(name)
 
-    check_projection(source, subject, work, stage_buffer, execute, run, check, answer,
+    from tools import buffer_source_map
+
+    scope = check_projection(source, subject, work, stage_buffer, execute, run, check, answer,
                      "buffer.correspondence", "buffer-programs.json", "BufferProgram", trials, prepare)
+    check_projection(source, scope["projection"], work, stage, execute, run, check, answer,
+                     buffer_source_map.PHASE, "buffer-reads.json", "BufferReads",
+                     buffer_source_map.trials, buffer_source_map.prepare)
+    print("Fixed buffer checked guarded reads and source spans.", flush=True)
 
 
 def check_projection(source, subject, work, stage, execute, run, check, answer,
@@ -213,6 +239,7 @@ def check_projection(source, subject, work, stage, execute, run, check, answer,
         result = execute(module, cwd=work, limit=len(expected))
         require(result == expected and path.read_bytes() == packet, "buffer correspondence disagreement")
         require(assemble(source, subject)[3] == details, "changed buffer inputs")
+    return details
 
 
 def validate(observed):
@@ -225,3 +252,5 @@ def validate(observed):
     expected = prepare(files[fixture.rust[0]], subject)[3]
     require(canonical(observed.get("buffer.correspondence")) == canonical(expected),
             "missing or stale buffer correspondence")
+    from tools import buffer_source_map
+    buffer_source_map.validate(observed, files[fixture.rust[0]], expected["projection"])

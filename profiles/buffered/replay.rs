@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod bounded;
 mod field;
 mod fixed;
 mod input;
@@ -26,7 +27,17 @@ fn scan<const N: usize>(depth: u8, bytes: &[u8], out: &mut Vec<u8>) {
     out.extend_from_slice(published);
     let input = input::select(&buffer, bytes);
     let report = sequence::parse(input, depth);
-    for f in report.fields {
+    let upper = usize::from(depth).min(input.len() / 2);
+    let measured = bounded::parse(input, depth, upper).unwrap();
+    let exact = bounded::parse(input, depth, measured.peak).unwrap();
+    assert_eq!(measured, exact);
+    assert!(exact.peak <= upper);
+    if exact.peak != 0 {
+        assert_eq!(bounded::parse(input, depth, exact.peak - 1), None);
+    }
+    assert_eq!(report.fields.len(), exact.fields.len());
+    for (f, recorded) in report.fields.into_iter().zip(exact.fields) {
+        assert_eq!((f.offset, f.payload.len(), f.depth), recorded);
         let start = f.offset + 2;
         let size = f.payload.len();
         assert!(std::ptr::eq(f.payload, &input[start..start + size]));
@@ -36,6 +47,7 @@ fn scan<const N: usize>(depth: u8, bytes: &[u8], out: &mut Vec<u8>) {
     }
     let position = match report.end {
         Ok(pos) => {
+            assert_eq!(exact.fault, None);
             out.extend([4, 0]);
             pos
         }
@@ -45,11 +57,14 @@ fn scan<const N: usize>(depth: u8, bytes: &[u8], out: &mut Vec<u8>) {
                 field::Error::LengthOverflow => 1,
                 field::Error::ShortPayload => 2,
             };
+            assert_eq!(exact.fault, Some((fault.reason, fault.depth)));
             out.extend([code, fault.depth]);
             fault.offset
         }
     };
+    assert_eq!(position, exact.cursor);
     out.extend(u32::try_from(position).unwrap().to_le_bytes());
+    out.push(u8::try_from(exact.peak).unwrap());
 }
 
 fn main() {
