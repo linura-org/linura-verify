@@ -5,7 +5,7 @@ from itertools import product
 import json
 import subprocess
 
-from tools import a1, a4, native, replay, trust
+from tools import a1, a4, native, replay, shared_view_source_map, trust
 from tools.benchmark import comparable, phase
 from tools.evidence import canonical
 from tools.repository import require, unique_object
@@ -141,12 +141,16 @@ def campaign(root):
     folder = native.ROOT / "profiles/borrow"
     files = a4.read_crate(folder)
     require(set(files) == set(RUST), "unexpected loan sources")
+    source_map = shared_view_source_map.map_source("profiles/borrow/views.rs", files["views.rs"])
     inputs = {f"lean/{name}.lean": (root / f"lean/{name}.lean").read_bytes() for name in MODEL}
-    for path in ("tools/a1.py", "tools/a4.py", "tools/native.py", "tools/shared_views.py"):
+    for path in ("tools/a1.py", "tools/a4.py", "tools/native.py", "tools/shared_views.py",
+                 "tools/shared_view_source_map.py", "tools/view_program.py", "tools/r0.py",
+                 "tools/sequence_program.py"):
         inputs[path] = (native.ROOT / path).read_bytes()
     context = canonical([native.HOST, native.lean_pin(), native.rust_pin(), "2024", [0, 3], True])
     data, expected = corpus()
-    scope = dict(subject=replay.identity(dict(inputs, **files, context=context)), corpus=sha256(data).hexdigest(),
+    subject = replay.identity(dict(inputs, **files, context=context, source_map=canonical(source_map)))
+    scope = dict(subject=subject, corpus=sha256(data).hexdigest(),
                  expected=sha256(expected).hexdigest(), trials=TRIALS, controls=list(CONTROLS))
     return files, inputs, data, expected, scope
 
@@ -171,10 +175,12 @@ def exercise(compiler, root, work, run, env):
     unit = work / "views.rs"
     unit.write_bytes(files["views.rs"])
     with phase("borrow.rust", **scope):
-        debug, optimized = a1.rust_outputs(run, work, files["corpus.rs"].decode("ascii").splitlines(), len(expected))
+        driver = files["corpus.rs"].decode("ascii").splitlines()
+        debug, optimized = a1.rust_outputs(run, work, driver, len(expected))
         require(debug == optimized == expected and path.read_bytes() == data, "shared view mismatch")
     with phase("borrow.controls", **scope):
         check_controls(work, env)
+    require((work / "__driver.rs").read_bytes() == "\n".join(driver).encode("ascii"), "changed loan driver")
     require(unit.read_bytes() == files["views.rs"] and a4.read_crate(folder) == files and
             all((native.ROOT / name).read_bytes() == value for name, value in inputs.items()), "loan inputs changed")
     print("Shared views " + json.dumps(scope, sort_keys=True), flush=True)

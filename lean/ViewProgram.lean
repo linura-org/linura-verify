@@ -154,12 +154,38 @@ theorem mutation (p : Program) (ok : accepts p = true) (s : Owner Byte n) (i : N
     · rw [decide_eq_false inside]
       exact ite_eq_right inside
 
+/-- Reacquiring the entire owner must expose the updated byte at its
+requested index and preserve every other byte, even when a read and a
+write to the same wrong place would appear to round-trip. -/
+theorem readAfterWrite (p : Program) (ok : accepts p = true)
+    (s : Owner Byte n) (live : s.alive = true) (free : s.loans = [])
+    (i : Fin n) (v : Byte) (limit : Nat) (size : n ≤ limit) :
+    ∃ t k u, write p s i.val v = some (true, t) ∧ borrow p limit t 0 n = some (k, u) ∧
+      inspect p u k i.val = some v ∧
+      ∀ j : Fin n, j ≠ i → inspect p u k j.val = some (s.data j) := by
+  obtain ⟨t, put, atIndex, preserved, _, alive⟩ := writable s live free i v
+  let whole : Span n := ⟨0, n, Nat.le_of_eq (Nat.zero_add n)⟩
+  let k := Loan.mk t.id t.next
+  have allowed : exclusive s = true := by rw [exclusive, live, free]; rfl
+  have get (j : Fin n) : inspect p (issue t whole) k j.val = some (t.data j) := by
+    have read := (lifecycle p ok (issue t whole) k whole (acquired t whole alive).2 j.val).1
+    change inspect p (issue t whole) k j.val =
+      (if j.val < n then (bytes (issue t whole)).read (0 + j.val) else none) at read
+    rw [read, ite_eq_left j.isLt, Nat.zero_add, readInside _ _ j.isLt]
+    rfl
+  refine ⟨t, k, issue t whole, ?_, ?_, (get i).trans (congrArg some atIndex), ?_⟩
+  · rw [mutation p ok, ite_eq_left allowed, put]
+  · rw [acquisition p ok limit size]
+    exact (acquired t whole alive).1
+  · intro j ne
+    exact (get j).trans (congrArg some (preserved j ne))
+
 end ViewProgram
 
 open Lean
 run_cmd do
   for root in [``ViewProgram.accepts, ``ViewProgram.range, ``ViewProgram.acquisition,
-      ``ViewProgram.subloan, ``ViewProgram.lifecycle, ``ViewProgram.mutation] do
+      ``ViewProgram.subloan, ``ViewProgram.lifecycle, ``ViewProgram.mutation, ``ViewProgram.readAfterWrite] do
     for ax in (← collectAxioms root) do
       if ax != ``propext then throwError "unexpected axiom {ax} in {root}"
 

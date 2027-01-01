@@ -261,6 +261,7 @@ def doctor(*, replay_only=False):
                  "tests/test_mutable_views.py", "tools/mutable_lifetime.py",
                  "tests/test_mutable_lifetime.py", "profiles/mutable_call/lifetime.rs",
                  "lean/SharedViews.lean", "lean/SharedViewsTests.lean", "tools/shared_views.py",
+                 "tools/shared_view_source_map.py", "tests/test_shared_view_source_map.py",
                  "tests/test_shared_views.py", "profiles/borrow/views.rs", "profiles/borrow/corpus.rs",
                  "tools/mixed_loans.py", "tests/test_mixed_loans.py", "profiles/mixed_loans/mixed.rs",
                  "profiles/reborrow/corpus.rs", "lean/SpanReborrow.lean", "lean/SpanReborrowTests.lean",
