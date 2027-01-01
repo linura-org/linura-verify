@@ -288,6 +288,8 @@ def validate_run(record, *, live=True):
     proof_coverage.validate(observed)
     from tools import composition_coverage
     composition_coverage.validate(observed)
+    from tools import proof_nodes
+    proof_nodes.validate(observed)
     validate_conformance(observed)
     from tools import i7
     i7.validate(observed)
