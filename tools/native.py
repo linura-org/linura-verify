@@ -714,7 +714,7 @@ def check(command="check", *, packet_path=None, expected_plans=None, diagnostics
         data = suite.exercise(compiler, root, out, env)
         with suite.track(8, "integration"):
             from tools import h1
-            h1.exercise(compiler, root / "lean", out, data)
+            h1.exercise(compiler, root / "lean", out, data, run)
             # Q14 uses disposable contracts and never returns a replay report.
             trial = out / "trial"
             copy_inputs(trial, CONSUMER_INPUTS)

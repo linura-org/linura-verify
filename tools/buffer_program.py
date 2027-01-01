@@ -14,13 +14,15 @@ MAX_COMMANDS = 12
 
 
 class Parser(r0.Parser):
+    token = TOKEN
+
     def __init__(self, source):
         if len(source) > r0.MAX_SOURCE:
             raise r0.SourceError("buffer source limit", r0.MAX_SOURCE, kind="INCONCLUSIVE")
         self.tokens = []
         self.index = pos = 0
         while pos < len(source):
-            match = TOKEN.match(source, pos)
+            match = self.token.match(source, pos)
             if not match:
                 raise r0.SourceError("outside buffer syntax", pos, kind="UNSUPPORTED")
             word = match[0].decode("ascii")
@@ -173,32 +175,44 @@ def prepare(source, subject):
     require(len(packet) <= native.MAX_PACKET, "oversized buffer program packet")
     expected = canonical(answers)
     inputs = {path: (native.ROOT / path).read_bytes() for path in
-              ("lean/BufferProgram.lean", "tools/buffer_program.py", "tools/r0.py")}
+              ("lean/BufferKernel.lean", "lean/BufferProgram.lean", "tools/buffer_program.py", "tools/r0.py")}
     inputs.update(buffer=canonical(subject), packet=packet, result=expected,
                   codes=canonical([sha256(code).hexdigest() for code in codes]))
     return codes, packet, expected, dict(subject=subject, projection=replay.identity(inputs),
                                          accepted=sum(answers), refused=len(answers)-sum(answers))
 
 
-def exercise(source, subject, work, stage, execute, run, check, answer):
-    codes, packet, expected, details = prepare(source, subject)
-    with phase("buffer.correspondence", **details):
+def exercise(source, subject, work, stage, build, execute, run, check, answer):
+    def stage_buffer(name):
+        build("BufferKernel")
+        require((work / "BufferKernel.lean").read_bytes() == (native.ROOT / "lean/BufferKernel.lean").read_bytes(),
+                "changed buffer kernel")
+        return stage(name)
+
+    check_projection(source, subject, work, stage_buffer, execute, run, check, answer,
+                     "buffer.correspondence", "buffer-programs.json", "BufferProgram", trials, prepare)
+
+
+def check_projection(source, subject, work, stage, execute, run, check, answer,
+                     measurement, filename, proof, variants, assemble):
+    codes, packet, expected, details = assemble(source, subject)
+    with phase(measurement, **details):
         unit = work / "projection.rs"
         for code in codes:
             unit.write_bytes(code)
             run("rustc", *r0.compiler_flags(native.HOST), unit, cwd=work)
             require(unit.read_bytes() == code, "changed buffer control")
-        for code, accepted in trials(source):
+        for code, accepted in variants(source):
             if accepted and code != source:
                 check(code, answer)
-        path = work / "buffer-programs.json"
+        path = work / filename
         path.write_bytes(packet)
-        module = stage("BufferProgram")
+        module = stage(proof)
         require((work / module).read_bytes() == (native.ROOT / "lean" / module).read_bytes(),
                 "changed buffer proof")
         result = execute(module, cwd=work, limit=len(expected))
         require(result == expected and path.read_bytes() == packet, "buffer correspondence disagreement")
-        require(prepare(source, subject)[3] == details, "changed buffer inputs")
+        require(assemble(source, subject)[3] == details, "changed buffer inputs")
 
 
 def validate(observed):

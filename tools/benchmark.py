@@ -244,8 +244,12 @@ def validate_run(record, *, live=True):
     cargo_offline.validate_records(cargo, cargo_offline.input_fingerprint(ROOT))
     from tools import owned_buffer
     owned_buffer.validate(observed)
+    from tools import owner_program
+    owner_program.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
+    from tools import buffer_adequacy
+    buffer_adequacy.validate(observed)
     from tools import buffer_program
     buffer_program.validate(observed)
     from tools import spec_mutations
@@ -265,6 +269,8 @@ def validate_run(record, *, live=True):
     sequence_program.validate(observed)
     from tools import linked_scanner
     linked_scanner.validate(observed)
+    from tools import buffered_scanner
+    buffered_scanner.validate(observed)
     from tools import helper_lifetime
     helper_lifetime.validate(observed)
     from tools import mutable_checks
@@ -371,6 +377,8 @@ def validate_run(record, *, live=True):
     h1.validate(observed)
     from tools import h2
     h2.validate(observed)
+    from tools import h3
+    h3.validate(observed)
     from tools import measurement_scope
     measurement_scope.validate(observed)
     validate_calibration(record, live=live)
