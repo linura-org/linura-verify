@@ -75,14 +75,19 @@ def validate(observed):
             "different log recovery inputs")
 
 
-def exercise(compiler, root, work):
-    work.mkdir()
-    stage, build, _, execute = native.lean_tools(compiler, root / "lean", work)
-    cases, answers, count = inputs()
+def measurement(root, cases, answers, count):
     sources = {f"lean/{m}.lean": (root / f"lean/{m}.lean").read_bytes() for m in MODEL}
     sources["tools/prefix_log.py"] = (native.ROOT / "tools/prefix_log.py").read_bytes()
     scope = dict(subject=replay.identity(sources), trials=count, corpus=sha256(cases).hexdigest(),
                  expected=sha256(answers).hexdigest())
+    return scope, sources
+
+
+def exercise(compiler, root, work, run):
+    work.mkdir()
+    stage, build, _, execute = native.lean_tools(compiler, root / "lean", work)
+    cases, answers, count = inputs()
+    scope, sources = measurement(root, cases, answers, count)
     with phase(PHASES[0], **scope):
         build(MODEL[0])
         module = stage(MODEL[1])
@@ -94,6 +99,8 @@ def exercise(compiler, root, work):
                                                   for k, v in sources.items()), "changed log inputs")
     with phase(PHASES[2], **scope):
         controls()
+    from tools import log_adequacy
+    log_adequacy.exercise(scope, work, stage, execute, run)
     from tools import log_retry
     log_retry.exercise(work, stage, build, execute)
     from tools import replicated_retry

@@ -286,7 +286,7 @@ def _exercise(name, compiler, root, out, env):
         "stream": lambda: meter_stream.exercise(root, out / "meter-stream", run),
         "meter": lambda: meter.exercise(root, out / "meter", run),
         "monitor": lambda: meter_monitor.exercise(root, out / "meter-monitor", run),
-        "prefix": lambda: prefix_log.exercise(compiler, root, out / "prefix-log"),
+        "prefix": lambda: prefix_log.exercise(compiler, root, out / "prefix-log", run),
         "rust": rust,
         "foundations": lambda: native.proof_commands(compiler, root / "lean", out, "check"),
     }
