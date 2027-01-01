@@ -134,6 +134,7 @@ def doctor(*, replay_only=False):
                  "profiles/relay/correction.rs", "profiles/relay/charge.rs", "profiles/relay/refund.rs",
                  "tools/replicated_retry.py", "lean/ReplicatedRetry.lean", "lean/ReplicatedRetryTests.lean",
                  "tests/test_replicated_retry.py",
+                 "tools/distributed_protocol.py", "lean/DistributedProtocol.lean", "tests/test_distributed_protocol.py",
                  "tools/log_retry.py", "lean/LogRetry.lean", "lean/LogRetryTests.lean", "tests/test_log_retry.py",
                  "tools/prefix_log.py", "lean/PrefixLog.lean", "lean/PrefixLogTests.lean", "tests/test_prefix_log.py",
                  "tools/invalidation.py", "tools/compile_inventory.py", "tests/test_invalidation.py",

@@ -64,3 +64,65 @@ class DistributedProtocol(unittest.TestCase):
         self.assertEqual(set(report), {"format", "cases", "safe", "rejected", "corpus",
                                        "observations", "diagnostic_only"})
 
+    def test_one_missing_publication_withholds_the_entire_batch(self):
+        history = [protocol.command(0, []), protocol.command(1, [1], 2)]
+        logs = [history, [], history[:1]]
+        flags = [[False, False], [True, True], [False, True]]
+        batch, result = protocol.publish(history, logs, flags)
+        self.assertEqual(batch["history"], [[1, []], [2, [1]]])
+        self.assertEqual(result, [[[[1], [2, 1]], 2]] * 3)
+        flags[-1][-1] = False
+        self.assertIsNone(protocol.publish(history, logs, flags)[1])
+        flags[-1][-1] = True
+        logs[-1] = [history[0], protocol.command(1, [1], 3)]
+        self.assertIsNone(protocol.publish(history, logs, flags)[1])
+        self.assertIsNone(protocol.publish(history[:1], [history], [[True]])[1])
+
+    def test_validate_the_whole_input_before_any_refusal(self):
+        item = protocol.command(0, [1])
+        other = protocol.command(0, [2])
+        for bad in ([{}], [dict(item, extra=0)], [dict(item, slot=True)],
+                    [dict(item, epoch=256)], [dict(item, payload=[0] * (protocol.MAX_BYTES + 1))]):
+            with self.assertRaises(ValueError):
+                protocol.publish([item], [[other], bad], [[True], [True]])
+        for malformed in ([], [item], [True, False], [1]):
+            with self.assertRaises(ValueError):
+                protocol.publish([item], [[other], []], [[True], malformed])
+        with self.assertRaises(ValueError):
+            protocol.deliver([dict(item, slot=1)], item)
+        with self.assertRaises(ValueError):
+            protocol.replay([item] * (2 * protocol.MAX_SLOTS + 1))
+        with self.assertRaises(ValueError):
+            protocol.repair([item], [[]] * (protocol.MAX_PEERS + 1))
+        with self.assertRaises(ValueError):
+            protocol.publish([], [], [])
+        _, unchanged = protocol.deliver([item], item)
+        unchanged[0]["payload"][0] = 9
+        self.assertEqual(item["payload"], [1])
+
+    def test_inclusive_limits_and_replay_after_publication(self):
+        history = [protocol.command(i, [255] * protocol.MAX_BYTES, 255) for i in range(protocol.MAX_SLOTS)]
+        ready = [True] * protocol.MAX_SLOTS
+        _, complete = protocol.publish(history, [[]] * protocol.MAX_PEERS, [ready] * protocol.MAX_PEERS)
+        _, again = protocol.publish(history, [history] * protocol.MAX_PEERS,
+                                    [[False] * protocol.MAX_SLOTS] * protocol.MAX_PEERS)
+        self.assertEqual(complete, again)
+        self.assertEqual(len(complete), protocol.MAX_PEERS)
+        self.assertEqual(complete[-1][-1], protocol.MAX_SLOTS)
+
+    def test_reject_stale_publication_or_changed_replica_link(self):
+        packet, expected, scope = protocol.prepare()
+        self.assertEqual(len(json.loads(packet)), 398)
+        self.assertEqual(json.loads(expected).count(None), 61)
+        rows = {name: dict(subject=scope["replica"]) for name in protocol.replicas.PHASES}
+        rows[protocol.PHASE] = scope
+        protocol.validate(rows)
+        for key in rows:
+            with self.assertRaises(ValueError):
+                protocol.validate(rows | {key: {}})
+        with self.assertRaises(ValueError):
+            protocol.validate(rows | {protocol.PHASE: scope | {"published": True}})
+
+
+if __name__ == "__main__":
+    unittest.main()
