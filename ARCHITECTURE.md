@@ -377,7 +377,7 @@ The [G1 release snapshot](docs/decisions/0104-release-gate-snapshot.md) compares
 
 ### Measuring verification work
 
-[FIFO cancellation](docs/decisions/0064-fifo-cancellation.md) checks every attempt on one clock before projecting returned calls into C1. A cancellation after a turn preserves the original response, including failure.
+[FIFO cancellation](docs/decisions/0064-fifo-cancellation.md) checks every attempt on one clock before projecting returned calls into C1. A cancellation after a turn preserves the original response, including failure. [Controlled settlement](docs/decisions/0105-observed-cancellation.md) samples the Rust implementation at two optimization levels against the exact event order and remaining queue. The scheduler and instrumentation are trusted for these finite observations.
 
 [C5](docs/decisions/0079-queue-publication.md) projects matching release/acquire handoffs onto a versioned atomic slot. Publication bounds the oldest visible generation and reuse bounds the newest. With both edges, the canonical completed pairs replay against C1. Separate Rust observations check stamps as well as payloads.
 

@@ -118,6 +118,8 @@ def doctor(*, replay_only=False):
                  "profiles/publication/handoff.rs", "lean/QueuePublication.lean", "lean/QueuePublicationTests.lean",
                  "tools/queue_publication.py", "tests/test_queue_publication.py",
                  "profiles/queue/bounded.rs", "profiles/queue/schedule.rs",
+                 "profiles/cancellation/observe.rs", "profiles/cancellation/settlement.rs",
+                 "tools/observed_cancellation.py", "tests/test_observed_cancellation.py",
                  "tools/queue_schedule.py", "tests/test_queue_schedule.py",
                  "tools/fifo_history.py", "tools/fifo_checks.py", "examples/fifo_history.py",
                  "lean/FifoHistory.lean", "lean/FifoHistoryTests.lean", "tests/test_fifo_history.py",
