@@ -95,6 +95,7 @@ def sources(root):
     files = a4.read_crate(native.ROOT / "profiles/reborrow")
     require(set(flat) == set(shared_views.RUST) and set(files) == {"corpus.rs"}, "changed subloan inventory")
     reborrow_source_map.map_source("profiles/borrow/views.rs", flat["views.rs"])
+    reborrow_source_map.project(files["corpus.rs"])
     inputs.update({"views.rs": flat["views.rs"], "corpus.rs": files["corpus.rs"]})
     inputs["context"] = evidence.canonical([native.HOST, native.lean_pin(), native.rust_pin(), "2024", [0, 3], True])
     return inputs
@@ -138,4 +139,5 @@ def exercise(compiler, root, work, run, env):
             and inputs == sources(native.ROOT), "changed subloan inputs")
     from tools import view_program
     view_program.exercise(inputs, details, work, stage, execute, run, env)
+    reborrow_source_map.exercise(inputs, data, expected, work, stage, execute, run)
     print(f"Checked {COUNT} scoped subloan cases and parent lifetime controls.", flush=True)

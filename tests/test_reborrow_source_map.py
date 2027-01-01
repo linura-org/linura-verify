@@ -15,14 +15,7 @@ class ReborrowSourceMap(unittest.TestCase):
     def setUpClass(cls):
         cls.root = Path(__file__).resolve().parents[1]
         cls.path = cls.root / mapping.PROFILE
-        if cls.path.is_file():
-            cls.source = cls.path.read_bytes()
-        else:
-            cls.source = (b"#![forbid(unsafe_code)]\n"
-                          b"pub struct Loan<'a>(&'a [u8]);\n"
-                          b"pub fn acquire(owner: &[u8], start: usize, count: usize) -> Option<Loan<'_>> { let end = start.checked_add(count)?; owner.get(start..end).map(Loan) }\n"
-                          b"impl Loan<'_> { pub fn subloan(&self, start: usize, count: usize) -> Option<Loan<'_>> { acquire(self.0, start, count) } pub fn read(&self, index: usize) -> Option<u8> { self.0.get(index).copied() } pub fn release(self) {} }\n"
-                          b"pub fn update(owner: &mut [u8], index: usize, value: u8) -> bool { if let Some(slot) = owner.get_mut(index) { *slot = value; true } else { false } }\n")
+        cls.source = cls.path.read_bytes()
 
     def test_real_source_binds_all_scoped_obligations(self):
         report = mapping.map_source(mapping.PROFILE, self.source)
@@ -36,14 +29,40 @@ class ReborrowSourceMap(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     mapping.map_source(mapping.PROFILE, changed)
 
-    def test_cli_reads_the_real_profile_when_available(self):
-        if not self.path.is_file():
-            self.skipTest("repository profile unavailable in scheduled checkout")
-        result = subprocess.run([sys.executable, "-I", "-B", "-c",
-                                 "from tools import reborrow_source_map as m; import json; from pathlib import Path; print(json.dumps(m.repository_map('.'), sort_keys=True))"],
+    def test_cli_reads_the_real_profile(self):
+        result = subprocess.run([sys.executable, "-I", "-B", mapping.__file__, str(self.root)],
                                 cwd=self.root, capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["source"], mapping.map_source(mapping.PROFILE, self.source)["source"])
+
+    def test_omissions_are_invisible_to_values_but_change_return_paths(self):
+        from tools import span_reborrow
+        inputs = span_reborrow.sources(self.root)
+        _, packet, result, controls, scope = mapping.prepare(inputs)
+        rows, answers = json.loads(packet), json.loads(result)
+        self.assertEqual((len(controls), len(rows), len(answers)), (4, 128, 128))
+        self.assertEqual(rows[6], [[2, 1, 0], [[2, 1], [0]]])
+        self.assertEqual(rows[7], [[3, 0], [[3, 0], []]])
+        self.assertEqual(answers, [path == calls + tail for path, (calls, tail) in rows])
+        self.assertEqual([all(answers[i:i+8]) for i in range(0, 128, 8)], [True] + [False] * 15)
+        for driver in controls + [inputs["corpus.rs"].replace(b"finish(grand)", b"finish(child)")]:
+            with self.assertRaises(ValueError):
+                mapping.project(driver)
+        observed = dict.fromkeys(span_reborrow.PHASES, span_reborrow.measurement(inputs, *span_reborrow.corpus()))
+        mapping.validate(observed | {mapping.PHASE: scope})
+        for bad in (None, {}, scope | {"omissions": 0}, scope | {"projection": "0"*64}):
+            with self.assertRaises(ValueError):
+                mapping.validate(observed | {mapping.PHASE: bad})
+
+    def test_comments_extra_statements_and_receiver_substitutions(self):
+        for old, new in ((b"release(self)", b"release(&self)"), (b"*slot = value;", b"*slot = value; *slot = 0;"),
+                         (b"self.0.get(index)", b"self.0.get(0) /* self.0.get(index) */")):
+            edited = self.source.replace(old, new)
+            self.assertNotEqual(self.source, edited)
+            with self.assertRaises(ValueError):
+                mapping.map_source(mapping.PROFILE, edited)
+        with self.assertRaises(ValueError):
+            mapping.map_source(mapping.PROFILE, b"a" * (mapping.MAX_SOURCE+1))
 
 
 if __name__ == "__main__":
