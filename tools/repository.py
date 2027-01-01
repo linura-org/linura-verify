@@ -239,6 +239,7 @@ def doctor(*, replay_only=False):
                  "tools/mixed_loans.py", "tests/test_mixed_loans.py", "profiles/mixed_loans/mixed.rs",
                  "profiles/reborrow/corpus.rs", "lean/SpanReborrow.lean", "lean/SpanReborrowTests.lean",
                  "tools/span_reborrow.py", "tests/test_span_reborrow.py",
+                 "tools/allocation_provenance.py", "tests/test_allocation_provenance.py",
                  "tools/buffer_allocation.py", "tests/test_buffer_allocation.py",
                  "profiles/allocation/meter.rs", "profiles/allocation/trial.rs",
                  "tools/cargo_offline.py", "tests/test_cargo_offline.py",
