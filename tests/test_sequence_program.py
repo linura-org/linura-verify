@@ -21,7 +21,7 @@ class SequenceProgram(unittest.TestCase):
     def test_scanner_uses_original_coordinates_and_disjoint_views(self):
         actual = extract(SOURCE)
         self.assertEqual(actual, dict(initial=0, faultAt=None, emitAt=None, emitPayload=True,
-                                      childPayload=True, childOffset=2, decrement=1, propagate=True,
+                                      guard="positive", childPayload=True, childOffset=2, decrement=1, propagate=True,
                                       advanceConsumed=True, takeRest=True, exitAt=None))
         renamed = SOURCE.replace(b"base", b"position").replace(b"data", b"remaining")
         self.assertEqual(extract(renamed), actual)
@@ -30,12 +30,15 @@ class SequenceProgram(unittest.TestCase):
 
     def test_each_control_changes_a_distinct_effect(self):
         codes, packet, expected, scope = adapter.prepare(SOURCE, SUBJECT)
-        self.assertEqual(len(set(codes)), 14)
+        self.assertEqual(len(set(codes)), 15)
         programs = json.loads(packet)
         answers = json.loads(expected)
-        self.assertEqual(answers, [True] * 3 + [False] * 11)
-        self.assertEqual([p == programs[0] for p in programs], answers)
-        self.assertEqual((scope["accepted"], scope["refused"]), (3, 11))
+        self.assertEqual(answers, [True] * 3 + [False] * 12)
+        self.assertEqual(programs[1], programs[0] | {"guard": "nonzero"})
+        self.assertEqual(programs[2], programs[0])
+        self.assertIn(programs[0] | {"guard": "zero"}, programs[3:])
+        self.assertNotIn(programs[1], programs[3:])
+        self.assertEqual((scope["accepted"], scope["refused"]), (3, 12))
         changed = []
         for candidate in programs[3:]:
             delta = [k for k in candidate if candidate[k] != programs[0][k]]
@@ -43,6 +46,16 @@ class SequenceProgram(unittest.TestCase):
             changed.extend(delta)
         self.assertEqual(sorted(changed), sorted(programs[0]))
         self.assertEqual(codes[3:5], tuple(field_sequence.controls(SOURCE)))
+
+    def test_renamed_loop_preserves_conditional_descent(self):
+        source = SOURCE.replace(b"base", b"position").replace(b"data", b"remaining")
+        explicit = source.replace(b"position +=", b"position = position +")
+        for op, guard in ((b">", "positive"), (b"!=", "nonzero"), (b"==", "zero")):
+            code = explicit.replace(b"depth > 0", b"depth " + op + b" 0")
+            self.assertEqual(extract(code), extract(SOURCE) | {"guard": guard})
+        for expr in (b"depth > 1", b"depth == depth", b"0 == depth"):
+            with self.assertRaises(r0.SourceError):
+                extract(explicit.replace(b"depth > 0", expr))
 
     def test_unsupported_syntax_and_partial_branch_detection(self):
         for old, new in (

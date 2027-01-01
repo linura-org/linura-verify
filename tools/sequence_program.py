@@ -8,7 +8,7 @@ from tools.benchmark import phase
 from tools.evidence import canonical
 from tools.repository import require
 
-TOKEN = re.compile(rb"[ \t\n]+|\r\n|///[\x20-\x7e]*|[A-Za-z0-9_]+|::|->|\.\.|!=|\+=|[()\[\],:;{}=+*!\.#&'<>?|\-]")
+TOKEN = re.compile(rb"[ \t\n]+|\r\n|///[\x20-\x7e]*|[A-Za-z0-9_]+|::|->|\.\.|!=|==|\+=|[()\[\],:;{}=+*!\.#&'<>?|\-]")
 WRAPPER = b"#![forbid(unsafe_code)]\npub mod field;\npub mod sequence;\n"
 
 
@@ -79,8 +79,9 @@ class Parser(r0.Parser):
         self.words(", depth , payload :")
         payload = self.payload()
         self.words(", } ) ; if depth")
-        if self.word not in (">", "!="):
-            self.fail("expected strict positive depth")
+        guard = {">": "positive", "!=": "nonzero", "==": "zero"}.get(self.word)
+        if guard is None:
+            self.fail("unsupported depth test", "UNSUPPORTED")
         self.take()
         self.words("0 {")
         propagate = self.word != "let"
@@ -108,7 +109,8 @@ class Parser(r0.Parser):
         self.words("; } Ok (")
         exit_at = self.offset()
         self.words(") }")
-        return dict(faultAt=failure, emitAt=emitted, emitPayload=payload, childPayload=child,
+        return dict(faultAt=failure, emitAt=emitted, emitPayload=payload, guard=guard,
+                    childPayload=child,
                     childOffset=increment, decrement=decrement, propagate=propagate,
                     advanceConsumed=consumed, takeRest=rest, exitAt=exit_at)
 
@@ -149,6 +151,7 @@ def trials(source):
     yield edit(b"payload: field.payload,", b"payload: field.rest,"), False
     yield edit(b"scan(field.payload,", b"scan(field.rest,"), False
     yield edit(b"base + 2,", b"base + 1,"), False
+    yield edit(b"depth > 0", b"depth == 0"), False
     yield edit(b"depth - 1,", b"depth - 0,"), False
     yield edit(b"usize::from(field.consumed)", b"field.payload.len()"), False
     yield edit(b"data = field.rest;", b"data = field.payload;"), False
@@ -161,9 +164,11 @@ def prepare(source, subject):
     programs = [Parser(code).extract() for code in codes]
     original = programs[0]
     changed = []
-    for program, accepted in zip(programs, answers, strict=True):
+    require(original["guard"] == "positive" and programs[1] == original | {"guard": "nonzero"}
+            and programs[2] == original, "unexpected sequence equivalence")
+    for program in programs[3:]:
         delta = [key for key, value in original.items() if program[key] != value]
-        require(len(delta) == (0 if accepted else 1), "unexpected sequence effect changes")
+        require(len(delta) == 1, "unexpected sequence effect changes")
         changed.extend(delta)
     require(sorted(changed) == sorted(original), "missing or repeated effect control")
     packet = canonical(programs)

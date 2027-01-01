@@ -26,7 +26,9 @@ as a Rust 2024 library with unsafe code forbidden.
 | Child fault | Propagate the first failure without entering a sibling. |
 | Sibling | Increase the base by the checked consumed size and continue on the entire remainder. |
 
-Accept positive and nonzero depth tests for unsigned depth. Accept both
+Preserve the distinction between positive and nonzero tests of unsigned
+depth. Lean proves both predicates select descent at exactly the positive
+depths. A guard selecting only zero must fail the check. Accept both
 compound and explicit addition of the consumed length. The interpreter
 uses natural arithmetic. Acceptance fixes the operands and guards needed
 for these operations. We make no arithmetic or termination claim for
@@ -41,7 +43,7 @@ depth and input. For the child call use the proved header width. For
 the next sibling derive the consumed length from the same field contract.
 A failed descent keeps the recorded ancestors and suppresses the rest.
 
-The consumer fixes the required effects. The correspondence theorem
+The consumer fixes the required effects and checks the chosen depth guard. The correspondence theorem
 specializes the simulation at the original input size. Each accepted
 program agrees with the complete report, satisfies the relational grammar
 and abstract work bound, and gives genuine header positions and sizes.
@@ -63,7 +65,7 @@ and [the pinned offline checks](../../CONTRIBUTING.md#local-checks) with
 source and configuration subject, wrapper, controls, projected programs,
 proof and expected decisions. Require three positive implementations to
 match all 16,153 trials at both optimization levels. Compile and reject
-one change to each of eleven effects. Require distinct, complete mutation
+one change to each of twelve effects. Require distinct, complete mutation
 coverage. Preserve the two prior controls for resetting the error offset
 and discarding child faults. Those two also compare full faulty transcripts.
 A rejected projection alone need not exhibit a runtime counterexample.
