@@ -87,7 +87,7 @@ def corpus():
 def sources(root):
     inputs = {f"lean/{name}.lean": (root / f"lean/{name}.lean").read_bytes() for name in MODEL}
     for path in ("tools/a1.py", "tools/a4.py", "tools/native.py", "tools/shared_views.py",
-                 "tools/mutable_views.py", "tools/mutable_checks.py"):
+                 "tools/mutable_views.py", "tools/mutable_checks.py", "tools/pair_program.py", "tools/r0.py"):
         inputs[path] = (native.ROOT / path).read_bytes()
     files = a4.read_crate(native.ROOT / "profiles/mutable")
     require(set(files) == {"views.rs", "corpus.rs"}, "changed mutable fixture inventory")
@@ -101,7 +101,8 @@ def sources(root):
 
 def measurement(inputs, data, expected):
     return dict(subject=replay.identity(inputs), batch=replay.identity(dict(cases=data, expected=expected)),
-                trials=shared_views.TRIALS, controls=list(CONTROLS))
+                trials=shared_views.TRIALS, controls=list(CONTROLS),
+                effects=list(mutable_source_map.EFFECTS), singleton_cases=40)
 
 
 def validate(observed):
@@ -136,6 +137,7 @@ def exercise(compiler, root, work, run, env):
         run("rustc", "--edition=2024", "--target", native.HOST, "--test", unit, "-o", binary, cwd=work)
         run(binary, cwd=work)
         shared_views.compile_controls(work, env, CONTROLS)
+        mutable_source_map.exercise(inputs, data, expected, work / 'effects', run)
     require(unit.read_bytes() == inputs["views.rs"] and (work / "__driver.rs").read_bytes() == inputs["corpus.rs"]
             and inputs == sources(native.ROOT), "changed mutable inputs")
     from tools import pair_program
@@ -145,4 +147,3 @@ def exercise(compiler, root, work, run, env):
     print(f"Checked {shared_views.TRIALS} mutable histories, split tests and lifetime controls.", flush=True)
     from tools import mutable_lifetime
     mutable_lifetime.exercise(work / "caller", run)
-
