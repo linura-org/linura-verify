@@ -265,6 +265,8 @@ def validate_run(record, *, live=True):
     helper_lifetime.validate(observed)
     from tools import mutable_checks
     mutable_checks.validate(observed)
+    from tools import mutable_lifetime
+    mutable_lifetime.validate(observed)
     from tools import shared_views
     shared_views.validate(observed)
     from tools import span_reborrow
