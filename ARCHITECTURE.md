@@ -152,7 +152,7 @@ Treat contract edits separately from proof repairs. Flag narrowed preconditions,
 
 ### Testing specification adequacy
 
-The [X5 arithmetic and parser experiment](docs/decisions/0065-specification-mutations.md) tests fixed candidates before and after restoring a missing clause.
+The [X5 arithmetic and parser experiment](docs/decisions/0065-specification-mutations.md) tests fixed candidates before and after restoring a missing clause. The [buffer comparison](docs/decisions/0123-buffer-adequacy.md) separates state preservation from rejected-value correctness. It compares each failed push with the state immediately before that attempt.
 
 Derive positive and negative cases from the reviewed requirement wherever possible. For progress properties, specify the required reasoning about complete executions. Where feasible, check that the assumptions admit the example, the clause can apply and the contract excludes the forbidden observation. Include errors, effects and progress when required. An unreachable antecedent can hide a missing guarantee even on a nonempty domain.
 
@@ -272,6 +272,8 @@ The [paired scalar corpus](docs/decisions/0048-scalar-pairs.md) compares equival
 The [A5 scalar profile](docs/decisions/0020-scalar-signatures.md) binds ordered input and result types to the complete extracted program. Its typed interpreter checks both conditional arms and evaluates one. Preserve the distinction between a type-correct operation and a proof that it cannot fault.
 
 [Guarded returns](docs/decisions/0026-guarded-returns.md) give each invocation its own exit. Check every guard and fallthrough path, including any skipped calls. The A6 theorem preserves the selected result or first arithmetic fault through lowering to the typed stack.
+
+[A12 result patterns](docs/decisions/0121-result-patterns.md) model a disjoint match on the [nested scanner’s](docs/decisions/0055-field-sequences.md) terminal result. Bind payloads by name before interpreting the arm expression. Check coverage and preserve every reason, depth and cursor through a separately decoded observation. Rust extraction and serialization remain outside this theorem.
 
 A new function in an existing language fragment should need only a reviewed entry, contract and proofs. A new construct requires separate semantic rules and a preservation argument. Keep original bytes and source spans even if a later profile permits alternate spellings. The [I9 editor output](docs/decisions/0083-editor-diagnostics.md) maps the original A4–A6 byte offset to UTF-16 on the captured document. This display transformation stays outside extraction and replay. Require a checked mapping before sharing evidence across such spellings.
 
