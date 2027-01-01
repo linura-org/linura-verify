@@ -155,5 +155,42 @@ class TargetEvidence(unittest.TestCase):
             target.compare(REVISION, self.side("a"))
 
 
+    def campaign_side(self, run, host, kind="physical", *, data=None, toolchain="9"*40):
+        path, stream = self.root / (run + "-campaign.json"), self.root / (run + "-campaign.bin")
+        raw = self.data if data is None else data
+        stream.write_bytes(raw)
+        record = dict(self.scope, format=target.CAMPAIGN_FORMAT, run=run * 64,
+                      target=run * 64, runtime="linux-test", host=host * 64, toolchain=toolchain,
+                      result=sha256(raw).hexdigest())
+        path.write_bytes(canonical(record))
+        return [path, sha256(path.read_bytes()).hexdigest(), kind,
+                trust.digest(("site" + run).encode()), stream]
+
+    def test_campaign_binds_two_hosts_and_one_toolchain(self):
+        first, repeat = self.campaign_side("a", "a"), self.campaign_side("b", "b")
+        report = target.compare_campaign(REVISION, first, repeat)
+        self.assertTrue(report["match"])
+        self.assertEqual(report["format"], target.CAMPAIGN_FORMAT)
+        self.assertFalse(report["hardware_authenticated"])
+        same_host = self.campaign_side("c", "a")
+        with self.assertRaisesRegex(ValueError, "not independent"):
+            target.compare_campaign(REVISION, first, same_host)
+        different_toolchain = self.campaign_side("d", "c", toolchain="a"*40)
+        report = target.compare_campaign(REVISION, first, different_toolchain)
+        self.assertFalse(report["match"])
+        self.assertIn({"field": "toolchain"}, report["gaps"])
+        simulation = self.campaign_side("e", "d", kind="simulation")
+        report = target.compare_campaign(REVISION, first, simulation)
+        self.assertIn({"side": "repeat", "field": "physical_unconfirmed"}, report["gaps"])
+
+    def test_campaign_rejects_v1_or_missing_provenance(self):
+        first, repeat = self.campaign_side("a", "a"), self.campaign_side("b", "b")
+        record = json.loads(first[0].read_bytes())
+        first[0].write_bytes(canonical(dict(record, format=target.FORMAT)))
+        first[1] = sha256(first[0].read_bytes()).hexdigest()
+        with self.assertRaisesRegex(ValueError, "invalid F6 campaign"):
+            target.compare_campaign(REVISION, first, repeat)
+
+
 if __name__ == "__main__":
     unittest.main()
