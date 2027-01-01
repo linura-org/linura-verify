@@ -408,7 +408,7 @@ The table assigns existing work, including open obligations. Requires lists dire
 | `A12` | A | Structured data and pattern matching | A5 | L1, L4 | [Extending the Rust subset](ARCHITECTURE.md#extending-the-rust-subset) |
 | `A13` | A | Parser expression correspondence | A8 | L1, L2, L4 | [ADR 0030](docs/decisions/0030-length-field.md) |
 | `A14` | A | Nested field sequences and scanner effects | A8 | L2, L4, L6 | [ADR 0055](docs/decisions/0055-field-sequences.md) |
-| `A15` | A | Generalized extraction and supported constructs | A4 | L1 | [ADR 0066](docs/decisions/0066-control-flow.md) |
+| `A15` | A | Generalized extraction and supported constructs | A4 | L1 | [ADR 0115](docs/decisions/0115-rust-body-inventory.md) |
 | `B1` | B | Ownership transfer and initialized storage | B2 | L2, L4 | [ADR 0049](docs/decisions/0049-owned-buffer.md) |
 | `B2` | B | Fixed-capacity storage and safe interface invariants | A8 | L2, L4, L6 | [ADR 0041](docs/decisions/0041-fixed-buffer.md) |
 | `B3` | B | Partial construction and initialization | B1 | L2, L4 | [ADR 0069](docs/decisions/0069-partial-buffer.md) |
@@ -444,7 +444,7 @@ The table assigns existing work, including open obligations. Requires lists dire
 | `F5` | F | Binary images | F4 | L9 | [ADR 0045](docs/decisions/0045-binary-images.md) |
 | `F6` | F | Native instruction subset | F5 | L9 | [ADR 0071](docs/decisions/0071-native-leaves.md) |
 | `F7` | F | Objects, relocation, linking, loading and revalidation | F6 | L9 | [ADR 0094](docs/decisions/0094-object-relocation-loading.md) |
-| `F8` | F | Calling conventions, platform ABI and runtime | F6 | L9, L10 | [Connecting native instructions to a loaded image](ARCHITECTURE.md#connecting-native-instructions-to-a-loaded-image) |
+| `F8` | F | Calling conventions, platform ABI and runtime | F6 | L9, L10 | [ADR 0116](docs/decisions/0116-f6-calling-convention.md) |
 | `F9` | F | Source-to-native composition | F7, F8 | L8, L9 | [ADR 0095](docs/decisions/0095-relocated-leaf-use.md) |
 | `G1` | G | Device indexing, barriers and launch conditions | - | L5, L10 | [ADR 0054](docs/decisions/0054-workgroup.md) |
 | `G2` | G | Device arithmetic and overflow behavior | G1 | L1, L4, L10 | [ADR 0080](docs/decisions/0080-gather-numerics.md) |
