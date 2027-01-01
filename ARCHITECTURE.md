@@ -273,6 +273,8 @@ The [A5 scalar profile](docs/decisions/0020-scalar-signatures.md) binds ordered 
 
 [Guarded returns](docs/decisions/0026-guarded-returns.md) give each invocation its own exit. Check every guard and fallthrough path, including any skipped calls. The A6 theorem preserves the selected result or first arithmetic fault through lowering to the typed stack.
 
+[A12 result patterns](docs/decisions/0121-result-patterns.md) model a disjoint match on the [nested scanner’s](docs/decisions/0055-field-sequences.md) terminal result. Bind payloads by name before interpreting the arm expression. Check coverage and preserve every reason, depth and cursor through a separately decoded observation. Rust extraction and serialization remain outside this theorem.
+
 A new function in an existing language fragment should need only a reviewed entry, contract and proofs. A new construct requires separate semantic rules and a preservation argument. Keep original bytes and source spans even if a later profile permits alternate spellings. The [I9 editor output](docs/decisions/0083-editor-diagnostics.md) maps the original A4–A6 byte offset to UTF-16 on the captured document. This display transformation stays outside extraction and replay. Require a checked mapping before sharing evidence across such spellings.
 
 ### Checking control flow across a crate
