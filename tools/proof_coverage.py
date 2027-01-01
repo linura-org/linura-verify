@@ -125,8 +125,16 @@ def reconcile(plan, findings):
         views[view] = dict(expected=rows, matched=[i for i in range(len(rows)) if i not in failed],
                            gaps=gaps, excluded=excluded)
     require(all(row["uses"] for row in inventory.values()), "unmapped coverage obligation")
+    blocked_entries = {gap["entry"] for view in views.values() for gap in view["gaps"]}
+    progress = dict(required=len(facts), submitted=len(findings), matched=len(matched),
+                    open=sorted(set(facts) - matched),
+                    open_bridges=sorted(k for k in set(facts) - matched if plan.goals[k].bridge),
+                    entries_without_gaps=sorted(set(plan.entries) - blocked_entries),
+                    excluded={k: sorted(view["excluded"]) for k, view in views.items()},
+                    assumption_keys=sorted(plan.context["assumptions"]))
     return dict(diagnostic_only=True, scope=scope, context=plan.context, entries=plan.entries,
-                obligations=inventory, views=views, diagnostic=replay.summarize(set(facts), matched, set(), flags))
+                obligations=inventory, views=views, progress=progress,
+                diagnostic=replay.summarize(set(facts), matched, set(), flags))
 
 
 def operations(mapping):
@@ -315,10 +323,32 @@ def controls(plan, findings, functional, bridge):
                      for p, rows in halves])
 
 
-def emit(plan, findings, functional, bridge):
+def source_counts(root, mappings):
+    """Count complete R0 units only. Reconstruct the exact mapping before counting its operations."""
+    from tools import native, r0
+
+    require(set(mappings) == set(native.ENTRIES), "incomplete measured source inventory")
+    counts = {}
+    for entry in native.ENTRIES:
+        path = root / "crates" / native.PACKAGE / "src" / f"{entry}.rs"
+        require(path.resolve() == path and path.is_file(), "moved measured source")
+        data = native.read_unit(path)
+        mapped = r0.Parser(data).unit(entry)
+        require(canonical(mapped) == canonical(mappings[entry]), "changed measured source")
+        paths = list(operations(mapped))
+        counts[entry] = dict(source=mapped["source"], nonblank_lines=sum(bool(line.strip()) for line in data.splitlines()),
+                             bindings=len(mapped["bindings"]), operation_sites=len(paths),
+                             constructs=sorted({path.split("/")[-1].split(":")[0] for path in paths}))
+    return counts
+
+
+def emit(plan, findings, functional, bridge, *, source_scope=None):
     report = reconcile(plan, findings)
     require(report["diagnostic"] == "ACCEPTED" and not any(view["gaps"] for view in report["views"].values()),
             "incomplete proof coverage")
+    if source_scope is not None:
+        require(plan.context["profile"] == "R0", "outside measured Rust profile")
+        report["progress"]["interpreted_source"] = source_counts(*source_scope)
     report["controls"] = controls(plan, findings, functional, bridge)
     print("Proof coverage " + canonical(report).decode("ascii").rstrip(), flush=True)
     return trust.digest(canonical(report))
@@ -335,7 +365,7 @@ def exercise_source(root, work, packet, policy, build, checked):
         report = native.source_report(work, packet, policy, build)
         results = source_decision.complete(root, plans, packet, report, checker, native.HOST, native.ENTRIES)
         plan, findings = source(plans, results, build["mappings"])
-        digest = emit(plan, findings, "credit/F", "credit/B")
+        digest = emit(plan, findings, "credit/F", "credit/B", source_scope=(root, build["mappings"]))
         details.update(report=digest, packet=report["packet"], plan=plan.context["plans"])
 
 

@@ -28,6 +28,9 @@ def parse(argv):
     commands = parser.add_subparsers(dest="operation", required=True)
     for name in OPERATIONS:
         command = commands.add_parser(name, help=getattr(verification, name).__doc__, allow_abbrev=False)
+        if name == "qualify":
+            command.description = ("S4.2 reports pending Q01–Q21 cases and validation gates V1–V7. "
+                                   "JSON retains the original gate names. This cannot authorize release.")
         command.add_argument("--json", action="store_true", help="emit one JSON report on standard output")
         if name in ("activate", "migrate", "evaluate"):
             command.add_argument("--trust", type=Path, action=Once, required=True, help="private policy directory")
@@ -176,7 +179,11 @@ def human(report):
             lines.append(f"Replay {report['replay']}")
     elif operation == "qualify":
         lines.append(f"{report['disposition']} · {report['reason']}")
+        gates = verification.repository.validation_gates()
+        if report["pending_gates"] != list(gates.values()):
+            raise ValueError("unknown or conflicting pending gates")
         lines.append("Pending gates · " + ", ".join(report["pending_gates"]))
+        lines.extend(f"  Validation gate {key} · {name}" for key, name in gates.items())
         for step, cases in report["pending_cases"].items():
             lines.append(f"  {step} · {', '.join(cases)}")
     else:

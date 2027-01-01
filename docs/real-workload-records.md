@@ -1,5 +1,7 @@
 # Real workload measurement records
 
+Use this I1 record for [X2 workload studies](research.md#experiment-record). Keep the measured inputs and all failed attempts when comparing results.
+
 Run [the offline benchmark](decisions/0013-replay-measurements.md) on a stable, reviewed checkout. Retain the revision, complete log, command and exit status. Only after a successful run, copy the JSON portion of **one** `I1 sample` line, including its `run` field, into a regular UTF-8 file outside the checkout. Omit the line prefix. The reader accepts up to 1 MiB, 32 nesting levels, strings up to 65,536 bytes and integer numbers. Duplicate keys, redirects and special files are invalid.
 
     python3 -I -B tools/real_workload.py ../sample.json .

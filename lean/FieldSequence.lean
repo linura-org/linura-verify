@@ -22,17 +22,17 @@ structure Report where
   fault : Option Fault
   work : Nat
 
-private def done (base : Nat) : Report := ⟨[], base, none, 1⟩
+def done (base : Nat) : Report := ⟨[], base, none, 1⟩
 
-private def push (head : Field) (charge : Nat) (r : Report) : Report :=
+def push (head : Field) (charge : Nat) (r : Report) : Report :=
   {r with fields := head :: r.fields, work := r.work + charge}
 
-private def join (child tail : Report) : Report :=
+def join (child tail : Report) : Report :=
   {tail with fields := child.fields ++ tail.fields, work := child.work + tail.work}
 
 /-- Fuel follows the original byte count. Both recursive arguments are
     strictly smaller views. A failed child suppresses the entire suffix. -/
-private def scan : Nat → Nat → Nat → Bytes → Report
+def scan : Nat → Nat → Nat → Bytes → Report
   | 0, _, base, _ => done base
   | fuel + 1, depth, base, s =>
     if s.size = 0 then done base else

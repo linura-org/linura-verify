@@ -4,6 +4,8 @@
 
 Consider a request to check `remaining` at source scope. The consumer derives six obligations for each target, including the source mapping B. A worker with only the five model proofs sends an empty candidate list for B. The result stays open. If the worker removes the B row, the bundle is malformed. Replacing the graph as well cannot hide the omission because the consumer reconstructs it.
 
+The lowercase `v1` identifies this format. Historical comments in the Lean record, reference and closure checks use “V1” for the same version. Only a validation gate reference uses V1 for soundness regression. Keep the [test vectors](../contracts/vectors/README.md) byte for byte. Roadmap labels add no fields to these records.
+
 ## Bytes and limits
 
 Each metadata record is a single JSON object encoded in UTF-8 followed by exactly one LF byte. The LF counts toward the length and digest. No BOM, other whitespace outside strings, trailing value or compression is allowed. Apply the same encoding to the whole record, never independently frame its children.

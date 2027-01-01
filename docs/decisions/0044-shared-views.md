@@ -1,5 +1,7 @@
 # 0044 · Keep shared subviews valid through return and drop
 
+> **Current cross-reference.** A9 permits independent shared loans. [A11 scoped reborrowing](0082-span-reborrow.md) adds a parent lifetime and a different return order.
+
 Two callers can hold overlapping views of one immutable slice. Returning one loan must preserve the other's observations. Mutation and drop require all loans to have ended, even when the remaining view is empty or the proposed write is outside it. A returned handle must never identify a future loan on that owner.
 
 ## Model

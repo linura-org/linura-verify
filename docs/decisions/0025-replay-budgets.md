@@ -1,5 +1,7 @@
 # 0025 · Compare fresh replay measurements with a budget
 
+> **Current cross-reference.** These I1 ceilings apply to measured replay costs. [D1](0027-f3-resources.md) separately bounds work in the F3 execution model.
+
 Use [the budget command](../../tools/budget.py) for the [performance comparison](../../ROADMAP.md#performance-and-tool-comparisons) on one reviewed checkout and host. It runs the native [I1 series](0013-replay-measurements.md) directly. Reading a saved summary would lose worker exit status, individual peaks and evidence that each repetition covered the baseline.
 
 The [scope checks](0042-measurement-scope.md) must pass before any measured cost is compared with its ceiling.

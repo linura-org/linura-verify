@@ -1,5 +1,7 @@
 # 0092 · Compare selective Python compilation with fresh execution
 
+> **Current cross-reference.** I13 compares selective compilation with clean execution. [ADR 0107](0107-bounded-import-components.md) separates the file inventory limit from the Q14 fact limit.
+
 Extend [Q14](../../ROADMAP.md#selective-replay) to a repository inventory whose set of roots can change. This experiment checks one CI artifact class, CPython compilation of tracked Python source plus its declared local import closure. It executes no candidate modules, tests or proofs. Every revision still needs full CI, cold replay and independent review. This tool cannot qualify a compiler, infer runtime imports or establish that a test or proof can be skipped.
 
 ## Run locally

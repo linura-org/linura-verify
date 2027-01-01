@@ -1,5 +1,7 @@
 # Reviewing the entire open queue
 
+This I12 diagnostic identifies work that can proceed alongside the [FIFO prediction](predictive-integration.md). It cannot reserve a PR or authorize a merge.
+
 A conflicting first PR can leave later work invisible in an ordered integration
 trial. Use the [queue scan](../tools/queue_overlap.py) to locate likely review
 work throughout the queue, including drafts, while maintaining FIFO order.

@@ -1,5 +1,7 @@
 # 0054 · Check workgroup indices and a collective barrier on the CPU
 
+> **Current cross-reference.** The [G1 launch rules](../../ROADMAP.md#identifier-inventory) govern this CPU simulation. [G2](0080-gather-numerics.md) checks the arithmetic after the gather.
+
 ## Decision
 
 Start [track G](../../ROADMAP.md#expansion-tracks) with one typed, one-dimensional gather. A group of width `w` handles a tile of `w` values. Each output gets the value from the next lane in its tile, wrapping from lane `w - 1` to lane zero. The final tile uses an explicit padding value. Only indices inside the original input length produce outputs.

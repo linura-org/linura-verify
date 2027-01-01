@@ -1,5 +1,7 @@
 # 0107 · Bound source inventory separately from proof facts
 
+> **Current cross-reference.** I13 groups imports for the [incremental compilation comparison](0092-incremental-invalidation.md). Q14 retains its existing bound on proof facts.
+
 ## Problem
 
 The [repository compilation experiment](0092-incremental-invalidation.md)

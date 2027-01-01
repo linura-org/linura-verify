@@ -1,5 +1,7 @@
 # 0073 · Withdraw a G1 launch premise while preserving offline replay
 
+> **Current cross-reference.** [S4.2](0104-release-gate-snapshot.md) uses this G1 withdrawal control in release evidence comparisons. [G4](../../ROADMAP.md#identifier-inventory) covers the separate question of authentic platform observations.
+
 ## Decision
 
 Use the [G1 workgroup model](0054-workgroup.md) to separate replay of a historical computation from a new simulation under current conditions. A new simulation requires a current observation that at least the declared number of per-group scratch slots is available. The only modeled action is `simulate`. No release, GPU or external dispatch operation exists here.

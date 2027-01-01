@@ -1,5 +1,7 @@
 # Object relocation and loading relation
 
+> **Current cross-reference.** ADR 0094 records the [F7](../../ROADMAP.md#identifier-inventory) relocation and loading relation. P2 refers to the [roadmap priority for qualifying a selected platform](../../ROADMAP.md#p2--qualify-the-selected-platform).
+
 ## Status
 
 Experimental P2 design record. This check is diagnostic and does not load or

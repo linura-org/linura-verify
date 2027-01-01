@@ -1,5 +1,7 @@
 # 0097 · Preserve independent repeats of compiled scalar calls
 
+> **Current cross-reference.** G3 compares the repeated [scalar traces](0072-comparable-execution-traces.md). [G4](0100-independent-target-evidence.md) separately addresses evidence about the target.
+
 ## Decision
 
 Keep the native side of the [scalar trace experiment](0072-comparable-execution-traces.md)

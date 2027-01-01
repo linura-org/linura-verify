@@ -1,5 +1,7 @@
 # Offline verification schedule
 
+I10 schedules verification. Group numbers identify execution groups within one run. [Milestones](../ROADMAP.md#identifier-inventory) describe the work those groups check.
+
 `make check` runs every group for the checked-out revision. The same schedule
 runs independently for the PR head, proposed merge and resulting main commit.
 The [coordinator](../tools/suite.py) prints job names, elapsed seconds and
