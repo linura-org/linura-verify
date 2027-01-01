@@ -110,6 +110,8 @@ Derive these views from the same plan. Count shared obligations once per scope a
 
 The [first coverage reports](docs/decisions/0067-proof-coverage.md) trace R0 projections and the two A2 callers in each provider configuration. Every obligation links back to its uses. Removing the shared import exposes both caller gaps even though both caller names remain present.
 
+The [composition report](docs/decisions/0098-composition-coverage.md) binds the two A2 callers to a checked refinement and wiring argument. The three F2 export projections depend on one exact compiled image. The rerouted image has a separate checked counterexample.
+
 ### Checking the admission rules
 
 The [Lean composition theorem](lean/SourceClaims.lean) connects a source mapping and a model proof. The [Python decision procedure](tools/evidence.py) checks how findings cover a request. The [J1 model](docs/decisions/0011-admission-model.md) proves coverage, dependency descent, evidence eligibility and precedence for typed inputs in Lean.

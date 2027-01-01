@@ -29,3 +29,5 @@ At level 3 a separate build changes only the observer for the expression form. I
 For [Q09](../qualification.md), require successful isolated [A5 source replay](../../lean/A5SourceReplay.lean) on the genuine table. Keep that expected table fixed and supply all 1,105 matching expression-form level-3 calls as JSON pairs of input key and result in the proof slot. Require the precise A5 row rejection and empty checked and inventory outputs. The [regressions](../../tests/test_execution_traces.py) also reject an unrelated failure, partial output and accidental acceptance.
 
 The profiles share the extractor infrastructure, typed semantics and parts of the harness. Trust the checkout, compiler, host, linked interpreter and observers for these diagnostics. Only complete calls are visible. Instruction-by-instruction behavior, compiler correctness, other targets, deployed devices and untested inputs remain open. No execution trace can discharge a proof obligation or change the trusted replay policy.
+
+[Offline repeats](0097-scalar-repeat.md) preserve the six Rust streams for a separately pinned comparison. Rebuild the full proof suite independently.
