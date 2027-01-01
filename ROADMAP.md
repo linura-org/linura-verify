@@ -444,7 +444,7 @@ The table assigns existing work, including open obligations. Requires lists dire
 | `F5` | F | Binary images | F4 | L9 | [ADR 0045](docs/decisions/0045-binary-images.md) |
 | `F6` | F | Native instruction subset | F5 | L9 | [ADR 0071](docs/decisions/0071-native-leaves.md) |
 | `F7` | F | Objects, relocation, linking, loading and revalidation | F6 | L9 | [ADR 0094](docs/decisions/0094-object-relocation-loading.md) |
-| `F8` | F | Calling conventions, platform ABI and runtime | F6 | L9, L10 | [Connecting native instructions to a loaded image](ARCHITECTURE.md#connecting-native-instructions-to-a-loaded-image) |
+| `F8` | F | Calling conventions, platform ABI and runtime | F6 | L9, L10 | [ADR 0116](docs/decisions/0116-f6-calling-convention.md) |
 | `F9` | F | Source-to-native composition | F7, F8 | L8, L9 | [ADR 0095](docs/decisions/0095-relocated-leaf-use.md) |
 | `G1` | G | Device indexing, barriers and launch conditions | - | L5, L10 | [ADR 0054](docs/decisions/0054-workgroup.md) |
 | `G2` | G | Device arithmetic and overflow behavior | G1 | L1, L4, L10 | [ADR 0080](docs/decisions/0080-gather-numerics.md) |
