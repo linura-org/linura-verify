@@ -254,6 +254,8 @@ def validate_run(record, *, live=True):
     buffer_program.validate(observed)
     from tools import spec_mutations
     spec_mutations.validate(observed)
+    from tools import scan_adequacy
+    scan_adequacy.validate(observed)
     from tools import buffer_abi
     buffer_abi.validate(observed)
     validate_parser(observed)
@@ -277,6 +279,8 @@ def validate_run(record, *, live=True):
     helper_lifetime.validate(observed)
     from tools import mutable_checks
     mutable_checks.validate(observed)
+    from tools import pair_program
+    pair_program.validate(observed)
     from tools import mutable_lifetime
     mutable_lifetime.validate(observed)
     from tools import shared_views
@@ -290,6 +294,8 @@ def validate_run(record, *, live=True):
     from tools import buffer_allocation
     buffer_allocation.validate(observed)
     buffer_allocation.validate_meter(observed)
+    from tools import allocation_client
+    allocation_client.validate(observed)
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
@@ -340,6 +346,8 @@ def validate_run(record, *, live=True):
                 "inconsistent R0 measurement")
     from tools import trust_path_checks
     trust_path_checks.validate(observed)
+    from tools import meter_target
+    meter_target.validate(observed)
     from tools import meter_stream
     meter_stream.validate(observed)
     from tools.construction_checks import validate_measurement
@@ -370,6 +378,8 @@ def validate_run(record, *, live=True):
     log_retry.validate(observed)
     from tools import replicated_retry
     replicated_retry.validate(observed)
+    from tools import distributed_protocol
+    distributed_protocol.validate(observed)
     scaling.validate(observed)
     from tools import d3
     d3.validate(observed)
