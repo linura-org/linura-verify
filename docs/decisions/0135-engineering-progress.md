@@ -1,5 +1,7 @@
 # 0135 · Measure engineering outcomes across landed changes
 
+> **Current cross-reference.** [ADR 0151](0151-review-events.md) specifies how I15 reads both complete I16 review records. Keep the historical format and the original observations intact.
+
 ## Decision
 
 Extend [I15 pipeline reporting](0103-pipeline-latency.md) on the same
