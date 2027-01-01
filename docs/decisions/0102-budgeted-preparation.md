@@ -54,3 +54,16 @@ remote snapshot invalidates the entire prediction. Missing tools, crashes
 and integrity failures still stop the run. Keep the actual integrated
 checks, independent review, post-merge verification and offline replay
 separate from all speculative work.
+
+## Publishing a scan
+
+The [trusted workflow](../../.github/workflows/queue-overlap.yml) shares
+the [FIFO capture](../../tools/forecast_snapshot.sh) and its canonical
+validation. Bracket public tracking-ref acquisition with complete
+paginated captures and check main around each scan snapshot.
+A full last page needs an explicit empty next-page
+response. This handles exactly 100 entries without treating a truncated
+export as complete. Pin the original rows before work and withhold the
+entire local result on valid queue or main drift. Keep API failures,
+missing inputs, worker faults and invalid captures visible as failures.
+The scan cannot grant approval or satisfy a required check.

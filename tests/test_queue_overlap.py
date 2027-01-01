@@ -363,6 +363,22 @@ class History(unittest.TestCase):
     def test_workflow_discards_remote_changes_even_with_unchanged_local_refs(self):
         rows = self.future(3)
         self.git("checkout", "-q", "--detach", self.base)
+        # A local repository serves as its own test remote. The stale
+        # tracking ref must be reacquired before the first preflight.
+        self.git("remote", "add", "origin", str(self.root))
+        self.git("update-ref", "refs/heads/main", self.base)
+        for item in rows:
+            self.git("update-ref", "refs/heads/" + item[2], item[3])
+        self.git("update-ref", "refs/remotes/origin/" + rows[-1][2], self.base)
+        wrapper = self.root / "git"
+        wrapper.write_text(r"""#!/bin/bash
+set -e
+if [[ "$1" == rev-parse ]]; then exec /usr/bin/git "$@"; fi
+test "$GIT_ALLOW_PROTOCOL" = https
+test ! -v GH_TOKEN
+GIT_ALLOW_PROTOCOL=file exec /usr/bin/git "$@"
+""")
+        wrapper.chmod(0o700)
         tools = Path(scan.__file__).resolve().parent
         (self.root / "tools").symlink_to(tools, target_is_directory=True)
         workflow = (tools.parent / ".github/workflows/queue-overlap.yml").read_text(encoding="utf-8")
@@ -370,33 +386,51 @@ class History(unittest.TestCase):
         api = r"""
         gh() {
           case "$2" in
-            */git/ref/heads/main)
-              if test -f "$RUNNER_TEMP/report"; then echo "$AFTER_BASE"; else git rev-parse HEAD; fi ;;
+            */commits/main)
+              if test -f "$RUNNER_TEMP/report"; then
+                echo "$AFTER_BASE"
+                if [[ $FAIL == main ]]; then return 75; fi
+              else git rev-parse HEAD; fi ;;
             */pulls\?*)
-              if test -f "$RUNNER_TEMP/report"; then cat remote-after; else cat remote-before; fi ;;
+              if test -f "$RUNNER_TEMP/report"; then
+                cat remote-after
+                if [[ $FAIL == rows ]]; then return 75; fi
+              else cat remote-before; fi ;;
             *) return 1 ;;
           esac
         }
         """
 
         def snapshot(name, items):
-            (self.root / name).write_text("".join(json.dumps(item) + "\n" for item in items))
+            (self.root / name).write_text(json.dumps(items))
+
+        def invoke(base, fail=""):
+            with tempfile.TemporaryDirectory() as temp:
+                result = subprocess.run(["bash", "-c", api + script], cwd=self.root, timeout=30,
+                                        env=dict(scan.ENV, RUNNER_TEMP=temp, GITHUB_REPOSITORY=REPO,
+                                                 AFTER_BASE=base, FAIL=fail, PATH=f"{self.root}:/usr/bin:/bin",
+                                                 GH_TOKEN=""), capture_output=True, text=True)
+                self.assertTrue((Path(temp) / "report").exists())
+                return result
 
         snapshot("remote-before", rows)
         for base, after in ((self.base, rows), (self.base, rows[1:]), (rows[1][3], rows)):
             snapshot("remote-after", after)
-            with tempfile.TemporaryDirectory() as temp:
-                result = subprocess.run(["bash", "-c", api + script], cwd=self.root, timeout=30,
-                                        env=dict(scan.ENV, RUNNER_TEMP=temp, GITHUB_REPOSITORY=REPO,
-                                                 AFTER_BASE=base), capture_output=True, text=True)
-                self.assertTrue((Path(temp) / "report").exists())
+            result = invoke(base)
             if base == self.base and rows == after:
                 self.assertEqual(result.returncode, 0, result.stderr)
                 report = json.loads(result.stdout.splitlines()[1])
                 self.assertEqual(report["candidates"][2]["preparation"]["status"], "checked")
+                self.assertEqual(self.git("rev-parse", "origin/" + rows[-1][2]), rows[-1][3])
             else:
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(result.stdout, "")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), [
+                    "::notice::FIFO forecast discarded. Main or the open queue changed. No report published."])
+        for payload, fail in (("", ""), ("[]\n[]", ""), ("[[null]]", ""), ("[]", "rows"), ("[]", "main")):
+            (self.root / "remote-after").write_text(payload)
+            result = invoke(rows[1][3], fail)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
 
 
 class Scheduling(unittest.TestCase):

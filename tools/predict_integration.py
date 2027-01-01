@@ -37,6 +37,7 @@ def runtime():
     directory = Path(__file__).resolve().parents[1]
     drivers = ("tools/predict_integration.py", "tools/predict_build.py", "tools/forecast_build.py",
                "tools/forecast_queue.py", "tools/queue_overlap.py", "tools/queue_preflight.py",
+               "tools/forecast_freshness.py", "tools/forecast_snapshot.sh",
                ".github/workflows/forecast.yml", ".github/workflows/queue-overlap.yml",
                "tools/suite.py", "tools/native.py", "tools/storage.py", "tools/repository.py",
                "lean-toolchain", "tools/lean-linux.sha256", "rust-toolchain.toml")
@@ -44,9 +45,6 @@ def runtime():
     if git is None:
         raise Blocked("missing_git")
     files = {path: directory / path for path in drivers}
-    for path in ("tools/forecast_freshness.py", "tools/forecast_snapshot.sh"):
-        if (directory / path).exists():
-            files[path] = directory / path
     files.update(python=Path(sys.executable), git=Path(git))
     return identity(dict(files={name: sha256(path.read_bytes()).hexdigest() for name, path in files.items()},
                          interpreter=sys.version, git_environment=ENV, limit=LIMIT))

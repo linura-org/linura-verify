@@ -30,6 +30,11 @@ The workflow compares complete paginated
 remote snapshots on either side of the command and checks main while collecting
 each snapshot. A changed queue or base discards the result. A new push,
 reordering, closure or later base change invalidates every earlier report.
+The [shared capture](../tools/forecast_snapshot.sh) emits a discard notice
+without publishing any report only on valid live drift. It requires a final
+short or empty page, probing one extra page when the last contains exactly
+100 rows. A failed API call, incomplete pagination, malformed identity, lost
+local input or worker failure stops the job even when main has changed.
 Recheck against GitHub immediately before using any observation. These reads
 cannot guarantee an atomic snapshot. A queue change without a new CI request
 may require a fresh manual scan. Never use an old successful run as a fallback.
