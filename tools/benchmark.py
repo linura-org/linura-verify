@@ -380,6 +380,8 @@ def validate_run(record, *, live=True):
     graph_checks.validate(observed)
     from tools import prefix_log
     prefix_log.validate(observed)
+    from tools import log_adequacy
+    log_adequacy.validate(observed)
     from tools import log_retry
     log_retry.validate(observed)
     from tools import replicated_retry

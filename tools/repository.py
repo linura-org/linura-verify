@@ -139,6 +139,8 @@ def doctor(*, replay_only=False):
                  "tools/distributed_protocol.py", "lean/DistributedProtocol.lean", "tests/test_distributed_protocol.py",
                  "tools/log_retry.py", "lean/LogRetry.lean", "lean/LogRetryTests.lean", "tests/test_log_retry.py",
                  "tools/prefix_log.py", "lean/PrefixLog.lean", "lean/PrefixLogTests.lean", "tests/test_prefix_log.py",
+                 "lean/RecoveryTrace.lean", "tools/log_adequacy.py", "tests/test_log_adequacy.py",
+                 "profiles/recovery/log.rs", "profiles/recovery/corpus.rs",
                  "tools/invalidation.py", "tools/compile_inventory.py", "tests/test_invalidation.py",
                  "tools/import_components.py", "tests/test_import_components.py",
                  "tools/storage.py", "tests/test_storage.py", "tools/q14.py", "tools/incremental.py", "tests/test_q14.py",
