@@ -5,7 +5,10 @@ control that records where source correspondence still needs a real parser.
 """
 
 from dataclasses import dataclass
+import json
+from pathlib import Path
 import re
+import sys
 
 from tools.repository import require
 
@@ -111,3 +114,18 @@ def validate(report):
             and type(report.get("bodies")) is tuple and report.get("roots")
             and type(report.get("edges")) is dict and type(report.get("unresolved")) is tuple
             and type(report.get("disconnected")) is tuple, "invalid body inventory")
+
+
+def repository_inventory(root):
+    """Inventory one real reviewed profile; callers can extend the path set."""
+    root = Path(root).resolve()
+    path = root / "profiles/lifetime/calls.rs"
+    require(path.is_file() and path.resolve() == path, "missing lifetime caller")
+    report = inventory({"profiles/lifetime/calls.rs": path.read_bytes()}, ("main",))
+    validate(report)
+    return report
+
+
+if __name__ == "__main__":
+    checkout = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else Path(__file__).resolve().parents[1]
+    print(json.dumps(repository_inventory(checkout), sort_keys=True))

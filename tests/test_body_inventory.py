@@ -41,6 +41,12 @@ fn disconnected() { loop { break; } }
         for changed in controls:
             self.assertLessEqual(len(changed), len(self.SOURCE))
 
+    def test_repository_entry_requires_a_real_profile(self):
+        root = Path(__file__).resolve().parents[1]
+        if (root / "profiles/lifetime/calls.rs").is_file():
+            report = inventory.repository_inventory(root)
+            self.assertIn("main", {body["name"] for body in report["bodies"]})
+
 
 if __name__ == "__main__":
     unittest.main()
