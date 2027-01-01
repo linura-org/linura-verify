@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from tools import fixed_buffer, native, owned_buffer
 from tools.repository import require
 
-MODEL = (*owned_buffer.MODEL[:-1], "PartialBuffer", "PartialBufferTests")
+MODEL = (*owned_buffer.MODEL[:-1], "PartialBuffer", "PartialRecords", "PartialBufferTests")
 RUST = ("guard.rs", "corpus.rs")
 IMPORTS = (("ownership", owned_buffer.RUST, "owned.rs"),)
 DRIVERS = (*owned_buffer.DRIVERS, "tools/partial_buffer.py")
@@ -110,4 +110,6 @@ def validate(observed):
 
 
 def exercise(compiler, root, work, run):
-    fixed_buffer.run_fixture(compiler, root, work, run, FIXTURE, corpus(), controls, imports=IMPORTS)
+    from tools import guard_program
+    fixed_buffer.run_fixture(compiler, root, work, run, FIXTURE, corpus(), controls, imports=IMPORTS,
+                             projection=guard_program.exercise)
