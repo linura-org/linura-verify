@@ -16,7 +16,7 @@ STANDARD = (True,) * 5
 NAMES = ("forward", "offsetLittle", "sizeLittle", "offsetChecked", "sizeChecked")
 PROBES = ((0, 0, 0), (1, 255, 256), (255, 0x12345678, 0x4321),
           (2, 2**32-1, 65535), (8, 2**32, 1), (9, 1, 65536), (10, 2**32, 65536))
-DRIVERS = ("lean/FieldWire.lean", "tools/field_wire.py")
+DRIVERS = ("lean/FieldWireKernel.lean", "lean/FieldWire.lean", "tools/field_wire.py")
 # The payload identity assertion is retained in every edited Rust scanner.
 VIEWS = b"""            let start = view.offset + 2;
             let end = start + view.payload.len();
@@ -121,7 +121,7 @@ def mutate(reports, records, flags):
 
 def prepare(files, terminal):
     receiver = a4.read_crate(native.ROOT / "profiles/field_wire")
-    require(set(receiver) == {"receiver.rs"}, "unexpected report reader")
+    require(set(receiver) == {"receiver.rs", "packet.rs", "binding.rs", "borrow.rs"}, "unexpected report reader")
     source = receiver["receiver.rs"]
     variants_by_flags = dict(variants(files["repeated.rs"]))
     require(len(set(variants_by_flags.values())) == 32, "duplicate report layout")
@@ -150,7 +150,8 @@ def prepare(files, terminal):
     lines = boundary_driver()
     link = linked_scanner.prepare(files, terminal["subject"])[-1]
     units = {path: (native.ROOT / path).read_bytes() for path in DRIVERS}
-    units.update(receiver=source, layouts=canonical([sha256(v).hexdigest() for v in variants_by_flags.values()]),
+    units.update(receiver=source, decoder=receiver["packet.rs"],
+                 layouts=canonical([sha256(v).hexdigest() for v in variants_by_flags.values()]),
                  linked=canonical(link), terminal=canonical(terminal), trials=trials, transcript=transcript,
                  framed=framed, lean=lean, rust=rust, driver=canonical(lines))
     for i, (_, edited, _) in enumerate(controls):
@@ -170,12 +171,17 @@ def validate(observed):
             and canonical(observed.get(terminal_wire.PHASE)) == canonical(terminal)
             and canonical(observed.get(linked_scanner.PHASE)) == units["linked"],
             "unbound scanner report")
+    from tools import field_binding
+    data = scan.corpus()[0]
+    expected = field_binding.prepare(files, scope, data, units["transcript"])[0]
+    require(canonical(observed.get(field_binding.PHASE)) == canonical(expected), "unbound scanner payloads")
 
 
-def exercise(files, terminal, work, stage, execute, run, data, transcript):
+def exercise(files, terminal, work, stage, build, execute, run, data, transcript):
     scope, units, controls, lines = prepare(files, terminal)
     with phase(PHASE, **scope):
         require(transcript == units["transcript"], "different report transcript")
+        build("FieldWireKernel")
         module = stage("FieldWire")
         staged = {module: units["lean/FieldWire.lean"], "field-wire.json": units["trials"],
                   "field-wire.bin": transcript, "field-packets.bin": units["framed"]}
@@ -194,9 +200,11 @@ def exercise(files, terminal, work, stage, execute, run, data, transcript):
                 require((rust / "__driver.rs").read_bytes() == "\n".join(driver).encode("ascii"),
                         "changed report driver")
 
+            (rust / "packet.rs").write_bytes(units["decoder"])
             check(units["receiver"].decode("ascii").split("\n"), units["rust"])
             require(all((rust / name).read_bytes() == staged[name]
                         for name in ("field-wire.bin", "field-packets.bin")), "changed receiver input")
+            require((rust / "packet.rs").read_bytes() == units["decoder"], "changed report decoder")
             check(lines, b"field boundaries checked\n")
             sources = {"sequences.bin": data, "field.rs": files["field.rs"], "sequence.rs": files["sequence.rs"]}
             for name, raw in sources.items():
@@ -207,3 +215,5 @@ def exercise(files, terminal, work, stage, execute, run, data, transcript):
                         "changed field control inputs")
         require(all((work / name).read_bytes() == raw for name, raw in staged.items())
                 and prepare(files, terminal)[0] == scope, "changed report inputs")
+    from tools import field_binding
+    field_binding.exercise(files, scope, data, transcript, work, stage, execute, run)

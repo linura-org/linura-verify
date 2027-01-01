@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import field_sequence as scan, field_wire as wire, linked_scanner, native  # noqa: E402
-from tools import result_patterns, terminal_wire  # noqa: E402
+from tools import field_binding, result_patterns, terminal_wire  # noqa: E402
 
 
 class ReportWire(unittest.TestCase):
@@ -20,6 +20,7 @@ class ReportWire(unittest.TestCase):
         cls.terminal = terminal_wire.prepare(files, details, packet, decisions)[-1]
         cls.link = linked_scanner.prepare(files, subject)[-1]
         cls.scope, cls.units, cls.controls, _ = wire.prepare(files, cls.terminal)
+        cls.payloads = field_binding.prepare(files, cls.scope, scan.corpus()[0], cls.units["transcript"])[0]
 
     def test_exact_recovered_values(self):
         decisions, probes, packets, reports = json.loads(self.units["lean"])
@@ -97,6 +98,9 @@ class ReportWire(unittest.TestCase):
 
     def test_mixed_measurements_do_not_validate(self):
         rows = {wire.PHASE: self.scope, linked_scanner.PHASE: self.link, terminal_wire.PHASE: self.terminal}
+        with self.assertRaisesRegex(ValueError, "unbound scanner payloads"):
+            wire.validate(rows)
+        rows[field_binding.PHASE] = self.payloads
         wire.validate(rows)
         for key in rows:
             with self.assertRaisesRegex(ValueError, "unbound scanner"):

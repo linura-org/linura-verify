@@ -123,7 +123,7 @@ def prepare(files, details, packet, decisions):
     return data, answers, lines, runs, scope
 
 
-def exercise(files, details, packet, decisions, work, stage, execute, run, data, transcript):
+def exercise(files, details, packet, decisions, work, stage, build, execute, run, data, transcript):
     submitted, expected, lines, runs, scope = prepare(files, details, packet, decisions)
     with phase(PHASE, **scope):
         require(sha256(data).hexdigest() == details["corpus"] and runs[0][1] == transcript,
@@ -150,7 +150,7 @@ def exercise(files, details, packet, decisions, work, stage, execute, run, data,
                         "changed terminal input")
         require(prepare(files, details, packet, decisions)[-1] == scope, "terminal subject changed")
     from tools import field_wire
-    field_wire.exercise(files, scope, work, stage, execute, run, data, transcript)
+    field_wire.exercise(files, scope, work, stage, build, execute, run, data, transcript)
 
 
 def validate(observed):
