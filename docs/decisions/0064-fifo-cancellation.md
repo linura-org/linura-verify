@@ -43,7 +43,8 @@ queue contents, including the distinction between refusal and an empty queue.
 The theorems range over the typed model. Replay samples finite schedules. The trace
 provider is trusted to report every attempt, event and actual turn faithfully. A
 fabricated withdrawal that erases both the turn and reply can be indistinguishable
-from a real one. The [controlled Rust run](0063-observed-queue.md) has no cancellation
-instrumentation. Multiple cancellations per call, pending calls, retries, fairness,
+from a real one. The [original Rust run](0063-observed-queue.md) has no cancellation
+instrumentation. A [separate worker experiment](0105-observed-cancellation.md)
+checks cancellation and the final queue on the same bounded implementation. Multiple cancellations per call, pending calls, retries, fairness,
 contention, weak memory and the implementation of an atomic turn remain open.
 This experiment grants no admission or release qualification.
