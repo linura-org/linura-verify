@@ -97,7 +97,7 @@ def exercise(root, work, run):
     with phase("e3.rust", cases=len(corpus), attempts=sum(map(len, corpus)), device=meter.device_id(inputs),
                program=replay.identity(inputs), input=sha256(data).hexdigest(),
                expected=sha256(expected).hexdigest(), stale=sha256(stale).hexdigest()):
-        meter.compare_rust(work, run, inputs, *RUST, "attempts.bin", data, expected, stale,
+        meter.compare_rust(root, work, run, inputs, *RUST, "attempts.bin", data, expected, stale,
                            b"a.tick < self.expires", b"self.tick < self.expires")
 
 

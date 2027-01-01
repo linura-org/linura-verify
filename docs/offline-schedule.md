@@ -19,6 +19,10 @@ source of structured timing data. Repository checks precede the native sample.
 | 7 | Parser, buffer, concurrency and persistence experiments | Separate jobs for each independent profile, including queue, FIFO, grid, meter and prefix log. |
 | 8 | Independent replay, recovery and integration checks | Join all workers before H1 and Q14. Release the entire build before [eight independent cold jobs](decisions/0101-cold-consumers.md). Keep the original-store recovery chain together. |
 
+The [three meter jobs](decisions/0149-meter-isolation.md) read the same
+staged arithmetic. Each writes its Rust inputs only in its own compiler
+directory, including the negative controls.
+
 ## Resource limits and failures
 
 Set `LINURA_VERIFY_JOBS` to 1, 2 or 3 (default 3). The coordinator limits

@@ -3,7 +3,7 @@
 from hashlib import sha256
 from pathlib import Path
 
-from tools import a1, native, replay
+from tools import a1, native, replay, storage
 from tools.benchmark import phase
 from tools.repository import require
 
@@ -61,15 +61,28 @@ def simulate(data, *, reset=True):
 
 
 def rust_inputs(root, files):
-    native.copy_inputs(root, files)
-    return {path: (root / path).read_bytes() for path in (*files, *FUNCTIONS)}
+    """Snapshot each job's Rust profile in memory. The shared stage is read-only here."""
+    names = (*files, *FUNCTIONS)
+    require(DEVICE in files and len({Path(p).name for p in names}) == len(names),
+            "missing or overlapping meter inputs")
+    inputs = {}
+    for name in names:
+        # Use the same staged arithmetic as the workspace build. Profile
+        # files enter only this job's private compiler directory, never root.
+        base = root if name in FUNCTIONS else native.ROOT
+        raw = storage.read_regular(base / name, native.MAX_PACKET, "meter source")
+        require(0 < len(raw) <= native.MAX_PACKET, "invalid meter source size")
+        inputs[name] = raw
+    require(all(storage.read_regular(native.ROOT / name, len(inputs[name]), "meter helper") == inputs[name]
+                for name in FUNCTIONS), "staged meter helper changed")
+    return inputs
 
 
 def device_id(inputs):
     return replay.identity({path: inputs[path] for path in (DEVICE, *FUNCTIONS)})
 
 
-def compare_rust(work, run, inputs, source, harness, corpus, data, expected, broken, rule, replacement):
+def compare_rust(root, work, run, inputs, source, harness, corpus, data, expected, broken, rule, replacement):
     """Run one reviewed source mutation and the original under both optimization levels."""
     unit = inputs[source]
     require(unit.count(rule) == 1 and broken != expected, "ineffective meter control")
@@ -79,16 +92,17 @@ def compare_rust(work, run, inputs, source, harness, corpus, data, expected, bro
     for name, raw in dependencies.items():
         (work / name).write_bytes(raw)
     driver = inputs[harness].decode("ascii").splitlines()
+    compiled_driver = "\n".join(driver).encode("ascii")
+    profiles = tuple(name for name in inputs if name not in FUNCTIONS)
     for code, result in ((unit, expected), (unit.replace(rule, replacement), broken)):
         module = work / Path(source).name
         module.write_bytes(code)
         debug, optimized = a1.rust_outputs(run, work, driver, len(result))
         require(debug == optimized == result, "meter observation mismatch")
-        require((work / corpus).read_bytes() == data and module.read_bytes() == code
-                and all((work / name).read_bytes() == raw for name, raw in dependencies.items()),
-                "meter input changed")
-    require(all((native.ROOT / name).read_bytes() == raw for name, raw in inputs.items()),
-            "meter checkout changed")
+        staged = dependencies | {corpus: data, module.name: code, "__driver.rs": compiled_driver}
+        require(all(storage.read_regular(work / name, len(raw), "meter input") == raw
+                    for name, raw in staged.items()), "meter input changed")
+        require(rust_inputs(root, profiles) == inputs, "meter checkout changed")
 
 
 def exercise(root, work, run):
@@ -100,5 +114,5 @@ def exercise(root, work, run):
     require(expected[:4] == b"\1\1\1\0" and broken[:4] == b"\1\1\1\1", "reset witness lost")
     with phase("e1.rust", frames=len(data) // 2, program=replay.identity(inputs), device=device_id(inputs),
                input=sha256(data).hexdigest(), expected=sha256(expected).hexdigest()):
-        compare_rust(work, run, inputs, *RUST, "frames.bin", data, expected, broken,
+        compare_rust(root, work, run, inputs, *RUST, "frames.bin", data, expected, broken,
                      b"(0, 0) => 0,", b"(0, 0) => self.0,")

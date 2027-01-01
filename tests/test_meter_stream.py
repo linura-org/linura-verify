@@ -70,10 +70,11 @@ class StreamTests(unittest.TestCase):
             self.assertEqual(end, (5, data[-1]) if len(data) % 2 else (4, 0))
 
     def test_changed_rust_results_and_inputs_fail(self):
-        def trial(outputs, *, drift=False):
+        def trial(outputs, *, drift=None):
             def simulate(run, work, lines, limit):
+                (work / "__driver.rs").write_bytes("\n".join(lines).encode("ascii"))
                 if drift:
-                    (work / "device.rs").write_bytes(b"substitution")
+                    (work / drift).write_bytes(b"substitution")
                 return next(outputs)
 
             with TemporaryDirectory() as tmp, patch.object(meter.a1, "rust_outputs", side_effect=simulate):
@@ -87,8 +88,9 @@ class StreamTests(unittest.TestCase):
                         [(expected, expected), (expected, expected)], [(expected, expected), (broken[:-2], broken)]):
             with self.assertRaisesRegex(ValueError, "meter observation mismatch"):
                 trial(iter(results))
-        with self.assertRaisesRegex(ValueError, "meter input changed"):
-            trial(iter([(expected, expected)]), drift=True)
+        for name in ("device.rs", "stream.rs", "chunks.bin", "__driver.rs", "credit.rs", "remaining.rs"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "meter input changed"):
+                trial(iter([(expected, expected)]), drift=name)
 
     def test_measurement_scope(self):
         packet, device = "1" * 64, "2" * 64
