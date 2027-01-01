@@ -93,6 +93,7 @@ def doctor(*, replay_only=False):
                  "tests/test_evidence.py", "tools/evidence.py", "tools/source_decision.py", "tests/test_source_decision.py",
                  "tools/portable_bundle.py", "tools/portable_checks.py", "tests/test_portable_bundle.py",
                  "contracts/source-cases.json", "contracts/evidence-v1.schema.json",
+                 "tools/composition_coverage.py", "tests/test_composition_coverage.py",
                  "tools/proof_coverage.py", "lean/ProofCoverageTests.lean", "tests/test_proof_coverage.py",
                  "tools/meter_stream.py", "lean/MeterStream.lean", "tests/test_meter_stream.py",
                  "profiles/meter/stream.rs", "profiles/meter/chunks.rs",
