@@ -1,10 +1,10 @@
-"""Checked source correspondence for the A9 shared-view fixture."""
+"""Source locations for the checked A9 program and its indexed-effect controls."""
 
-from __future__ import annotations
+from hashlib import sha256
 
-import hashlib
-from pathlib import PurePosixPath
-from typing import Any
+from tools import r0
+from tools.evidence import canonical
+from tools.repository import require
 
 FORMAT = "linura-verify.shared-source-map/v1"
 SOURCE = "profiles/borrow/views.rs"
@@ -22,67 +22,57 @@ _NEEDLES = (
 )
 
 
-def _fail(message: str) -> None:
-    raise ValueError(message)
+def map_source(path, data):
+    """Use the same bounded parser that supplies programs to Lean."""
+    from tools import view_program
 
-
-def _location(text: str, offset: int) -> tuple[int, int]:
-    line = text.count("\n", 0, offset) + 1
-    previous = text.rfind("\n", 0, offset)
-    return line, offset - previous
-
-
-def map_source(path: str, data: bytes) -> dict[str, Any]:
-    if path != SOURCE or PurePosixPath(path).name != "views.rs":
-        _fail("unexpected shared source path")
-    if type(data) is not bytes or not data:
-        _fail("empty shared source")
+    require(type(path) is str and path == SOURCE and type(data) is bytes
+            and 0 < len(data) <= r0.MAX_SOURCE and data.isascii()
+            and b"\r" not in data and data.endswith(b"\n"), "invalid shared source")
+    parser = view_program.Parser(data)
     try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError as error:
-        _fail(f"shared source is not UTF-8: {error}")
-    if "\r" in text:
-        _fail("shared source must use LF line endings")
-    rows = []
-    for label, needle in _NEEDLES:
-        positions = [pos for pos in range(len(text)) if text.startswith(needle, pos)]
-        if len(positions) != 1:
-            _fail(f"{label} source occurrence is not unique")
-        line, column = _location(text, positions[0])
-        rows.append((label, line, column))
-    lines = {label: line for label, line, _ in rows}
-    if not lines["acquire_signature"] < lines["checked_extent"] < lines["acquire_slice"]:
-        _fail("acquisition does not check extent before slicing")
-    if not lines["subloan_method"] < lines["read_method"] < lines["release_method"]:
-        _fail("loan methods are not ordered")
-    if not lines["update_signature"] < lines["update_get_mut"] < lines["update_assign"]:
-        _fail("mutable update is not checked before assignment")
-    return {
-        "format": FORMAT,
-        "path": path,
-        "source_sha256": hashlib.sha256(data).hexdigest(),
-        "spans": tuple(rows),
-    }
+        program = parser.extract()
+    except r0.SourceError as error:
+        raise ValueError("outside checked shared source") from error
+    require(tuple(parser.sites) == tuple(label for label, _ in _NEEDLES), "incomplete shared source occurrence")
+    # Only the actual primary fixture supplies the two indexed operands.
+    # All control programs, including the paired mutation, still receive
+    # their own decision from ViewProgram.accepts.
+    require(program["indexedRead"] and program["indexedWrite"], "unchecked shared indices")
+    spans = []
+    for label, spelling in _NEEDLES:
+        offset = parser.sites[label]
+        code = spelling.encode("ascii")
+        require(data.startswith(code, offset) and data.count(code) == 1, "changed shared source occurrence")
+        line = 1 + data.count(b"\n", 0, offset)
+        column = offset - data.rfind(b"\n", 0, offset)
+        spans.append((label, line, column))
+    return dict(format=FORMAT, path=path, source_sha256=sha256(data).hexdigest(),
+                spans=spans, program=program, indices=parser.indices)
 
 
-def validate(record: Any, path: str, data: bytes) -> bool:
-    if record != map_source(path, data):
-        _fail("shared source map is stale")
+def validate(record, path, data):
+    require(canonical(record) == canonical(map_source(path, data)), "shared source map is stale")
     return True
 
 
-def mutations(data: bytes) -> tuple[bytes, ...]:
-    text = map_source(SOURCE, data)
+def coupled(data):
+    """Keep both operations well-typed but send them to the same wrong byte."""
+    record = map_source(SOURCE, data)
+    (read, read_end), (write, write_end) = record["indices"]
+    require(0 < read < read_end < write < write_end < len(data), "wrong shared operand order")
+    return data[:read] + b"0" + data[read_end:write] + b"0" + data[write_end:]
+
+
+def mutations(data):
+    map_source(SOURCE, data)
     edits = (
-        ("let end = start.checked_add(count)?;", "let end = start + count;"),
-        ("owner.get(start..end).map(Loan)", "owner.get(start..end).map(|_| Loan(&[]))"),
-        ("*slot = value;", "let _ = value;"),
+        (b"let end = start.checked_add(count)?;", b"let end = start + count;"),
+        (b"owner.get(start..end).map(Loan)", b"owner.get(start..end).map(|_| Loan(&[]))"),
+        (b"*slot = value;", b"let _ = value;"),
     )
     out = []
-    raw = data.decode("utf-8")
     for old, new in edits:
-        if raw.count(old) != 1:
-            _fail("shared mutation site is not unique")
-        out.append(raw.replace(old, new, 1).encode("utf-8"))
+        require(data.count(old) == 1, "shared mutation site is not unique")
+        out.append(data.replace(old, new, 1))
     return tuple(out)
-

@@ -4,7 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools import a1, native, replay, sequence_program, shared_views, span_reborrow
+from tools import a1, native, replay, sequence_program, shared_view_source_map, shared_views, span_reborrow
 from tools.benchmark import phase
 from tools.evidence import canonical
 from tools.repository import require
@@ -42,50 +42,74 @@ class Parser(sequence_program.Parser):
             self.fail("unknown view return")
         return self.take()[0] == "true"
 
+    def mark(self, label):
+        require(label not in self.sites, "duplicate shared location")
+        self.sites[label] = self.tokens[self.index][1]
+
+    def index_argument(self, name):
+        self.indices.append(self.tokens[self.index][1:])
+        return self.selected(name)
+
     def extract(self):
-        self.words("""
-            # ! [ forbid ( unsafe_code ) ] pub struct Loan < ' a > ( & ' a [ u8 ] ) ;
-            pub fn acquire (
-        """)
+        self.sites, self.indices = {}, []
+        self.words("# ! [ forbid ( unsafe_code ) ]")
+        self.mark("loan_type")
+        self.words("pub struct Loan < ' a > ( & ' a [ u8 ] ) ;")
+        self.mark("acquire_signature")
+        self.words("pub fn acquire (")
         owner = self.fresh()
         self.words(": & [ u8 ] ,")
         self.params(owner)
+        self.mark("checked_extent")
         self.take("let")
         end = self.fresh(owner, *self.args)
         self.take("=")
         left = self.arg()
         self.words(". checked_add (")
         right = self.arg()
-        self.words(f") ? ; {owner} . get (")
+        self.words(") ? ;")
+        self.mark("acquire_slice")
+        self.words(f"{owner} . get (")
         start = self.arg()
         self.words(f".. {end} ) . map ( Loan ) }} impl Loan < ' _ > {{")
         while self.word.startswith("///"):
             self.take()
+        self.mark("subloan_method")
         self.words("pub fn subloan ( & self ,")
         self.params()
         self.words("acquire ( self . 0 ,")
         child_start = self.arg()
         self.take(",")
         child_count = self.arg()
-        self.words(") } pub fn read ( & self ,")
+        self.words(") }")
+        self.mark("read_method")
+        self.words("pub fn read ( & self ,")
         position = self.fresh()
         self.words(": usize ) -> Option < u8 > { self . 0 . get (")
-        indexed = self.selected(position)
-        self.words(") . copied ( ) } pub fn release (")
+        indexed = self.index_argument(position)
+        self.words(") . copied ( ) }")
+        self.mark("release_method")
+        self.words("pub fn release (")
         consume = self.word == "self"
         if not consume:
             self.take("&")
-        self.words("self ) { } } pub fn update (")
+        self.words("self ) { } }")
+        self.mark("update_signature")
+        self.words("pub fn update (")
         target = self.fresh()
         self.words(": & mut [ u8 ] ,")
         index = self.fresh(target)
         self.words(": usize ,")
         value = self.fresh(target, index)
-        self.words(": u8 ) -> bool { if let Some (")
+        self.words(": u8 ) -> bool {")
+        self.mark("update_get_mut")
+        self.words("if let Some (")
         slot = self.fresh(target, index, value)
         self.words(f") = {target} . get_mut (")
-        write_index = self.selected(index)
-        self.words(f") {{ * {slot} =")
+        write_index = self.index_argument(index)
+        self.words(") {")
+        self.mark("update_assign")
+        self.words(f"* {slot} =")
         write_value = self.selected(value)
         self.take(";")
         success = self.boolean()
@@ -119,11 +143,12 @@ def trials(source):
     yield edit(b"true", b"false"), False
     yield edit(b"false", b"true"), False
     yield edit(b"release(self)", b"release(&self)"), False
+    yield shared_view_source_map.coupled(source), False
 
 
 def prepare(inputs, scoped, flat):
     codes, answers = zip(*trials(inputs["views.rs"]))
-    require(len(set(codes)) == len(codes) == 14, "duplicate or missing shared view trial")
+    require(len(set(codes)) == len(codes) == 15, "duplicate or missing shared view trial")
     packet = canonical([Parser(code).extract() for code in codes])
     require(len(packet) <= native.MAX_PACKET, "oversized view program packet")
     expected = canonical(answers)
@@ -146,14 +171,17 @@ def compare(run, env, work, codes):
         lines.append(f"mod v{i};")
     driver = (native.ROOT / "tools/view_cases.rs").read_text("ascii")
     debug, optimized = a1.rust_outputs(run, work, lines + driver.splitlines(), 1024)
-    require(debug == optimized == b"14 view controls\n" and
+    require((work / "__driver.rs").read_bytes() == "\n".join(lines + driver.splitlines()).encode("ascii"),
+            "changed view control driver")
+    require(debug == optimized == b"15 view controls\n" and
             all((work / f"v{i}.rs").read_bytes() == code for i, code in enumerate(codes)),
             "changed view witnesses")
     # The same use after release refused by the real implementation must compile
     # when only the receiver changes to a borrow. Ordinary byte traces miss this.
-    (work / "views.rs").write_bytes(codes[-1])
+    borrowed = codes[13]
+    (work / "views.rs").write_bytes(borrowed)
     shared_views.compile_cases(work, env, {"valid": shared_views.CONTROLS["E0382"]}, shared_views.rejection)
-    require((work / "views.rs").read_bytes() == codes[-1], "changed nonconsuming receiver")
+    require((work / "views.rs").read_bytes() == borrowed, "changed nonconsuming receiver")
 
 
 def exercise(inputs, scoped, work, stage, execute, run, env):

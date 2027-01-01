@@ -25,11 +25,12 @@ class Projection(unittest.TestCase):
         mutations = [{}, dict(lhs="count", rhs="start"), {}, dict(rhs="start"), dict(lhs="count"),
                      dict(beginAt="zero"), dict(childStart="zero"), dict(childCount="start"),
                      dict(indexedRead=False), dict(indexedWrite=False), dict(useValue=False),
-                     dict(onSuccess=False), dict(onFailure=True), dict(consume=False)]
-        self.assertEqual(len(set(self.codes)), 14)
+                     dict(onSuccess=False), dict(onFailure=True), dict(consume=False),
+                     dict(indexedRead=False, indexedWrite=False)]
+        self.assertEqual(len(set(self.codes)), 15)
         self.assertEqual(self.packet, canonical([baseline | m for m in mutations]))
-        self.assertEqual(self.expected, canonical([True] * 3 + [False] * 11))
-        self.assertEqual(self.codes[-1], self.source.replace(b"release(self)", b"release(&self)"))
+        self.assertEqual(self.expected, canonical([True] * 3 + [False] * 12))
+        self.assertEqual(self.codes[13], self.source.replace(b"release(self)", b"release(&self)"))
 
     def test_names_resolve_in_the_method_where_they_are_bound(self):
         source = self.source.replace(b"start", b"from").replace(b"count", b"width")
@@ -63,12 +64,14 @@ class Projection(unittest.TestCase):
         nested = dict.fromkeys(span_reborrow.PHASES, self.nested)
         observed = flat | nested | {view.PHASE: self.details}
         view.validate(observed)
+        self.assertEqual((self.details["accepted"], self.details["refused"]), (3, 12))
         for key in observed:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 view.validate(observed | {key: None})
         for key, data in (("borrow.model", dict(self.flat, subject="1" * 64)),
                           ("reborrow.rust", dict(self.nested, trials=True)),
-                          (view.PHASE, dict(self.details, refused=10))):
+                          (view.PHASE, dict(self.details, refused=10)),
+                          (view.PHASE, dict(self.details, refused=11))):
             self.assertIn(key, observed)
             with self.subTest(key=key), self.assertRaises(ValueError):
                 view.validate(observed | {key: data})
