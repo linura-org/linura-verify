@@ -295,6 +295,8 @@ def validate_run(record, *, live=True):
     span_reborrow.validate(observed)
     from tools import view_program
     view_program.validate(observed)
+    from tools import reborrow_source_map
+    reborrow_source_map.validate(observed)
     from tools import buffer_allocation
     buffer_allocation.validate(observed)
     buffer_allocation.validate_meter(observed)
