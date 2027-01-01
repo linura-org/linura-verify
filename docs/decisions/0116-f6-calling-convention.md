@@ -7,6 +7,16 @@ result. The audit binds the three reviewed leaf images to volatile return lanes
 AL and DL, preserved registers including BL, the immutable return location and
 the eight-byte stack advance. It checks every ordered byte pair for each leaf.
 
+Use the [F6 state](../../lean/F6.lean) and [private convention](0071-native-leaves.md).
+The modeled RET loads RIP from the immutable word at entry RSP and
+advances RSP by eight. The campaign uses different entry and return
+addresses. It checks the original return word, the final RIP, all six
+upper 56-bit portions of RAX, RBX, RCX, RDX, RDI and RSI, and the saved
+BL, DIL, SIL, RBP and R8 through R15. The upper portions use distinct
+nonzero values so swaps and truncations are observable. The exhaustive
+input domain covers the two operand bytes with this fixed caller state.
+The separate Lean proof covers arbitrary ready caller states.
+
 The original images must preserve every saved register. A same-length image
 that changes only the final scratch write to a BL write must retain the same
 arithmetic return while being rejected by the saved-register audit. The changed

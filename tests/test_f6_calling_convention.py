@@ -70,6 +70,47 @@ class CallingConventionTests(unittest.TestCase):
                     convention._audit_state(before, bad, changed=changed)
                 self.assertNotIsInstance(caught.exception, convention.SavedByteClobber)
 
+    def test_ret_uses_the_immutable_entry_stack_word(self):
+        before = convention.initial(3, 5)
+        self.assertNotEqual(before["return_pc"], before["rip"])
+        self.assertEqual(before["rsp"] % 8, 0)
+        self.assertLess(before["rsp"] + 8, 2**64)
+        self.assertLessEqual(before["rip"] + f6.LIMIT, 2**64)
+        self.assertIn("return_pc", convention.SAVED)
+        for target in (0, before["return_pc"], 2**64 - 1):
+            entry = before | {"return_pc": target}
+            result = convention._execute(f6.decode(b"\xc3"), entry)
+            self.assertEqual(result["rip"], target)
+            self.assertEqual(result["rsp"], before["rsp"] + 8)
+            self.assertEqual(result["return_pc"], target)
+            convention._audit_state(entry, result)
+            for change in ({"rip": entry["rip"]}, {"return_pc": target ^ 1},
+                           {"return_pc": target ^ 1, "rip": target ^ 1}, {"rsp": entry["rsp"]}):
+                with self.assertRaises(ValueError):
+                    convention._audit_state(entry, result | change)
+
+    def test_each_upper_portion_survives_byte_writes_and_clobber_controls(self):
+        upper = ("rax_upper", "rbx_upper", "rcx_upper", "rdx_upper", "rdi_upper", "rsi_upper")
+        self.assertEqual(convention.UPPER, upper)
+        self.assertTrue(set(upper).issubset(convention.SAVED))
+        before = convention.initial(255, 1)
+        self.assertEqual(len({before[k] for k in upper}), 6)
+        self.assertTrue(all(0 < before[k] < 2**56 for k in upper))
+        for name in f6.ENTRIES:
+            image = f6.lower(f6.leaf(name))
+            for changed, code in ((False, image), (True, f6.clobber(image))):
+                after = convention.execute(code, 255, 1)
+                self.assertEqual(after["rip"], before["return_pc"])
+                self.assertEqual(after["return_pc"], before["return_pc"])
+                self.assertEqual(after["rsp"], before["rsp"] + 8)
+                for key in upper:
+                    self.assertEqual(after[key], before[key])
+                    for bit in (0, 55):
+                        bad = after | {key: after[key] ^ (1 << bit)}
+                        with self.assertRaisesRegex(ValueError, key) as caught:
+                            convention._audit_state(before, bad, changed=changed)
+                        self.assertNotIsInstance(caught.exception, convention.SavedByteClobber)
+
     def test_bad_operands_and_incomplete_campaign_fail_closed(self):
         with self.assertRaises(ValueError):
             convention.initial(256, 0)

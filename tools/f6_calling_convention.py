@@ -3,7 +3,11 @@
 from tools import f6
 from tools.repository import require
 
-SAVED = ("bl", "dil", "sil", "rbp", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15")
+# F6.Saved.upper lists bits 8..63 in this order. A byte write must leave
+# the whole corresponding upper portion intact, including for volatile lanes.
+UPPER = ("rax_upper", "rbx_upper", "rcx_upper", "rdx_upper", "rdi_upper", "rsi_upper")
+SAVED = ("bl", "dil", "sil", "rbp", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15",
+         *UPPER, "return_pc")
 VOLATILE = ("al", "cl", "dl")
 RETURNS = ("al", "dl")
 STACK_STEP = 8
@@ -13,7 +17,9 @@ def initial(x, y):
     require(type(x) is int and type(y) is int and 0 <= x < 256 and 0 <= y < 256, "invalid F6 operands")
     return dict(al=251, cl=253, dl=255, bl=37, dil=x, sil=y,
                 rbp=41, r8=42, r9=43, r10=44, r11=45, r12=46, r13=47, r14=48, r15=49,
-                rsp=4096, rip=8192)
+                rax_upper=0x80000000000001, rbx_upper=0x80000000000002, rcx_upper=0x80000000000003,
+                rdx_upper=0x80000000000004, rdi_upper=0x80000000000005, rsi_upper=0x80000000000006,
+                rsp=4096, rip=8192, return_pc=12288)
 
 
 def execute(image, x, y):
@@ -45,6 +51,9 @@ def _execute(ops, before):
             state["bl"] = 0
         else:
             raise ValueError("unsupported F6 operation")
+    # The decoder has consumed the sole terminal RET. The immutable
+    # entry stack word is independent of the address of the leaf.
+    state["rip"] = state["return_pc"]
     state["rsp"] += STACK_STEP
     return state
 
@@ -60,12 +69,14 @@ def audit(image, x, y, *, changed=False):
 
 def _audit_state(before, after, *, changed=False):
     require(type(changed) is bool, "invalid audit mode")
-    require(after["rsp"] == before["rsp"] + STACK_STEP and after["rip"] == before["rip"],
+    require(after["rsp"] == before["rsp"] + STACK_STEP and after["rip"] == before["return_pc"],
             "return state changed")
     require(all(type(after[k]) is int and 0 <= after[k] < 256 for k in RETURNS), "invalid return lane")
     for name in SAVED:
         if name != "bl":
-            require(after[name] == before[name], f"preserved register changed: {name}")
+            require(type(after[name]) is int and after[name] == before[name],
+                    f"preserved state changed: {name}")
+    require(type(after["bl"]) is int and 0 <= after["bl"] < 256, "invalid saved byte")
     if changed:
         require(after["bl"] == 0 and before["bl"] != 0, "clobber control ineffective")
     elif after["bl"] != before["bl"]:
