@@ -3,6 +3,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import f6, f6_calling_convention as convention  # noqa: E402
@@ -24,6 +25,50 @@ class CallingConventionTests(unittest.TestCase):
             returned, saved = convention.audit(image, 6, 2, changed=True)
             self.assertEqual(returned, f6.interpret(f6.decode(image), 6, 2)[:2])
             self.assertNotEqual(saved[0], convention.initial(6, 2)["bl"])
+
+    def test_complete_domain_and_saved_byte_control(self):
+        counts = convention.campaign()
+        self.assertEqual(counts, {"add": 65536, "sub": 65536, "wrap": 65536})
+        self.assertEqual(sum(counts.values()), f6.PAIRS)
+        self.assertEqual(f6.PAIRS, 196608)
+
+    def test_incomplete_or_duplicate_domain_is_rejected(self):
+        for entries in (("add", "sub"), ("add", "sub", "sub")):
+            with patch.object(f6, "ENTRIES", entries), self.assertRaisesRegex(ValueError, "domain"):
+                convention.campaign()
+        with patch.object(f6, "PAIRS", 65536), self.assertRaisesRegex(ValueError, "domain"):
+            convention.campaign()
+        with patch.object(convention, "range", return_value=(0,), create=True):
+            with self.assertRaisesRegex(ValueError, "incomplete convention leaf"):
+                convention.campaign()
+        with patch.object(convention, "range", return_value=(0,) * 256, create=True):
+            with self.assertRaisesRegex(ValueError, "out-of-order convention pair"):
+                convention.campaign()
+
+    def test_other_failures_cannot_stand_in_for_the_saved_byte(self):
+        image = f6.lower(f6.leaf("add"))
+        ops = f6.decode(image)
+        control = f6.decode(f6.clobber(image))
+        with self.assertRaisesRegex(ValueError, "not detected"):
+            convention._check_pair(ops, ops, 255, 1)
+        # Faulting add returns raw AL=0, DL=1. Replace one lane at a time
+        # while retaining the BL clobber and a valid instruction stream.
+        for extra in ("left", "zero"):
+            with self.assertRaisesRegex(ValueError, "clobber changed reply"):
+                convention._check_pair(ops, [*control, extra], 255, 1)
+        with patch.object(f6, "clobber", return_value=image):
+            with self.assertRaisesRegex(ValueError, "wrong clobber image"):
+                convention.campaign()
+        before = convention.initial(6, 2)
+        after = convention.execute(f6.clobber(image), 6, 2)
+        with self.assertRaises(convention.SavedByteClobber):
+            convention._audit_state(before, after)
+        for key in ("rip", "rsp", *convention.SAVED[1:]):
+            bad = after | {key: after[key] + 1}
+            for changed in (True, False):
+                with self.assertRaises(ValueError) as caught:
+                    convention._audit_state(before, bad, changed=changed)
+                self.assertNotIsInstance(caught.exception, convention.SavedByteClobber)
 
     def test_bad_operands_and_incomplete_campaign_fail_closed(self):
         with self.assertRaises(ValueError):

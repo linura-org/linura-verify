@@ -13,6 +13,16 @@ arithmetic return while being rejected by the saved-register audit. The changed
 image is then accepted only as a checked counterexample, never as a valid
 caller contract.
 
+The [normal test suite](../../tests/test_f6_calling_convention.py) runs the
+[full campaign](../../tools/f6_calling_convention.py). The shared F6 count
+already includes all three leaves. Enumerate 65,536 ordered pairs per leaf
+and retain only the three counts after all 196,608 comparisons succeed.
+Decode each image once. For every input compare both raw return bytes with
+the F6 interpreter and with the corresponding control, including faulting
+inputs. Only a BL preservation failure counts as the expected rejection.
+A changed reply, another register change, a bad return state or missing
+coverage fails the campaign.
+
 ## Scope and limits
 
 This remains a private modeled convention. It makes no System V ABI, object
