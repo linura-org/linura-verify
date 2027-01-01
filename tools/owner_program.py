@@ -102,7 +102,8 @@ def prepare(source, subject):
     require(len(packet) <= native.MAX_PACKET, "oversized owner program packet")
     expected = canonical(answers)
     inputs = {path: (native.ROOT / path).read_bytes() for path in
-              ("lean/OwnerProgram.lean", "tools/owner_program.py", "tools/buffer_program.py", "tools/r0.py")}
+              ("lean/OwnerProgram.lean", "lean/OwnerKernel.lean", "tools/owner_program.py",
+               "tools/buffer_program.py", "tools/r0.py")}
     inputs.update(owner=canonical(subject), packet=packet, result=expected,
                   codes=canonical([sha256(code).hexdigest() for code in codes]))
     return codes, packet, expected, dict(subject=subject, projection=replay.identity(inputs),

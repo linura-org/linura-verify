@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 
 from tools import a1, a4, fixed_buffer, native, replay, trust
+from tools import unsafe_allocator_map as meter
 from tools.benchmark import comparable, phase
 from tools.evidence import canonical
 from tools.repository import require
@@ -94,18 +95,33 @@ def validate(observed):
             "inconsistent allocation measurements")
 
 
-def exercise(work, run):
+def prepare():
     profiles = native.ROOT / "profiles"
     files = sources(profiles / "allocation")
     buffer = fixed_buffer.sources(profiles / "buffer")
     inputs = {path: (native.ROOT / path).read_bytes()
-              for path in (*fixed_buffer.DRIVERS, "tools/buffer_allocation.py")}
+              for path in (*fixed_buffer.DRIVERS, "tools/buffer_allocation.py", "tools/unsafe_allocator_map.py")}
     settings = canonical([native.HOST, native.rust_pin(), "2024", [0, 3], True, "unwind"])
     data, answer, changed = corpus()
     scope = dict(subject=replay.identity(dict(inputs, **buffer, **files, context=settings)),
                  corpus=sha256(data).hexdigest(), expected=sha256(answer).hexdigest(),
                  control=sha256(changed).hexdigest(), **COUNTS)
+    return files, buffer, inputs, data, answer, changed, scope
+
+
+def validate_meter(observed):
+    files, *_, scope = prepare()
+    expected = meter.prepare(files, scope["subject"])[-1]
+    require(all(comparable(observed.get(name)) == comparable(scope) for name in PHASES)
+            and comparable(observed.get(meter.PHASE)) == comparable(expected),
+            "missing or stale allocation meter evidence")
+
+
+def exercise(work, run, *, compiler, root):
+    profiles = native.ROOT / "profiles"
+    files, buffer, inputs, data, answer, changed, scope = prepare()
     work.mkdir()
+    table = meter.exercise(compiler, root, work, files, scope["subject"])
     harness = files["trial.rs"].decode("ascii").splitlines()
     staged = {"pushes.bin": data, "meter.rs": files["meter.rs"]}
     for name, value in staged.items():
@@ -117,6 +133,8 @@ def exercise(work, run):
             debug, optimized = a1.rust_outputs(run, work, harness, len(expected))
             compare(debug, expected, label, 0)
             compare(optimized, expected, label, 3)
+            for result in (debug, optimized):
+                meter.verify_windows(result, label == "allocation.control", table)
             units = {**staged, "fixed.rs": code, "__driver.rs": "\n".join(harness).encode("ascii")}
             require(all((work / name).read_bytes() == value for name, value in units.items()),
                     "allocation inputs changed")
