@@ -181,8 +181,8 @@ def distribution(values):
     return dict(count=len(values), **benchmark.distribution(values)) if values else dict(count=0, median=None, p95=None)
 
 
-def window(end, landings, pushes, by_ref):
-    start = end - DAY
+def window(end, landings, pushes, by_ref, *, span=DAY):
+    start = end - span
     rows, elapsed = [], defaultdict(list)
     for i, row in enumerate(landings):
         merged, sha = row["merged"], row["sha"]
@@ -245,32 +245,41 @@ def summarize(data, tip, end, days, commits):
     landings = chain(data["pulls"], commits, tip, start, end)
     pushes, by_ref = index_runs(data["runs"], landings, start, end)
     windows = [window(start + i * DAY, landings, pushes, by_ref) for i in range(1, days + 1)]
+    if "pipeline" in data:
+        from tools import pipeline
+
+        return pipeline.summarize(data, tip, start, end, landings, pushes, by_ref, windows)
     return dict(format="linura-verify.throughput/v1", diagnostic_only=True, repository=REPO, main=tip,
                 windows=windows, targets=[dict(per_day=goal, required_mean_interval_s=DAY//goal,
                                               windows_reaching_guarded_count=sum(w["guarded"] >= goal for w in windows))
                                           for goal in TARGETS])
 
 
-def load(directory):
+def load(directory, *, detailed=False):
     def read(name):
         data = storage.read_regular(directory / (name + ".json"), LIMIT, "throughput input")
         require(len(data) <= LIMIT, "oversized throughput input")
         repository.scan_json(data, max_depth=16, max_string=65536, ascii_only=False)
         return repository.parse_json(data.decode("utf-8"), name, integer_only=True)
-    return {name: read(name) for name in ("repo", "branches", "workflows", "pulls", "runs")}
+    names = ("repo", "branches", "workflows", "pulls", "runs")
+    return {name: read(name) for name in (names + ("pipeline",) if detailed else names)}
 
 
 def main(argv):
+    detailed = argv[:1] == ["--pipeline"]
+    if detailed:
+        argv = argv[1:]
     if len(argv) != 4:
-        print("usage: throughput.py MAIN_SHA END_UTC DAYS DIRECTORY", file=sys.stderr)
+        print("usage: throughput.py [--pipeline] MAIN_SHA END_UTC DAYS DIRECTORY", file=sys.stderr)
         return 2
     try:
         tip, end, days, folder = argv
         require(re.fullmatch("[1-7]", days), "invalid day count")
         directory = Path(folder).absolute()
-        data = load(directory)
+        data = load(directory, detailed=detailed)
         result = summarize(data, tip, end, int(days), history(tip))
-        require(benchmark.comparable(load(directory)) == benchmark.comparable(data), "exports changed while reading")
+        again = load(directory, detailed=detailed)
+        require(benchmark.comparable(again) == benchmark.comparable(data), "exports changed while reading")
     except (ValueError, OSError, RuntimeError, OverflowError, subprocess.SubprocessError):
         print("Incomplete, ambiguous or inconsistent throughput inputs", file=sys.stderr)
         return 2
