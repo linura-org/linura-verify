@@ -246,6 +246,8 @@ def validate_run(record, *, live=True):
     owned_buffer.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
+    from tools import buffer_adequacy
+    buffer_adequacy.validate(observed)
     from tools import buffer_program
     buffer_program.validate(observed)
     from tools import spec_mutations
