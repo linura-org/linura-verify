@@ -3,7 +3,7 @@
 from collections import Counter, defaultdict
 import re
 
-from tools import identifiers, native, repository, throughput
+from tools import identifiers, native, repository, review_guard, throughput
 from tools.pipeline_timing import stats
 from tools.repository import require
 from tools.throughput import DAY, oid, positive, stamp, utc
@@ -73,7 +73,57 @@ def changes(landed):
     return tree, dict(result)
 
 
-def exact(record, row, tree, selected, timing, comments, proposals):
+def review_event(review, row, times, seen):
+    """Match exactly one historical or current I16 output, never a partial upgrade."""
+    common = ("diagnostic_only", "pr", "head", "base", "comment", "updated_at")
+    legacy = type(review) is dict and set(review) == set(common)
+    if not legacy:
+        fields(review, *common, "created_at", "last_edited_at", "completed_at",
+               "trigger_id", "triggered_at", "trigger", "displayed_at", "separate_update")
+    require(review["diagnostic_only"] is True and positive(review["pr"]) and review["pr"] == row["number"]
+            and review["head"] == row["head"] and review["base"] == row["parent"]
+            and positive(review["comment"])
+            and {"final_review_start", "final_review_complete", "merge_start"} <= times.keys(),
+            "unmatched final review")
+    start, end, merge = times["final_review_start"], times["final_review_complete"], times["merge_start"]
+    updated = stamp(review["updated_at"])
+    require(end <= merge and stamp(row["pr_updated_at"]) <= merge, "checks after merge start")
+    summary = ("comment", review["comment"])
+    require(summary not in seen, "reused review comment")
+    if legacy:
+        # The old diagnostic required object update and publication to coincide.
+        require(start <= updated <= end, "unmatched final review")
+    else:
+        require(review["trigger"] in ("ready", "request") and positive(review["trigger_id"]),
+                "invalid review trigger")
+        # A request is an issue comment. Readiness IDs belong to the issue event namespace.
+        trigger = ("ready" if review["trigger"] == "ready" else "comment", review["trigger_id"])
+        require(trigger != summary and trigger not in seen, "reused review trigger")
+        require(stamp(review["triggered_at"]) == start < end == stamp(review["completed_at"])
+                and end <= updated <= merge and review["separate_update"] is (end != updated),
+                "inconsistent review publication")
+        created = stamp(review["created_at"])
+        require(stamp(row["opened_at"]) <= created <= end and created != start, "invalid comment creation")
+        if review["last_edited_at"] is None:
+            require(created == end == updated, "inconsistent unedited summary")
+        else:
+            # Even a reused summary must have room for a distinct post-trigger
+            # running version before completion at whole-second precision.
+            require(created < end == stamp(review["last_edited_at"]) and start + 1 < end,
+                    "inconsistent edited summary")
+        clocks = review["displayed_at"]
+        require(type(clocks) is dict and clocks.keys() <= {"code_review", "security_review"},
+                "unknown review display")
+        for raw in clocks.values():
+            require(type(raw) is str, "invalid review display")
+            second, _ = review_guard.display_time(raw)
+            require(review_guard.timestamp(review["triggered_at"]) < second
+                    <= review_guard.timestamp(review["completed_at"]), "inconsistent review display")
+        seen.add(trigger)
+    seen.add(summary)
+
+
+def exact(record, row, tree, selected, timing, review_ids, proposals):
     """Cross-check a collector's proposal and I16 observation against the landed history."""
     fields(record, "pr_run", "push_run", "proposal", "review", "checkouts")
     pr, main = record["pr_run"], record["push_run"]
@@ -98,16 +148,7 @@ def exact(record, row, tree, selected, timing, comments, proposals):
         require(positive(pin["job"]) and oid(pin["sha"]) and pins.pop(pin["job"], None) == pin["sha"]
                 and pin["tree"] == tree, "unmatched checkout")
     require(not pins, "incomplete checkout observations")
-    fields(review, "diagnostic_only", "pr", "head", "base", "comment", "updated_at")
-    when = stamp(review["updated_at"])
-    times = timing.get("times", {})
-    require(review["diagnostic_only"] is True and positive(review["pr"]) and review["pr"] == row["number"]
-            and review["head"] == row["head"] and review["base"] == row["parent"]
-            and positive(review["comment"]) and review["comment"] not in comments
-            and "final_review_complete" in times and times["final_review_start"] <= when
-            <= times["final_review_complete"] <= times["merge_start"]
-            and stamp(row["pr_updated_at"]) <= times["merge_start"], "unmatched final review")
-    comments.add(review["comment"])
+    review_event(review, row, timing.get("times", {}), review_ids)
     proposals.add(proposal["sha"])
     return sum(job["service_s"] for run in (pr, main) for job in selected[run]["jobs"])
 
@@ -123,7 +164,7 @@ def landings(entries, rows, selected, timed):
     totals, sizes, trees = defaultdict(Counter), defaultdict(list), {}
     kinds, coverage, services = Counter(), {}, {}
     observations = defaultdict(list)
-    comments, proposals = set(), set()
+    review_ids, proposals = set(), set()
     for row in rows:
         number = row["number"]
         trees[number], composition = changes(row["landed"])
@@ -148,7 +189,7 @@ def landings(entries, rows, selected, timed):
                 observations[key].append(value)
         if entry["verification"] is not None:
             services[number] = exact(entry["verification"], row, trees[number], selected,
-                                     timed.get(number, {}), comments, proposals)
+                                     timed.get(number, {}), review_ids, proposals)
     repairs = [len(timed[n]["spans"].get("repair", [])) for n in inventory_by_pr
                if n in timed and "implementation_start" in timed[n]["times"]]
     result = dict(landings=len(rows), classifications=dict(kinds), unclassified=len(rows)-len(coverage),

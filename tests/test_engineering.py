@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
+from hashlib import sha256
 from io import StringIO
 import json
 from pathlib import Path
@@ -12,8 +13,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from test_pipeline import make_capture, observe, oid, runner, when  # noqa: E402
-from tools import engineering as progress, pipeline, throughput  # noqa: E402
+import test_review_guard as fixture  # noqa: E402
+from test_pipeline import line, make_capture, observe, oid, runner, when  # noqa: E402
+from tools import benchmark, engineering as progress, pipeline, review_guard, throughput  # noqa: E402
 
 
 def facet(kind, name, *, receipt="b"*64, prior="a"*64, independent=None):
@@ -48,6 +50,151 @@ def report(data, history):
     with patch.object(progress, "changes", return_value=(oid(5000), {"rust": dict(
             additions=1, deletions=0, binary=0, files=1)})):
         return observe(data, history)["engineering"]
+
+
+class ReviewEvents(unittest.TestCase):
+    def setUp(self):
+        self.data, self.history = capture()
+        self.pipeline = self.data["pipeline"]
+        self.verify = self.pipeline["engineering"][0]["verification"]
+        self.legacy = self.verify["review"]
+        self.review = self.verify["review"] = self.receipt()
+
+    def receipt(self, *, request=False, unedited=False, updated=93):
+        """Use I16's real two-pass JSON writer with only the synthetic API adapter."""
+        head, base = self.legacy["head"], self.legacy["base"]
+        url = f"https://api.github.com/{review_guard.ROOT}/issues/2"
+        with patch.multiple(fixture, HEAD=head, MAIN=base):
+            api = fixture.ReviewGuardTests()
+            api.setUp()
+            api.pr["number"] = api.node["pullRequest"]["number"] = 2
+            api.c["issue_url"] = url
+            api.ready["created_at"] = when(62)
+            args = ["2", head, base]
+            if unedited:
+                api.node.update(createdAt=when(92), lastEditedAt=None, updatedAt=when(92), editor=None)
+                api.c.update(created_at=when(92), updated_at=when(92))
+                api.history([])
+            else:
+                versions = []
+                if request:
+                    api.ready["created_at"] = when(43)
+                    versions = [(when(45), fixture.body(fixture.running())), (when(50), fixture.body())]
+                    comment = api.request(when(62))
+                    comment["issue_url"] = api.timeline[-1]["issue_url"] = url
+                    args.extend(["--request-id", str(comment["id"])])
+                start = fixture.displayed(fixture.running(), when(63), request)
+                finish = fixture.displayed(fixture.clean(), when(92)[:-1] + ".123456Z", request)
+                api.history(versions + [(when(64), start), (when(92), finish)])
+                api.node["updatedAt"] = api.c["updated_at"] = when(updated)
+
+            def read(path, *params):
+                # The shared API fixture routes PR 4. The captured history uses PR 2.
+                return api.read(path.replace("/pulls/2", "/pulls/4").replace("/issues/2/", "/issues/4/"), *params)
+
+            out = StringIO()
+            with patch.object(review_guard, "api", side_effect=read), redirect_stdout(out):
+                self.assertEqual(review_guard.main(args), 0)
+            return json.loads(out.getvalue())
+
+    def read(self):
+        return report(self.data, self.history)
+
+    def cli(self, expected):
+        with tempfile.TemporaryDirectory() as directory:
+            for name, value in self.data.items():
+                (Path(directory) / (name + ".json")).write_text(json.dumps(value))
+            out, errors = StringIO(), StringIO()
+            with patch.object(throughput, "history", return_value=self.history), \
+                    patch.object(progress, "changes", return_value=(oid(5000), {})), \
+                    redirect_stdout(out), redirect_stderr(errors):
+                self.assertEqual(throughput.main(["--pipeline", oid(5), when(86400), "1", directory]), expected)
+            if expected:
+                self.assertFalse(out.getvalue())
+                self.assertIn("inconsistent", errors.getvalue())
+            else:
+                self.assertFalse(errors.getvalue())
+                result = json.loads(out.getvalue())
+                self.assertEqual(result.pop("snapshot_sha256"),
+                                 sha256(benchmark.comparable(self.data).encode()).hexdigest())
+                return result
+
+    def test_exact_current_and_legacy_receipts_through_pipeline_cli(self):
+        self.assertEqual(len(self.review), 14)
+        self.assertEqual(self.review["completed_at"], when(92))
+        self.assertEqual(self.review["updated_at"], when(93))
+        self.assertTrue(self.review["separate_update"])
+        reference = self.cli(0)
+        self.assertEqual(reference["engineering"]["matched_merges"], 1)
+        self.assertEqual(reference["engineering"]["obligations"]["complete"], 1)
+        for receipt in (self.legacy, self.receipt(updated=92), self.receipt(updated=95),
+                        self.receipt(request=True), self.receipt(unedited=True)):
+            with patch.dict(self.verify, review=receipt):
+                self.assertEqual(self.cli(0), reference)
+        with patch.dict(self.review, updated_at=when(96)):
+            self.cli(2)
+
+    def test_reject_partial_formats_mixed_evidence_and_stale_pins(self):
+        for key in self.review:
+            with self.subTest(key=key), patch.dict(self.review), self.assertRaises(ValueError):
+                del self.review[key]
+                self.read()
+        for change in (dict(pr=3), dict(head=oid(999)), dict(base=oid(600)), dict(comment=True),
+                       dict(diagnostic_only=1), dict(extra=0), dict(trigger_id=0), dict(trigger_id=True),
+                       dict(trigger="recheck"), dict(trigger="request", trigger_id=self.review["comment"]),
+                       dict(created_at=when(39)), dict(created_at=when(62)), dict(created_at=when(92)),
+                       dict(triggered_at=when(61)), dict(triggered_at=when(63)), dict(completed_at=when(91)),
+                       dict(completed_at=when(93), last_edited_at=when(93), separate_update=False),
+                       dict(completed_at=when(91), last_edited_at=when(91)),
+                       dict(last_edited_at=None), dict(last_edited_at=when(91)), dict(updated_at=when(91)),
+                       dict(updated_at=when(92)), dict(separate_update=False), dict(separate_update=1)):
+            with self.subTest(change=change), patch.dict(self.review, change), self.assertRaises(ValueError):
+                self.read()
+        self.pipeline["timings"] = []
+        with self.assertRaises(ValueError):
+            self.read()
+
+    def test_display_is_optional_but_cannot_replace_or_contradict_publication(self):
+        for clocks in ({}, {"security_review": when(64)}, {"code_review": when(70),
+                        "security_review": when(92)[:-1] + ".9Z"}):
+            with patch.dict(self.review, displayed_at=clocks):
+                self.assertEqual(self.read()["matched_merges"], 1)
+        for clocks in ([], {"other": when(80)}, {"code_review": False},
+                       {"security_review": when(62)[:-1]+".9Z"}, {"code_review": when(93)},
+                       {"code_review": when(80)[:-1]+".1234567Z"}):
+            with self.subTest(clocks=clocks), patch.dict(self.review, displayed_at=clocks), \
+                    self.assertRaises(ValueError):
+                self.read()
+
+    def test_unedited_and_reused_comments_keep_their_own_generation(self):
+        fresh = self.receipt(unedited=True)
+        for change in (dict(created_at=when(91)), dict(updated_at=when(93), separate_update=True)):
+            with patch.dict(self.verify, review=fresh | change), self.assertRaises(ValueError):
+                self.read()
+        recovery = self.receipt(request=True)
+        self.assertLess(recovery["created_at"], recovery["triggered_at"])
+        with patch.dict(self.verify, review=recovery):
+            self.assertEqual(self.read()["matched_merges"], 1)
+            # One second cannot contain a distinct post-request running edit.
+            self.pipeline["timings"][0]["events"][7] = line(91, "final_review_start")
+            with patch.dict(recovery, triggered_at=when(91), displayed_at={}), self.assertRaises(ValueError):
+                self.read()
+
+    def test_request_and_summary_share_a_namespace_but_ready_ids_do_not(self):
+        row = dict(number=2, head=oid(1002), parent=oid(2), opened_at=when(40), pr_updated_at=when(90))
+        times = dict(final_review_start=throughput.stamp(when(62)),
+                     final_review_complete=throughput.stamp(when(92)), merge_start=throughput.stamp(when(95)))
+        seen = set()
+        progress.review_event(self.review, row, times, seen)
+        with self.assertRaises(ValueError):
+            progress.review_event(self.review | dict(comment=9), row, times, seen)
+        manual = self.receipt(request=True) | dict(comment=13)
+        progress.review_event(manual, row, times, seen)
+        for receipt in (manual | dict(comment=14), self.legacy | dict(comment=manual["trigger_id"]),
+                        manual | dict(comment=15, trigger_id=self.review["comment"])):
+            with self.assertRaises(ValueError):
+                progress.review_event(receipt, row, times, seen)
+        progress.review_event(self.legacy | dict(comment=self.review["trigger_id"]), row, times, seen)
 
 
 class Engineering(unittest.TestCase):
