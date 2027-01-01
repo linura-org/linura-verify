@@ -42,10 +42,13 @@ OUTPUTS = {
     "F4Replay.lean": ("checked.json", "inventory.json"),
     "F5Replay.lean": ("checked.json", "inventory.json"),
     "F6Replay.lean": ("checked.json", "inventory.json"),
+    "F9Replay.lean": ("checked.json", "inventory.json"),
     "ProofExport.lean": ("proofs.json",),
     "H1Export.lean": ("proofs.json",),
     "H2Export.lean": ("proofs.json",),
     "H2Replay.lean": ("checked.json", "inventory.json"),
+    "H3Export.lean": ("proofs.json",),
+    "H3Replay.lean": ("checked.json", "inventory.json"),
     "M0Tests.lean": (),
     "TrustRangeReplay.lean": ("checked.json", "inventory.json"),
     "CheckPacket.lean": ("checked.json", "inventory.json"),
@@ -175,7 +178,7 @@ def main():
             protected = "requests.json"
         if entry == "A2Export.lean":
             protected = "A2Proofs.olean"
-        if entry == "H2Export.lean":
+        if entry in ("H2Export.lean", "H3Export.lean"):
             protected = "hint.json"
         try:
             os.open(protected, os.O_WRONLY)
