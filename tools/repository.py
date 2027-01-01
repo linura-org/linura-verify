@@ -133,7 +133,7 @@ def doctor(*, replay_only=False):
                  "tools/prefix_log.py", "lean/PrefixLog.lean", "lean/PrefixLogTests.lean", "tests/test_prefix_log.py",
                  "tools/invalidation.py", "tools/compile_inventory.py", "tests/test_invalidation.py",
                  "tools/storage.py", "tests/test_storage.py", "tools/q14.py", "tools/incremental.py", "tests/test_q14.py",
-                 "tests/test_q14_parallel.py",
+                 "tests/test_q14_parallel.py", "tools/impact.py", "tests/test_impact.py", "lean/Impact.lean",
                  "lean/ProofWriter.lean", "lean/SourceBridge.lean", "tools/a1.py", "tests/test_a1.py",
                  "lean/A1Entries.lean", "lean/A1Corpus.lean", "lean/A1Replay.lean", "lean/A1Proofs.lean",
                  "lean/A3Integration.lean", "lean/A3Replay.lean", "tools/a3.py", "tests/test_a3.py",
