@@ -5,7 +5,7 @@ from itertools import product
 from tools import fixed_buffer, native
 from tools.repository import require
 
-MODEL = (*fixed_buffer.MODEL[:-1], "OwnedBuffer", "OwnedBufferTests")
+MODEL = (*fixed_buffer.MODEL[:-1], "OwnedBuffer", "OwnerKernel", "OwnedBufferTests")
 RUST = ("owned.rs", "corpus.rs")
 DRIVERS = (*fixed_buffer.DRIVERS, "tools/owned_buffer.py")
 FIXTURE = fixed_buffer.Fixture("ownership", "Owned buffer", MODEL, RUST, DRIVERS, "owners.bin")

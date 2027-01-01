@@ -113,7 +113,7 @@ def prepare(files, details, packet, decisions):
     require(len({output for _, output, _ in runs}) == 3, "indistinct terminal mutations")
     lines = boundary_driver(variants)
     inputs = {path: (native.ROOT / path).read_bytes() for path in
-              ("lean/TerminalWire.lean", "tools/terminal_wire.py")}
+              ("lean/TerminalKernel.lean", "lean/TerminalWire.lean", "tools/terminal_wire.py")}
     inputs.update(patterns=canonical(details), trials=data, answers=answers, driver=canonical(lines),
                   programs=canonical([sha256(code).hexdigest() for _, _, code in variants]),
                   outputs=canonical([sha256(output).hexdigest() for _, output, _ in runs]))
@@ -133,8 +133,8 @@ def exercise(files, details, packet, decisions, work, stage, execute, run, data,
         module = stage("TerminalWire")
         actual = execute(module, cwd=work, limit=len(expected))
         require(actual == expected and path.read_bytes() == submitted, "terminal replay disagreement")
-        require((work / module).read_bytes() == (native.ROOT / "lean" / module).read_bytes(),
-                "changed terminal proof")
+        require(all((work / unit).read_bytes() == (native.ROOT / "lean" / unit).read_bytes()
+                    for unit in (module, "TerminalKernel.lean")), "changed terminal proof")
         with TemporaryDirectory(dir=work) as directory:
             rust = Path(directory)
             debug, optimized = a1.rust_outputs(run, rust, lines, 128)
@@ -149,6 +149,8 @@ def exercise(files, details, packet, decisions, work, stage, execute, run, data,
                         all((rust / name).read_bytes() == raw for name, raw in sources.items()),
                         "changed terminal input")
         require(prepare(files, details, packet, decisions)[-1] == scope, "terminal subject changed")
+    from tools import field_wire
+    field_wire.exercise(files, scope, work, stage, execute, run, data, transcript)
 
 
 def validate(observed):
