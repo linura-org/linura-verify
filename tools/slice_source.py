@@ -275,7 +275,7 @@ def prepare(source, subject):
     packet = canonical(programs)
     require(len(packet) <= native.MAX_PACKET, "oversized projection")
     inputs = {path: (native.ROOT / path).read_bytes() for path in
-              ("lean/SliceProgram.lean", "tools/slice_source.py", "tools/r0.py")}
+              ("lean/SliceKernel.lean", "lean/SliceProgram.lean", "tools/slice_source.py", "tools/r0.py")}
     result = canonical(answers)
     inputs.update(corpus=canonical([sha256(code).hexdigest() for code in sources]),
                   parser=canonical(subject), packet=packet, expected=result)
@@ -284,7 +284,7 @@ def prepare(source, subject):
     return sources, packet, result, details
 
 
-def exercise(source, subject, root, work, stage, execute, run, check, expected):
+def exercise(source, subject, root, work, stage, build, execute, run, check, expected):
     sources, packet, result, details = prepare(source, subject)
     with phase("parser.correspondence", **details):
         unit = work / "projection.rs"
@@ -296,6 +296,9 @@ def exercise(source, subject, root, work, stage, execute, run, check, expected):
             require(unit.read_bytes() == code, "changed slice control")
         path = work / "slice.json"
         path.write_bytes(packet)
+        build("SliceKernel")
+        require((work / "SliceKernel.lean").read_bytes() == (native.ROOT / "lean/SliceKernel.lean").read_bytes(),
+                "changed slice kernel")
         module = stage("SliceProgram")
         require((work / module).read_bytes() == (root / "lean" / module).read_bytes()
                 == (native.ROOT / "lean" / module).read_bytes(), "changed projection consumer")

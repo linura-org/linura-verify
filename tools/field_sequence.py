@@ -158,7 +158,9 @@ def exercise(compiler, root, work, run):
             "-o", binary, cwd=work)
         run(binary, cwd=work)
     from tools import sequence_program
-    sequence_program.exercise(files, subject, work, stage, execute, run, check, expected)
+    sequence_program.exercise(files, subject, work, stage, build, execute, run, check, expected)
+    from tools import linked_scanner
+    linked_scanner.exercise(files, subject, work, stage, build, execute, run)
     with phase("sequence.controls", **scope):
         for code, answer in zip(controls(source), (reset, ignore), strict=True):
             require(answer != expected, "ineffective sequence control")
