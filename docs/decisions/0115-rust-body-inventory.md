@@ -40,8 +40,9 @@ the diagnostic call graph in the real profile. They check disconnected code,
 cycles, missing roots, duplicate names across files, misleading text in
 comments and strings, malformed syntax and size limits. Three mutations
 remove a return token, a failure propagation operator and a closing brace.
-The first two must lose their respective exit markers. The third must fail
-delimiter validation.
+For each of the first two, select a body with exactly one such token and
+check that its report loses the marker. Without a unique site the control
+is invalid. The third mutation must fail delimiter validation.
 
 From the checkout run:
 

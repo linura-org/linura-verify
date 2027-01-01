@@ -208,12 +208,23 @@ def controls(text):
     bodies = scan("control.rs", text)
     tokens, _ = _tokens(text)
     changed = []
-    for marker in ("return", "?", "}"):
-        sites = [start for word, start in tokens if word == marker
-                 and any(b.start <= start < b.end for b in bodies)]
-        require(sites, f"missing mutation site for {marker}")
-        start = sites[-1] if marker == "}" else sites[0]
-        changed.append(text[:start] + text[start+len(marker):])
+    # Exits are sets per body. Removing one of several identical tokens
+    # changes the source span without necessarily changing that set.
+    for marker in ("return", "?"):
+        for i, body in enumerate(bodies):
+            if marker not in body.exits:
+                continue
+            sites = [start for word, start in tokens if word == marker and body.start <= start < body.end]
+            if len(sites) == 1:
+                start = sites[0]
+                candidate = text[:start] + text[start+len(marker):]
+                require(marker not in scan("control.rs", candidate)[i].exits, "retained exit marker")
+                changed.append(candidate)
+                break
+        else:
+            raise ValueError(f"missing unique mutation site for {marker}")
+    last = bodies[-1].end - 1
+    changed.append(text[:last] + text[last+1:])
     require(len(set(changed)) == 3 and text not in changed, "ineffective control")
     return tuple(changed)
 

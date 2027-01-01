@@ -91,6 +91,24 @@ fn disconnected() -> Option<()> { loop { break; } None? }
                                         check=True, stdout=subprocess.PIPE, cwd=work, timeout=15)
                 self.assertEqual(json.loads(result.stdout), json.loads(json.dumps(report)))
 
+    def test_real_mutations_change_the_report_even_with_repeated_markers(self):
+        path = inventory.PROFILE
+        source = (Path(__file__).resolve().parents[1] / path).read_bytes()
+        original = inventory.inventory({path: source}, ("main",))
+        controls = inventory.controls(source)
+        for marker, changed in zip(("return", "?"), controls[:2], strict=True):
+            report = inventory.inventory({path: changed}, ("main",))
+            delta = [(before["name"], set(before["exits"]) - set(after["exits"]))
+                     for before, after in zip(original["bodies"], report["bodies"], strict=True)
+                     if before["exits"] != after["exits"]]
+            self.assertEqual(len(delta), 1)
+            self.assertEqual(delta[0][1], {marker})
+            self.assertEqual(report["edges"], original["edges"])
+        with self.assertRaises(ValueError):
+            inventory.inventory({path: controls[2]}, ("main",))
+        with self.assertRaises(ValueError):
+            inventory.controls(b"fn f(){ a()?; b()?; return; }")
+
     def test_duplicates_and_edges_across_files(self):
         files = {"first.rs": self.SOURCE, "second.rs": b"fn main() {}"}
         with self.assertRaisesRegex(ValueError, "duplicate"):
