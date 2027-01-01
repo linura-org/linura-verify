@@ -44,11 +44,15 @@ def positive(value):
     return type(value) is int and 0 < value < 2**63
 
 
+def git_env():
+    return dict(PATH=os.defpath, LC_ALL="C", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1",
+                GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="",
+                GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
+
+
 def history(tip):
     require(oid(tip), "expected pinned main SHA")
-    env = dict(PATH=os.defpath, LC_ALL="C", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1",
-               GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="",
-               GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
+    env = git_env()
     data = native.run_tool(["git", "rev-list", "--first-parent", "--parents", "--timestamp",
                             "--max-count=2049", tip], cwd=ROOT, env=env, limit=1 << 20, timeout=15, capture_errors=True)
     return [line.split() for line in data.decode("ascii").splitlines()]
@@ -269,7 +273,22 @@ def main(argv):
     if argv == ["--help"]:
         print("usage: throughput.py [--pipeline] MAIN_SHA END_UTC DAYS DIRECTORY")
         print("I15 diagnostic. Pipeline v1 retains historical effort letters. "
-              "Use pipeline-capture/v2 to report W1–W7, including legacy rows.")
+              "Use pipeline-capture/v2 to report W1–W7, including legacy rows. "
+              "Use v3 to join optional engineering observations to the same pinned history.")
+        print("       throughput.py --efficiency BENCHMARK_JSON")
+        return 0
+    if len(argv) == 2 and argv[0] == "--efficiency":
+        from tools import engineering, real_workload
+
+        try:
+            record = real_workload.read_sample(argv[1])
+            result = engineering.efficiency(record)
+            require(benchmark.comparable(real_workload.read_sample(argv[1])) == benchmark.comparable(record),
+                    "benchmark changed while reading")
+        except (ValueError, KeyError, TypeError, OSError, RuntimeError, OverflowError):
+            print("Incomplete, ambiguous or inconsistent benchmark", file=sys.stderr)
+            return 2
+        print(json.dumps(result, sort_keys=True))
         return 0
     detailed = argv[:1] == ["--pipeline"]
     if detailed:

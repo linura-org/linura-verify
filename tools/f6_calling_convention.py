@@ -67,6 +67,14 @@ def audit(image, x, y, *, changed=False):
     return _audit_state(before, _execute(f6.decode(image), before), changed=changed)
 
 
+def audit_at(ops, x, y, entry_pc):
+    """Audit an already decoded private leaf at its caller-selected entry address."""
+    require(type(entry_pc) is int and 0 <= entry_pc < 2**64, "invalid F6 entry address")
+    state = initial(x, y)
+    state["rip"] = entry_pc
+    return _audit_state(state, _execute(ops, state))
+
+
 def _audit_state(before, after, *, changed=False):
     require(type(changed) is bool, "invalid audit mode")
     require(after["rsp"] == before["rsp"] + STACK_STEP and after["rip"] == before["return_pc"],

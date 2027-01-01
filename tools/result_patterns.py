@@ -9,7 +9,8 @@ from tools.evidence import canonical
 from tools.repository import require
 
 PHASE = "sequence.patterns"
-# Only terminal is projected. Review the surrounding caller before changing
+# This adapter projects terminal. Keep the complete caller pin even with the
+# independent wire check. Review the surrounding caller before changing
 # its imports, dispatch, integer conversions or transcript format.
 MAIN = "330888f45395d1e583d8487a15b97061d0c3a32fbd9a073014cac13ec9736741"
 REASONS = ("ShortHeader", "LengthOverflow", "ShortPayload")
@@ -201,7 +202,7 @@ def prepare(files, subject):
             rust[name] = b"".join(changed)
     require(len(set(rust.values())) == 5 and all(counts.values()), "ineffective pattern control")
     inputs = {path: (native.ROOT / path).read_bytes() for path in
-              ("lean/ResultPatterns.lean", "tools/result_patterns.py", "tools/sequence_program.py", "tools/r0.py")}
+              ("lean/ResultKernel.lean", "lean/ResultPatterns.lean", "tools/result_patterns.py", "tools/sequence_program.py", "tools/r0.py")}
     inputs.update(sequence=canonical(subject), programs=packet, answers=expected, spans=canonical(sites),
                   cases=serialized, **variants)
     inputs.update({f"{name}.bin": data for name, data in rust.items()})
@@ -211,11 +212,14 @@ def prepare(files, subject):
     return variants, packet, expected, rust, details
 
 
-def exercise(files, subject, work, stage, execute, run, data, transcript):
+def exercise(files, subject, work, stage, build, execute, run, data, transcript):
     variants, packet, expected, outputs, details = prepare(files, subject)
     require(outputs["original"] == transcript and sha256(data).hexdigest() == details["corpus"],
             "different sequence transcript")
     with phase(PHASE, **details):
+        build("ResultKernel")
+        require((work / "ResultKernel.lean").read_bytes() == (native.ROOT / "lean/ResultKernel.lean").read_bytes(),
+                "changed pattern kernel")
         proof = stage("ResultPatterns")
         path = work / "patterns.json"
         path.write_bytes(packet)
@@ -240,6 +244,8 @@ def exercise(files, subject, work, stage, execute, run, data, transcript):
                     and all((rust / name).read_bytes() == raw for name, raw in sources.items()),
                     "changed pattern inputs")
         require(prepare(files, subject)[-1] == details, "changed pattern scope")
+    from tools import terminal_wire
+    terminal_wire.exercise(files, details, packet, expected, work, stage, execute, run, data, transcript)
     print("Result pattern controls", details["mismatches"], flush=True)
 
 

@@ -150,9 +150,10 @@ def exercise(compiler, root, work, run):
         require(debug == optimized == answer, "sequence parser mismatch")
         require(path.read_bytes() == data and unit.read_bytes() == code and field.read_bytes() == files["field.rs"],
                 "sequence inputs changed")
+        return debug
 
     with phase("sequence.rust", **scope):
-        check(source, expected)
+        original = check(source, expected)
         binary = work / "tests"
         run("rustc", "--edition=2024", "--target", native.HOST, "--test", work / "__driver.rs",
             "-o", binary, cwd=work)
@@ -162,11 +163,14 @@ def exercise(compiler, root, work, run):
     from tools import linked_scanner
     linked_scanner.exercise(files, subject, work, stage, build, execute, run)
     with phase("sequence.controls", **scope):
+        compared = []
         for code, answer in zip(controls(source), (reset, ignore), strict=True):
             require(answer != expected, "ineffective sequence control")
-            check(code, answer)
+            compared.append(check(code, answer))
+    from tools import scan_adequacy
+    scan_adequacy.exercise(source, scope, data, original, compared, check, work, stage, execute)
     from tools import result_patterns
-    result_patterns.exercise(files, subject, work, stage, execute, run, data, expected)
+    result_patterns.exercise(files, subject, work, stage, build, execute, run, data, expected)
     require(a4.read_crate(folder) == files and all((native.ROOT / p).read_bytes() == raw for p, raw in inputs.items()),
             "sequence checkout changed")
     print("Field sequences " + json.dumps(scope, sort_keys=True), flush=True)

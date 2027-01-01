@@ -181,6 +181,8 @@ def exercise(compiler, root, work):
         # Keep the E2 consumer inside the lifetime of these exact positive inputs.
         meter_target.exercise(root, work, stage, build, isolated, parents, images, before)
         verify_files(images, ".x64")
+    from tools import f9
+    f9.exercise(compiler, root, work, stage, build, isolated, parents, images)
     with phase("f6.controls", **scope):
         windows = f6_use.campaign(images, scope["checker"])
         # Alter the final parent so even a late failure must publish no partial roots.
