@@ -158,11 +158,15 @@ def exercise(compiler, root, work, run):
             "-o", binary, cwd=work)
         run(binary, cwd=work)
     from tools import sequence_program
-    sequence_program.exercise(files, subject, work, stage, execute, run, check, expected)
+    sequence_program.exercise(files, subject, work, stage, build, execute, run, check, expected)
+    from tools import linked_scanner
+    linked_scanner.exercise(files, subject, work, stage, build, execute, run)
     with phase("sequence.controls", **scope):
         for code, answer in zip(controls(source), (reset, ignore), strict=True):
             require(answer != expected, "ineffective sequence control")
             check(code, answer)
+    from tools import result_patterns
+    result_patterns.exercise(files, subject, work, stage, execute, run, data, expected)
     require(a4.read_crate(folder) == files and all((native.ROOT / p).read_bytes() == raw for p, raw in inputs.items()),
             "sequence checkout changed")
     print("Field sequences " + json.dumps(scope, sort_keys=True), flush=True)
