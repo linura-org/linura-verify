@@ -261,6 +261,8 @@ def validate_run(record, *, live=True):
     field_sequence.validate(observed)
     from tools import sequence_program
     sequence_program.validate(observed)
+    from tools import linked_scanner
+    linked_scanner.validate(observed)
     from tools import helper_lifetime
     helper_lifetime.validate(observed)
     from tools import mutable_checks

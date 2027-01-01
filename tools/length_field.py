@@ -112,7 +112,7 @@ def exercise(compiler, root, work, run):
         run(binary, cwd=work)
         check(source, expected)
     from tools import slice_source
-    slice_source.exercise(source, scope["subject"], root, work, stage, execute, run, check, expected)
+    slice_source.exercise(source, scope["subject"], root, work, stage, build, execute, run, check, expected)
     with phase("parser.controls", **scope):
         equivalent, broken = controls(source)
         check(equivalent, expected)
