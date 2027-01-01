@@ -138,7 +138,7 @@ def subject(inputs, files):
     return replay.identity(dict(inputs, **files, context=context))
 
 
-def run_fixture(compiler, root, work, run, fixture, trials, variants, *, imports=()):
+def run_fixture(compiler, root, work, run, fixture, trials, variants, *, imports=(), projection=None):
     """Run each model, reviewed implementation and pair of witnessed faults in a fresh directory."""
     model_phase, rust_phase, control_phase = fixture.phases()
     files = fixture_sources(fixture, imports)
@@ -178,6 +178,8 @@ def run_fixture(compiler, root, work, run, fixture, trials, variants, *, imports
     if fixture is FIXTURE:
         from tools import buffer_program
         buffer_program.exercise(source, scope["subject"], work, stage, execute, run, check, answer)
+    if projection is not None:
+        projection(source, scope["subject"], work, stage, execute, run, check, answer)
     with phase(control_phase, **scope):
         for code, expected in zip(variants(source), (first, second), strict=True):
             require(expected != answer, "ineffective buffer control")
