@@ -127,15 +127,24 @@ def fixture_sources(fixture, imports):
     return files
 
 
+def fixture_inputs(fixture, root):
+    inputs = {f"lean/{name}.lean": (root / f"lean/{name}.lean").read_bytes() for name in fixture.model}
+    inputs.update({path: (native.ROOT / path).read_bytes() for path in fixture.drivers})
+    return inputs
+
+
+def subject(inputs, files):
+    context = canonical([native.HOST, native.lean_pin(), native.rust_pin(), "2024", [0, 3], True])
+    return replay.identity(dict(inputs, **files, context=context))
+
+
 def run_fixture(compiler, root, work, run, fixture, trials, variants, *, imports=()):
     """Run each model, reviewed implementation and pair of witnessed faults in a fresh directory."""
     model_phase, rust_phase, control_phase = fixture.phases()
     files = fixture_sources(fixture, imports)
-    inputs = {f"lean/{name}.lean": (root / f"lean/{name}.lean").read_bytes() for name in fixture.model}
-    inputs.update({path: (native.ROOT / path).read_bytes() for path in fixture.drivers})
-    context = canonical([native.HOST, native.lean_pin(), native.rust_pin(), "2024", [0, 3], True])
+    inputs = fixture_inputs(fixture, root)
     data, answer, first, second, counts = trials
-    scope = dict(subject=replay.identity(dict(inputs, **files, context=context)), corpus=sha256(data).hexdigest(),
+    scope = dict(subject=subject(inputs, files), corpus=sha256(data).hexdigest(),
                  expected=sha256(answer).hexdigest(), **counts)
     work.mkdir()
     path = work / fixture.input_file
@@ -166,6 +175,9 @@ def run_fixture(compiler, root, work, run, fixture, trials, variants, *, imports
         tests = work / "tests"
         run("rustc", "--edition=2024", "--target", native.HOST, "--test", unit, "-o", tests, cwd=work)
         run(tests, cwd=work)
+    if fixture is FIXTURE:
+        from tools import buffer_program
+        buffer_program.exercise(source, scope["subject"], work, stage, execute, run, check, answer)
     with phase(control_phase, **scope):
         for code, expected in zip(variants(source), (first, second), strict=True):
             require(expected != answer, "ineffective buffer control")

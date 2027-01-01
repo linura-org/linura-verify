@@ -113,15 +113,21 @@ def validate(observed):
             "inconsistent sequence measurements")
 
 
-def exercise(compiler, root, work, run):
+def subject_inputs(root):
     folder = native.ROOT / "profiles/parser"
     files = a4.read_crate(folder)
     require(set(files) == {"field.rs", "sequence.rs", "corpus.rs", "repeated.rs"}, "unexpected parser sources")
     inputs = {f"lean/{m}.lean": (root / f"lean/{m}.lean").read_bytes() for m in MODEL}
     inputs.update({p: (native.ROOT / p).read_bytes() for p in DRIVERS})
     context = canonical([native.HOST, native.lean_pin(), native.rust_pin(), "2024", [0, 3], True])
+    return files, inputs, replay.identity(dict(inputs, **files, context=context))
+
+
+def exercise(compiler, root, work, run):
+    folder = native.ROOT / "profiles/parser"
+    files, inputs, subject = subject_inputs(root)
     data, expected, reset, ignore = corpus()
-    scope = dict(subject=replay.identity(dict(inputs, **files, context=context)), corpus=sha256(data).hexdigest(),
+    scope = dict(subject=subject, corpus=sha256(data).hexdigest(),
                  expected=sha256(expected).hexdigest(), **COUNTS)
     work.mkdir()
     path = work / "sequences.bin"
@@ -151,6 +157,8 @@ def exercise(compiler, root, work, run):
         run("rustc", "--edition=2024", "--target", native.HOST, "--test", work / "__driver.rs",
             "-o", binary, cwd=work)
         run(binary, cwd=work)
+    from tools import sequence_program
+    sequence_program.exercise(files, subject, work, stage, execute, run, check, expected)
     with phase("sequence.controls", **scope):
         for code, answer in zip(controls(source), (reset, ignore), strict=True):
             require(answer != expected, "ineffective sequence control")

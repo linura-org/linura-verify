@@ -246,21 +246,31 @@ def validate_run(record, *, live=True):
     owned_buffer.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
+    from tools import buffer_program
+    buffer_program.validate(observed)
     from tools import spec_mutations
     spec_mutations.validate(observed)
     from tools import buffer_abi
     buffer_abi.validate(observed)
     validate_parser(observed)
+    from tools import slice_source
+    slice_source.validate(observed)
     from tools import sequence_frames
     sequence_frames.validate(observed)
     from tools import field_sequence
     field_sequence.validate(observed)
+    from tools import sequence_program
+    sequence_program.validate(observed)
     from tools import helper_lifetime
     helper_lifetime.validate(observed)
     from tools import mutable_checks
     mutable_checks.validate(observed)
+    from tools import mutable_lifetime
+    mutable_lifetime.validate(observed)
     from tools import shared_views
     shared_views.validate(observed)
+    from tools import mixed_loans
+    mixed_loans.validate(observed)
     from tools import span_reborrow
     span_reborrow.validate(observed)
     from tools import buffer_allocation
