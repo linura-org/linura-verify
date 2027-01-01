@@ -171,6 +171,8 @@ Qualification covers only the published subset and configurations. Arbitrary Car
 
 The [G1 withdrawal experiment](docs/decisions/0073-platform-premise-withdrawal.md) exercises Q13 and Q20 with two exact CPU simulation configurations. Losing one scratch slot withholds the larger simulation while historical replay and the smaller simulation still work. Both configurations retain all release gates.
 
+The [offline S4 comparison](docs/decisions/0104-release-gate-snapshot.md) binds both configurations to a consumer-selected release plan and checks unrelated R0 reports for changes. Independent host replay, hardware observations and release review remain open.
+
 ## Expansion tracks
 
 Each extension needs its own semantics, claims, passing and failing examples, replay tests and performance baseline. Qualify extensions independently so a project can adopt one without installing every backend.
@@ -273,7 +275,7 @@ Start with the parser and develop the buffer against shared bounds and borrowing
 | Embedded state machine | E1–E4 | Start with reset and repeated-input traces from the [device case study](#embedded-system-case-study). Remove a reset transition and require the trace check to fail. |
 | Third-party Rust crate | A, I | Pin a redistributable upstream revision, features, dependencies and target. Check the selected public API from a clean checkout. Report any rewrite as a separate subject. Substitute a faulty dependency and reject the stale proof. Publish excluded and unresolved paths. |
 
-[C4](docs/decisions/0064-fifo-cancellation.md) checks cancellation against supplied FIFO turns. Connecting withdrawals and late replies to a concurrent implementation remains open.
+[C4](docs/decisions/0064-fifo-cancellation.md) checks cancellation against supplied FIFO turns. The [controlled worker run](docs/decisions/0105-observed-cancellation.md) now checks withdrawal, late delivery and equal-item histories on the C3 queue. Contended execution and arbitrary schedules remain open.
 
 [C5](docs/decisions/0079-queue-publication.md) checks publication and reuse in a one-slot atomic model. Remove either handoff and distinguish stale or overwritten occurrences even when equal values pass FIFO replay. Relating this projection to the full Rust memory model remains open.
 
@@ -321,7 +323,7 @@ The [H2 repair experiment](docs/decisions/0059-loop-repair.md) changes one A7 pr
 
 At H1, record human and scripted attempts on frozen goals before adding model adapters. At H2, try proof repair on one changed provider while keeping the caller's contract fixed. At H5, compare single and parallel workers on held-out changes with the same checker, specifications and total resource ceilings. Include coordination, retries, review and integration in elapsed time and record human effort separately. Recheck outputs against the frozen goals with all workers disabled. Repeat stochastic searches and report variability. Require the same decision for the same completed replay across producers. Publish no cost or productivity claim without a measured baseline.
 
-The [H5 accounting experiment](docs/decisions/0077-h5-evaluation-records.md) measures the authored export and scripted retries on known H1 inputs. Human authoring time, parallel workers and a held-out study remain open.
+The [H5 accounting experiment](docs/decisions/0077-h5-evaluation-records.md) measures the authored export and scripted retries on known H1 inputs. The [paired H2 calibration](docs/decisions/0106-parallel-goal-accounting.md) measures one and two workers on two known goals with worker-free replay. Human authoring time, stochastic repetitions and a held-out parallel study remain open.
 
 ## Layer roadmap
 

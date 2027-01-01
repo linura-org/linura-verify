@@ -97,17 +97,23 @@ def populate(capacity, attempts):
             raise ValueError("no legal C1 transition")
 
 
-def shuffles():
+def schedules(items=(1, None)):
+    """Supply requests and event clocks without model-generated replies."""
     sizes = dict(ordinary=3, early=3, late=4)
     for left, right in product(sizes, repeat=2):
         ticks = range(sizes[left] + sizes[right])
         for a in combinations(ticks, sizes[left]):
             b = tuple(t for t in ticks if t not in a)
-            for cap, item in product((1, 2), (1, None)):
+            for cap, item in product((1, 2), items):
                 xs = [attempt(0, 0, left, a), attempt(1, item, right, b)]
                 xs.sort(key=lambda x: (x["turn"] is None, x["turn"]))
-                populate(cap, xs)
                 yield cap, xs
+
+
+def shuffles():
+    for cap, xs in schedules():
+        populate(cap, xs)
+        yield cap, xs
 
 
 def controls():
@@ -157,7 +163,7 @@ def measurement(rows, data):
                 cases=len(rows), accepted=sum(x["queue"] is not None for _, _, x in rows))
 
 
-def exercise(compiler, root, work):
+def exercise(compiler, root, work, run):
     with phase(PHASE) as details:
         work.mkdir()
         stage, build, _, execute = native.lean_tools(compiler, root / "lean", work)
@@ -173,6 +179,8 @@ def exercise(compiler, root, work):
         reference_checks.compare_fields(rows, output.splitlines(), stage="C4")
         details.update(measurement(rows, data))
         print(f"C4 matched {len(rows)} settled FIFO trials including refused traces.", flush=True)
+    from tools import observed_cancellation
+    observed_cancellation.exercise(work, execute, run, rows)
 
 
 def validate(observed):
