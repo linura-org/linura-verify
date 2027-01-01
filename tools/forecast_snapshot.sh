@@ -21,6 +21,16 @@ capture() {
   env -i PATH=/usr/bin:/bin python3 -I -B tools/forecast_freshness.py "$RUNNER_TEMP" "$EXPECTED" "$@"
 }
 
+scan_capture() {
+  local first live
+  first="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" || return 1
+  [[ "$first" =~ ^[0-9a-f]{40}$ && ! "$first" =~ ^0{40}$ ]] || return 1
+  live="$(capture "$@")" || return 1
+  [[ "$live" == discarded || "$live" =~ ^[0-9a-f]{64}$ ]] || return 1
+  if [[ "$first" != "$EXPECTED" ]]; then live=discarded; fi
+  printf '%s\n' "$live"
+}
+
 discard() {
   echo "::notice::FIFO forecast discarded. Main or the open queue changed. No report published."
   exit 0
@@ -51,6 +61,21 @@ acquire() {
 checkout="$(git rev-parse HEAD)"
 test "$checkout" = "$EXPECTED"
 case "$1" in
+  scan)
+    acquire scan_capture
+    env -i PATH=/usr/bin:/bin LINURA_QUEUE_TURN="${GITHUB_RUN_NUMBER:-1}" timeout 210s python3 -I -B tools/queue_overlap.py \
+      --prepare --budgeted "$GITHUB_REPOSITORY" "$EXPECTED" \
+      < "$RUNNER_TEMP/before" > "$RUNNER_TEMP/report"
+    report="$(cat "$RUNNER_TEMP/report")"
+    test -n "$report"
+    after="$(scan_capture "$pin")"
+    if [[ "$after" == discarded ]]; then discard; fi
+    test "$after" = "$pin"
+    marker="$(cat /proc/sys/kernel/random/uuid)"
+    echo "::stop-commands::$marker"
+    printf '%s\n' "$report"
+    echo "::$marker::"
+    ;;
   prepare)
     acquire capture
     env -i PATH=/usr/bin:/bin python3 -I -B tools/forecast_queue.py \

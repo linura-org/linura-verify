@@ -67,6 +67,15 @@ class Snapshots(unittest.TestCase):
             self.assertNotIn("prediction", result)
         return result
 
+    def test_changed_runtime_invalidates_materialization_and_revalidation(self):
+        with patch.object(forecast, "runtime", side_effect=["a"*64, "b"*64]), self.assertRaises(forecast.Blocked):
+            build.snapshot(self.repo, self.base, [self.first], self.out)
+        self.assertFalse(self.out.exists())
+        original = build.snapshot(self.repo, self.base, [self.first], self.out)
+        with patch.object(forecast, "runtime", return_value="b"*64), self.assertRaises(forecast.Blocked) as error:
+            build.snapshot(self.repo, self.base, [self.first], self.out, verify=original["prediction"])
+        self.assertEqual(error.exception.details["reason"], "prediction_changed")
+
     def test_cli_three_squashes_and_reordered_same_tree(self):
         queue = [self.first, self.branch(2, "b"), self.branch(3, "c")]
         original = self.run_cli(queue)
