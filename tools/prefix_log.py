@@ -98,4 +98,6 @@ def exercise(compiler, root, work):
     log_retry.exercise(work, stage, build, execute)
     from tools import replicated_retry
     replicated_retry.exercise(work, stage, build, execute)
+    from tools import distributed_protocol
+    distributed_protocol.exercise(work, stage, execute)
     print(f"Log recovery matched {count} crash schedules.", flush=True)
