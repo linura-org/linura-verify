@@ -83,7 +83,13 @@ class BufferProgram(unittest.TestCase):
     def test_stale_model_and_projection_are_rederived(self):
         subject = fixture.subject(INPUTS, FILES)
         projection = adapter.prepare(CODE, subject)[3]
-        rows = {"buffer.model": dict(subject=subject), "buffer.correspondence": projection}
+        from tools import buffer_source_map
+        reads = buffer_source_map.prepare(CODE, projection["projection"])[3]
+        rows = {"buffer.model": dict(subject=subject), "buffer.correspondence": projection,
+                buffer_source_map.PHASE: reads}
+        for key in reads:
+            with self.assertRaises(ValueError):
+                adapter.validate(rows | {buffer_source_map.PHASE: reads | {key: None}})
         adapter.validate(rows)
         for key in projection:
             with self.assertRaises(ValueError):

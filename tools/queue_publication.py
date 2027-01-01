@@ -6,7 +6,7 @@ from itertools import product
 from struct import iter_unpack, pack
 
 from examples.fifo_history import pop, push
-from tools import a1, a4, evidence, fifo_history, native, replay
+from tools import a1, a4, evidence, fifo_history, native, publication_source_map, replay
 from tools.benchmark import phase
 from tools.repository import require
 
@@ -16,7 +16,7 @@ ITEMS = bytes(range(256)) + bytes([255, 0])
 PHASES = ("c5.handoff", "c5.coherence")
 COUNTS = dict(forbidden=1716, violation=294, alias=294, fresh=113, invalid=6)
 # A relaxed build might have identical observations on this host.
-DRIVER = "96ad2654283616d86eb39e7b471301fb96d91ffa2920cadf29406d932ba0231a"
+DRIVER = publication_source_map.DRIVER
 
 
 def trial(edges, items, versions):
@@ -95,9 +95,10 @@ def classify(case):
     return "fresh" if versions == case["ready"] else "alias"
 
 
-def decode(data, items=ITEMS):
+def decode(data, items=ITEMS, *, edges=STRONG):
     require(type(data) is bytes and len(data) == 8 * len(items), "wrong C5 transcript size")
-    case = trial(STRONG, b"\0" + items, [])
+    require(edges == STRONG and all(type(v) is bool for v in edges), "unsupported C5 handoff")
+    case = trial(edges, b"\0" + items, [])
     for ack, ready, word in iter_unpack("<HHI", data):
         version, value = divmod(word, 256)
         require(version <= len(items) and case["items"][version] == value, "wrong C5 payload")
@@ -129,21 +130,45 @@ def scope(subject, raw, data):
                 transcript=sha256(data).hexdigest())
 
 
+def projections(source):
+    """Tie the shared poll and two independent stores to C5 version witnesses."""
+    controls = []
+    for code, edges in publication_source_map.variants(source):
+        # Without publication, the initial payload may be read. Without
+        # reuse, the next payload may overwrite this one before it is read.
+        versions = [2, 2] if all(edges[:2]) else [0, 2]
+        distinct = trial(edges, [0, 1, 2], versions)
+        equal = trial(edges, [0, 0, 0], versions)
+        pair = [classify(distinct), classify(equal)]
+        require(pair == (["forbidden"] * 2 if all(edges) else ["violation", "alias"]),
+                "ineffective publication source control")
+        controls.append(dict(source=sha256(code).hexdigest(), distinct=distinct, equal=equal,
+                             uniform=all(edges)))
+    require(len({c["source"] for c in controls}) == len(controls) == 8,
+            "incomplete publication source inventory")
+    return evidence.canonical(controls)
+
+
 def sources(root):
     inputs = {f"lean/{name}.lean": (root / f"lean/{name}.lean").read_bytes()
               for name in ("FifoHistory", "QueuePublication", "QueuePublicationTests")}
     for name in ("tools/a1.py", "tools/a4.py", "tools/native.py", "tools/queue_publication.py",
-                 "tools/fifo_history.py", "examples/fifo_history.py"):
+                 "tools/fifo_history.py", "examples/fifo_history.py", "tools/publication_source_map.py"):
         inputs[name] = (native.ROOT / name).read_bytes()
     context = evidence.canonical([native.HOST, native.lean_pin(), native.rust_pin(), "2024", [0, 3], True])
     inputs["context"] = context
     inputs["driver"] = driver(native.ROOT / "profiles/publication")
+    inputs["projection"] = projections(inputs["driver"])
+    inputs["mapping"] = evidence.canonical(publication_source_map.map_source(
+        publication_source_map.PROFILE, inputs["driver"]))
     return inputs
 
 
 def validate(observed):
-    subject = replay.identity(sources(native.ROOT))
-    raw = evidence.canonical([*matrix(), trial(STRONG, b"\0" + ITEMS, range(1, len(ITEMS)+1))])
+    inputs = sources(native.ROOT)
+    subject = replay.identity(inputs)
+    edges = publication_source_map.project(inputs["driver"])
+    raw = evidence.canonical([*matrix(), trial(edges, b"\0" + ITEMS, range(1, len(ITEMS)+1))])
     expected = evidence.canonical(scope(subject, raw, transcript()))
     require(all(evidence.canonical(observed.get(p)) == expected for p in PHASES), "changed C5 measurements")
 
@@ -159,7 +184,16 @@ def exercise(compiler, root, work, run):
         slow, fast = a1.rust_outputs(run, work, source.decode("ascii").split("\n"), len(ITEMS)*8)
         require(slow == fast and path.read_bytes() == ITEMS and (work / "__driver.rs").read_bytes() == source,
                 "C5 worker mismatch")
-        observed = decode(slow)
+        observed = decode(slow, edges=publication_source_map.project(source))
+        control = work / "variant.rs"
+        for code, edges in publication_source_map.variants(source):
+            if edges == STRONG:
+                continue
+            control.write_bytes(code)
+            run("rustc", "--edition=2024", "--target", native.HOST, "--emit=metadata",
+                "-C", "overflow-checks=yes", "--forbid", "unsafe_code", control, cwd=work)
+            require(control.read_bytes() == code and path.read_bytes() == ITEMS,
+                    "changed C5 ordering variant")
         cases = [*matrix(), observed]
         raw = evidence.canonical(cases)
         require(len(raw) <= evidence.MAX_RECORD, "oversized C5 cases")
@@ -170,10 +204,16 @@ def exercise(compiler, root, work, run):
         stage, build, _, execute = native.lean_tools(compiler, root / "lean", work)
         build("FifoHistory")
         build("QueuePublication")
+        projection = work / "orders.json"
+        projection.write_bytes(inputs["projection"])
         corpus = work / "publication.json"
         corpus.write_bytes(raw)
         output = execute(stage("QueuePublicationTests"), cwd=work, limit=evidence.MAX_RECORD)
         compare(expected, output)
-        require(corpus.read_bytes() == raw, "changed C5 cases")
+        require(corpus.read_bytes() == raw and projection.read_bytes() == inputs["projection"]
+                and all((work / name).read_bytes() == (native.ROOT / "lean" / name).read_bytes()
+                        for name in ("FifoHistory.lean", "QueuePublication.lean", "QueuePublicationTests.lean")),
+                "changed C5 cases or proof")
+        print("C5 checked all eight source order combinations.", flush=True)
     require(sources(native.ROOT) == inputs, "changed C5 inputs")
     print(f"C5 checked {len(cases)} cases including {len(ITEMS)} observed handoffs.", flush=True)
