@@ -73,7 +73,7 @@ def changes(landed):
     return tree, dict(result)
 
 
-def exact(record, row, tree, selected, timing, seen):
+def exact(record, row, tree, selected, timing, comments, proposals):
     """Cross-check a collector's proposal and I16 observation against the landed history."""
     fields(record, "pr_run", "push_run", "proposal", "review", "checkouts")
     pr, main = record["pr_run"], record["push_run"]
@@ -83,6 +83,7 @@ def exact(record, row, tree, selected, timing, seen):
     fields(proposal, "job", "sha", "parents", "tree")
     merge = next(job for job in selected[pr]["jobs"] if job["role"] == "merge")
     require(positive(proposal["job"]) and proposal["job"] == merge["id"] and oid(proposal["sha"])
+            and proposal["sha"] not in proposals
             and proposal["sha"] not in (row["head"], row["parent"], row["landed"])
             and proposal["parents"] == [row["parent"], row["head"]] and proposal["tree"] == tree,
             "stale proposed tree")
@@ -102,11 +103,12 @@ def exact(record, row, tree, selected, timing, seen):
     times = timing.get("times", {})
     require(review["diagnostic_only"] is True and positive(review["pr"]) and review["pr"] == row["number"]
             and review["head"] == row["head"] and review["base"] == row["parent"]
-            and positive(review["comment"]) and review["comment"] not in seen
+            and positive(review["comment"]) and review["comment"] not in comments
             and "final_review_complete" in times and times["final_review_start"] <= when
             <= times["final_review_complete"] <= times["merge_start"]
             and stamp(row["pr_updated_at"]) <= times["merge_start"], "unmatched final review")
-    seen.add(review["comment"])
+    comments.add(review["comment"])
+    proposals.add(proposal["sha"])
     return sum(job["service_s"] for run in (pr, main) for job in selected[run]["jobs"])
 
 
@@ -121,7 +123,7 @@ def landings(entries, rows, selected, timed):
     totals, sizes, trees = defaultdict(Counter), defaultdict(list), {}
     kinds, coverage, services = Counter(), {}, {}
     observations = defaultdict(list)
-    comments = set()
+    comments, proposals = set(), set()
     for row in rows:
         number = row["number"]
         trees[number], composition = changes(row["landed"])
@@ -145,7 +147,8 @@ def landings(entries, rows, selected, timed):
                 require(type(value) is int and value >= 0, "invalid observation count")
                 observations[key].append(value)
         if entry["verification"] is not None:
-            services[number] = exact(entry["verification"], row, trees[number], selected, timed.get(number, {}), comments)
+            services[number] = exact(entry["verification"], row, trees[number], selected,
+                                     timed.get(number, {}), comments, proposals)
     repairs = [len(timed[n]["spans"].get("repair", [])) for n in inventory_by_pr
                if n in timed and "implementation_start" in timed[n]["times"]]
     result = dict(landings=len(rows), classifications=dict(kinds), unclassified=len(rows)-len(coverage),
@@ -187,6 +190,7 @@ def obligations(entries, rows, coverage, services, timed, start, end):
     keys, facts, matched, changes_seen = set(), set(), set(), set()
     outcomes, completed, bundles, receipts = [], Counter(), set(), {}
     introduced, guarantees, bindings = set(), {}, {}
+    by_landing = defaultdict(set)
     for entry in entries:
         fields(entry, "key", "scope", "milestones", "contributors", "landed", "completed_at", "requires")
         key, scope = entry["key"], entry["scope"]
@@ -241,7 +245,9 @@ def obligations(entries, rows, coverage, services, timed, start, end):
             changes_seen.update(changed)
             introduced.update(new)
             completed[kind] += 1
-        guarantees[key] = {fact for fact in local if fact[1] in VERIFICATION}
+        guarantees[key] = frozenset(fact for fact in local if fact[1] in VERIFICATION)
+        if counted and kind in ("implementation", "correction") and guarantees[key]:
+            by_landing[last].add(guarantees[key])
         outcomes.append(dict(key=key, kind=kind, milestones=milestones, contributors=contributors,
                              confirmed=confirmed, complete=counted, verification=False, completed_at=at if counted else None,
                              missing=sorted(kind + "/" + name for _, kind, name in local - supported)))
@@ -258,16 +264,17 @@ def obligations(entries, rows, coverage, services, timed, start, end):
         outcome.update(engineering_seconds=None, runner_seconds=None)
         if not outcome["complete"]:
             continue
-        # A diagnostic or another milestone attached to an already
-        # counted proof does not constitute a second verified result.
+        # A diagnostic tied to a subset of the same landing's guarantees
+        # may be recorded earlier. Credit the complete superset instead.
         claims = guarantees[outcome["key"]]
-        if outcome["kind"] in ("implementation", "correction") and claims - credited:
+        contributors = outcome["contributors"]
+        peers = by_landing[contributors[-1]]
+        if claims in peers and claims - credited and not any(claims < other for other in peers):
             outcome["verification"] = True
             credited.update(claims)
         day = days[(stamp(outcome["completed_at"]) - start - 1) // DAY]
         day["observed_completions"] += 1
         day["observed_verifications"] += outcome["verification"]
-        contributors = outcome["contributors"]
         if all(owners[n] == 1 for n in contributors):
             costs = [timed.get(n, {}).get("effort", {}).get("seconds") for n in contributors]
             if None not in costs:

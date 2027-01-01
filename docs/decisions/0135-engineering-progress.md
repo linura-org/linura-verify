@@ -75,6 +75,8 @@ SHA. Require the exact head, tested proposal and landed main commit in
 their respective jobs. All three trees must equal the integrated tree.
 A missing run link on an archived PR can be covered by these observations
 and the recorded parent and I16 pins. A contradictory base still fails.
+Different landings cannot share one proposed commit because its ordered
+parent pair is fixed.
 
 Include `review` as the unmodified positive JSON result of the existing
 [I16 review diagnostic](0091-independent-review.md) on that exact head
@@ -148,11 +150,15 @@ time. Do not equate it with processor time or total billed consumption.
 Count completed obligations by observed completion time in adjacent
 24-hour intervals. Count a verification when an implementation or correction
 contributes a distinct scoped model proof, source, native, physical,
-real Rust or end-to-end guarantee. Process completions chronologically.
-For equal timestamps process larger guarantee sets first, then stable keys.
-A repeated subset with an extra diagnostic adds no verification.
-Reproduction, cases and gates remain distinct independent observations. Keep implementation, corrections, infrastructure, documents,
-experiments and qualification separate by the closing contribution.
+real Rust or end-to-end guarantee. Within one landing, credit only
+maximal completed guarantee sets. A diagnostic using a strict subset
+cannot add a verification even if it is recorded earlier. An incomplete
+superset cannot suppress a completed guarantee. Among eligible outcomes,
+process completions chronologically. For equal timestamps process larger
+guarantee sets first, then stable keys. Count a set only when it contributes
+at least one guarantee that has not already been credited.
+Reproduction, cases and gates remain distinct independent observations.
+Keep implementation, corrections, infrastructure, documents, experiments and qualification separate by the closing contribution.
 The capability inventory counts each scope, kind and ID once, with a
 separate distinct ID count across scopes. Repeating a milestone earns
 no credit. Missing history, out-of-window contributors and mixed scopes

@@ -136,6 +136,26 @@ class Engineering(unittest.TestCase):
         self.row["kind"] = "documentation"
         self.assertEqual(self.read()["obligations"]["verifications"], 0)
 
+    def test_earlier_diagnostic_cannot_inflate_the_same_integrated_proof(self):
+        diagnostic = dict(self.goal, key="parser.inspect",
+                          requires=[facet("model_proof", "bounded"), facet("implementation", "renderer")])
+        self.capture["obligations"].append(diagnostic)
+        for t in (122, 123, 124):
+            diagnostic["completed_at"] = when(t)
+            self.capture["obligations"].reverse()
+            result = self.read()["obligations"]
+            self.assertEqual(result["complete"], 2)
+            self.assertEqual(result["verifications"], 1)
+            self.assertEqual([o["key"] for o in result["outcomes"] if o["verification"]], ["parser.view"])
+        # An unfinished superset cannot suppress an independently completed proof.
+        self.goal["completed_at"] = None
+        self.assertEqual(self.read()["obligations"]["verifications"], 1)
+        self.goal["completed_at"] = when(123)
+        diagnostic["requires"].append(facet("end_to_end", "caller"))
+        self.assertEqual(self.read()["obligations"]["verifications"], 2)
+        self.row["kind"] = "experiment"
+        self.assertEqual(self.read()["obligations"]["verifications"], 0)
+
     def test_changed_does_not_mean_new(self):
         item = self.goal["requires"][-1]
         metric = "distinct_introduced_ids"
@@ -209,6 +229,11 @@ class Engineering(unittest.TestCase):
         self.assertEqual(result["complete"], 1)
         self.assertEqual(result["runner_seconds_per_obligation"]["median"], 64)
         self.assertIsNone(result["engineering_seconds_per_obligation"]["median"])
+        # Two different parent pairs cannot describe the same Git commit.
+        check = later["verification"]
+        with patch.dict(check["proposal"], sha=oid(4000)), patch.dict(check["checkouts"][1], sha=oid(4000)):
+            with self.assertRaisesRegex(ValueError, "stale proposed tree"):
+                self.read()
         later["verification"]["review"]["comment"] = 1234
         with self.assertRaises(ValueError):
             self.read()
