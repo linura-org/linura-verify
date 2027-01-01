@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import replace
 import re
 
-from tools import a1, f5, f6, f6_calling_convention as abi, f6_use as use, gather_numerics as g2
+from tools import a1, a4, f5, f6, f6_calling_convention as abi, f6_use as use, gather_numerics as g2
 from tools import load_eligibility, native, object_relocation as obj, release_coverage, replay, target_evidence, trust
 from tools.benchmark import phase
 from tools.evidence import canonical
@@ -19,10 +19,20 @@ BASE = {"wrap": 0x4000, "add": 0x5000}
 COUNTS = {0: 16512, 1: 32768, 2: 16256}
 
 
+PRELUDE = b"#![forbid(unsafe_code)]\n\nuse std::io::{self, Write};\n"
+
+
 def project(raw):
+    """Select the first top-level item after the reviewed crate prelude."""
+    require(type(raw) is bytes and 0 < len(raw) <= a4.MAX_CRATE, "invalid G2 source")
     marker = b"fn mix("
     require(raw.count(marker) == 1, "ambiguous G2 function")
     start = raw.index(marker)
+    if start:
+        prefix = raw[:start]
+        require(prefix.startswith(PRELUDE) and
+                all(line == b"\n" or re.fullmatch(rb"// [\x20-\x7e]*\n", line)
+                    for line in prefix[len(PRELUDE):].splitlines(keepends=True)), "unsupported G2 prelude")
     stop = raw.find(b"\n}\n", start)
     require(start == raw.find(b"fn ") and stop > start and stop + 3 - start <= 4096,
             "unsupported G2 projection")
@@ -31,6 +41,8 @@ def project(raw):
 
 def mix(invoke, x, y):
     """None is an unavailable call. A checked overflow still returns the independent residue."""
+    require(all(type(v) is int and 0 <= v < 256 for v in (x, y)), "invalid F9 operand")
+
     def call(site, kind, a, b):
         result = invoke(site, kind, a, b)
         if result is None:

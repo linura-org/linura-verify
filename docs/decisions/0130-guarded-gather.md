@@ -7,6 +7,12 @@ as a bounded F9 case. Its checked and wrapping calculations share two
 operands but require distinct results. The first failing addition must
 remain visible even when the low byte is unchanged.
 
+Project the first function from the bounded fixture after its fixed
+crate attribute and import. Only blank lines and plain ASCII line
+comments may intervene. Reject a matching declaration hidden in a
+comment, string or disabled item. This projection covers the reviewed
+function only and does not resolve calls in arbitrary Rust programs.
+
 The [composition](../../lean/F9.lean) fixes the exact function spelling
 and interprets its operations through a private caller model. Supply
 separate frames for the two wrapping calls and up to two checked calls.

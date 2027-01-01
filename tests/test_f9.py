@@ -61,7 +61,24 @@ class Gather(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "entry address"):
                     abi.audit_at(ops, 8, 201, address)
 
+    def test_projects_the_live_gather_function(self):
+        full = (native.ROOT / g2.RUST).read_bytes()
+        self.assertEqual(f9.project(full), self.source)
+        self.assertEqual(f9.project(self.source), self.source)
+        alternate = self.source.replace(b"fn mix", b"fn  mix").replace(b"x.wrapping_add(x)", b"x.wrapping_mul(2)")
+        for hidden in (b"/*\n" + self.source + b"*/\n", b"#[cfg(any())]\n" + self.source,
+                       b'const NOTE: &str = r#"' + self.source + b'"#;\n'):
+            with self.subTest(hidden=hidden[:16]), self.assertRaisesRegex(ValueError, "G2 prelude"):
+                f9.project(full.replace(self.source, hidden + alternate))
+        for bad in (bytearray(full), full + b" " * f9.a4.MAX_CRATE):
+            with self.assertRaisesRegex(ValueError, "G2 source"):
+                f9.project(bad)
+
     def test_no_malformed_lane_or_producer_substitution(self):
+        for bad in (True, -1, 256, 1.0):
+            for pair in ((bad, 0), (0, bad)):
+                with self.assertRaisesRegex(ValueError, "operand"):
+                    f9.mix(lambda *_: self.fail("dispatched invalid operands"), *pair)
         for result in ((True, 0), (256, 0), (0, 2), (0, 1), b"\0\0"):
             with self.assertRaisesRegex(ValueError, "reply"):
                 f9.mix(lambda *_: result, 0, 0)
