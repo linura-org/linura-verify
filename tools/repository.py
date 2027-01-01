@@ -232,6 +232,7 @@ def doctor(*, replay_only=False):
                  "tools/linked_scanner.py", "tests/test_linked_scanner.py",
                  "lean/SequenceProgram.lean", "tools/sequence_program.py", "tests/test_sequence_program.py",
                  "profiles/parser/sequence.rs", "profiles/parser/repeated.rs", "tests/test_field_sequence.py",
+                 "lean/ResultPatterns.lean", "tools/result_patterns.py", "tests/test_result_patterns.py",
                  "lean/HelperLifetime.lean", "lean/HelperResources.lean", "lean/HelperLifetimeTests.lean",
                  "tools/helper_lifetime.py", "tests/test_helper_lifetime.py", "profiles/lifetime/calls.rs",
                  "profiles/mutable/views.rs", "profiles/mutable/corpus.rs", "tools/mutable_views.py",
