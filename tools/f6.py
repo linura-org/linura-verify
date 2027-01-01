@@ -154,7 +154,7 @@ def checker_inputs(root):
 def exercise(compiler, root, work):
     work.mkdir()
     stage, build, isolated, execute = native.lean_tools(compiler, root / "lean", work)
-    from tools import f6_use
+    from tools import f6_use, meter_target
     inputs = checker_inputs(root)
     parents = {name: f5.encode(leaf(name)) for name in ENTRIES}
     images = {name: lower(leaf(name)) for name in ENTRIES}
@@ -178,6 +178,8 @@ def exercise(compiler, root, work):
     with phase("f6.compare", **scope):
         before = execute(corpus, cwd=work, limit=3 * PAIRS)
         compare(images, before, changed=False)
+        # Keep the E2 consumer inside the lifetime of these exact positive inputs.
+        meter_target.exercise(root, work, stage, build, isolated, parents, images, before)
         verify_files(images, ".x64")
     from tools import f9
     f9.exercise(compiler, root, work, stage, build, isolated, parents, images)
