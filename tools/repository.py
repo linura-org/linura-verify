@@ -262,6 +262,8 @@ def doctor(*, replay_only=False):
                  "lean/ViewProgram.lean", "tools/view_program.py", "tools/view_cases.rs", "tests/test_view_program.py",
                  "tools/allocation_provenance.py", "tests/test_allocation_provenance.py",
                  "tools/buffer_allocation.py", "tests/test_buffer_allocation.py",
+                 "lean/AllocationHandles.lean", "tools/allocation_client.py", "tests/test_allocation_client.py",
+                 "profiles/generation/client.rs", "profiles/generation/trial.rs",
                  "profiles/allocation/meter.rs", "profiles/allocation/trial.rs",
                  "tools/cargo_offline.py", "tests/test_cargo_offline.py",
                  "tools/native.py", "tests/test_native.py", "Cargo.toml", "Cargo.lock",
