@@ -229,7 +229,7 @@ def doctor(*, replay_only=False):
                  "profiles/mutable/views.rs", "profiles/mutable/corpus.rs", "tools/mutable_views.py",
                  "lean/MutableViews.lean", "lean/MutableViewsTests.lean", "tools/mutable_checks.py",
                  "tests/test_mutable_views.py", "tools/mutable_lifetime.py",
-                 "tests/test_mutable_lifetime.py", "profiles/mutable/lifetime.rs",
+                 "tests/test_mutable_lifetime.py", "profiles/mutable_call/lifetime.rs",
                  "lean/SharedViews.lean", "lean/SharedViewsTests.lean", "tools/shared_views.py",
                  "tests/test_shared_views.py", "profiles/borrow/views.rs", "profiles/borrow/corpus.rs",
                  "profiles/reborrow/corpus.rs", "lean/SpanReborrow.lean", "lean/SpanReborrowTests.lean",
