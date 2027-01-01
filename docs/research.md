@@ -28,4 +28,6 @@ Before adding another backend, establish clean replay in Lean, confirm that the 
 
 For each candidate publish the pinned revision, license and deployment constraints, supported features, exclusions, formal statement, translation steps, trusted dependencies, replay method, failure cases, hardware envelope and measured costs. Use the same eligible corpus and resource budget for comparative claims. Record unsupported cases in the denominator.
 
+The [scalar repeat procedure](decisions/0097-scalar-repeat.md) preserves raw Rust calls, executable identities and minimized controls for a second observer. Report missing hardware and unverified collection sites alongside disagreements.
+
 Keep an adapter experimental until it passes both its own conformance cases and the common [qualification matrix](qualification.md). If the integration needs an unapproved assumption, retain the result as a diagnostic or propose a separately reviewed profile. A new tool should remove a demonstrated limitation or reduce measured cost without weakening the requested claim.

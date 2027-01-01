@@ -217,7 +217,7 @@ These priorities order work within the [existing tracks](#expansion-tracks). Sta
 | Track | Deliverable | Acceptance test |
 | --- | --- | --- |
 | F | Carry the instruction relation through object files, relocation, linking and loading. Reuse this evidence in [E2](#embedded-system-case-study). | Reproduce a valid load at an allowed address. Change a relocation target or startup dependency while retaining the original object proof. Require fresh correspondence for the resulting image under Q05 and Q10. |
-| G, I | Reproduce the target comparison on physical hardware independently of the original run. | Separate hardware from simulation. Keep an unavailable target open. Reproduce a disagreement and withhold the affected qualification until resolved. Repeat on a second target before claiming portability. |
+| G, I | Use the [scalar repeat](docs/decisions/0097-scalar-repeat.md) to compare raw calls. Reproduce the target comparison on physical hardware independently of the original run. | Separate hardware from simulation. Keep an unavailable target open. Reproduce a disagreement and withhold the affected qualification until resolved. Repeat on a second target before claiming portability. |
 | S4 | Apply the existing release gates to each proposed extension and its exact support matrix. | Replay offline without the measurement service. Withdraw a required platform premise between check and use. Confirm Q13 and Q20 preserve independent replay and withhold the affected action. Verify that unrelated source profiles still work. |
 
 ### Composing verified components
