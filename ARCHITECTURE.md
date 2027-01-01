@@ -110,6 +110,8 @@ Derive these views from the same plan. Count shared obligations once per scope a
 
 The [first coverage reports](docs/decisions/0067-proof-coverage.md) trace R0 projections and the two A2 callers in each provider configuration. Every obligation links back to its uses. Removing the shared import exposes both caller gaps even though both caller names remain present.
 
+The [composition report](docs/decisions/0098-composition-coverage.md) binds the two A2 callers to a checked refinement and wiring argument. The three F2 export projections depend on one exact compiled image. The rerouted image has a separate checked counterexample.
+
 ### Checking the admission rules
 
 The [Lean composition theorem](lean/SourceClaims.lean) connects a source mapping and a model proof. The [Python decision procedure](tools/evidence.py) checks how findings cover a request. The [J1 model](docs/decisions/0011-admission-model.md) proves coverage, dependency descent, evidence eligibility and precedence for typed inputs in Lean.
@@ -312,6 +314,8 @@ The [F4 pass](docs/decisions/0036-register-machine.md) assigns F1 locals and sta
 The [F5 codec](docs/decisions/0045-binary-images.md) packs the register program into fixed-width words. Lean proves exact round trips, unique encoding and in-range execution. The worker checks the source guarantee through the actual binary frame alongside the F1 and F4 renderings.
 
 [F6](docs/decisions/0071-native-leaves.md) relates three F5 arithmetic leaves to a modeled x86-64 byte subset with a private register convention. A literal image substitution can preserve every result and fault while corrupting a saved register. The checker binds the substituted bytes to a fresh counterexample. Encoding and execution in the model leave the object and loader boundary open.
+
+[Independent F6 observations](docs/decisions/0100-independent-target-evidence.md) compare retained AL, DL and BL streams with the same F4 and F6 oracle. Consumer pins keep simulation and missing repeats visible. Agreement cannot establish hardware identity or qualify the target.
 
 [F2](docs/decisions/0018-call-lowering.md) extends this relation to each entry in an acyclic module. Calls can reuse earlier functions and pass local results to later calls. The complete module and each public caller guarantee remain bound to the selected provider and contract revision.
 

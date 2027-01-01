@@ -33,7 +33,9 @@ Without Make, use `python3 -I -B tools/repository.py bootstrap` and `python3 -I 
 The [offline schedule](docs/offline-schedule.md) covers all eight groups. Use
 `LINURA_VERIFY_JOBS=1 make check` to limit compilation to one scheduled job.
 Use the [FIFO forecast](docs/predictive-integration.md) to investigate integration
-conflicts while required checks run.
+conflicts while required checks run. A discard notice means main or the
+queue moved. Continue draft work and rely on the next forecast for diagnostics.
+Only the required verification and independent review can qualify the actual revision.
 
 Use the [local evidence guide](docs/decisions/0009-local-evidence.md) to retain a checked packet, repeat a run without its producer or share one proof attempt across restarts.
 

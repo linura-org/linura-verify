@@ -168,22 +168,29 @@ def validate(observed, environment, *, live):
             "inconsistent trace controls or replay")
 
 
+def builds(sources, inputs, count):
+    """Use one compilation matrix for the suite and the offline repeat."""
+    jobs = {key + level: (sources[key], inputs["observer"], level, count)
+            for key in PROFILES for level in LEVELS}
+    jobs["injected3"] = (sources["plain"], inputs["injected"], "3", count)
+    jobs["reduced3"] = (sources["plain"], inputs[REPRODUCER], "3", 1)
+    return jobs
+
+
 def exercise(work, isolated, run, scope, sources, inputs, rows, cases, linked):
     expected = reference(cases, linked=False)
     outputs, images = {}, {}
+    jobs = builds(sources, inputs, len(cases))
     with phase("scalar.rust", **scope):
         compiler = conditions(run, work)
         for key in PROFILES:
             for level in LEVELS:
                 label = key + level
-                outputs[label], images[label] = native_run(
-                    run, work / label, sources[key], inputs["observer"], level, len(cases))
+                outputs[label], images[label] = native_run(run, work / label, *jobs[label])
                 check(label, expected, outputs[label])
     with phase("trace.controls") as details:
-        bad, images["injected3"] = native_run(
-            run, work / "injected3", sources["plain"], inputs["injected"], "3", len(cases))
-        reduced, images["reduced3"] = native_run(
-            run, work / "reduced3", sources["plain"], inputs[REPRODUCER], "3", 1)
+        bad, images["injected3"] = native_run(run, work / "injected3", *jobs["injected3"])
+        reduced, images["reduced3"] = native_run(run, work / "reduced3", *jobs["reduced3"])
         first = fault_control(expected, bad, reduced)
         actual = outputs["plain3"]
         matched = packet(actual.decode("ascii").splitlines())
