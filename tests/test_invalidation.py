@@ -98,12 +98,12 @@ class Invalidation(unittest.TestCase):
         # Drop a real selector edge in both revisions. A clean compile of the
         # dependent has identical code but a different source dependency.
         trial = incremental.Trial()
-        batches = incremental.batches
+        batches = ci.import_components.batches
 
         def missing(values, links):
             return batches(values, dict(links, **{"tools/left.py": ()}))
 
-        with patch.object(incremental, "batches", side_effect=missing):
+        with patch.object(ci.import_components, "batches", side_effect=missing):
             self.compare(inputs(), trial=trial)
             with self.assertRaisesRegex(ValueError, "disagreement"):
                 self.compare(inputs(**{"tools/common.py": "x = 5"}), trial=trial)
