@@ -268,6 +268,8 @@ def validate_run(record, *, live=True):
     for case in ("baseline", "shared", "private", "unchanged"):
         require({f"q14.{case}.{kind}" for kind in ("selective", "full")} <= observed.keys(),
                 "missing differential measurement")
+    from tools import impact
+    impact.validate(observed)
     from tools import f5
     f5.validate(observed)
     from tools import f6
