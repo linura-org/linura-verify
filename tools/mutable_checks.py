@@ -1,6 +1,7 @@
 """Mutable lease histories with independent Rust split and Lean registry replays."""
 
-from tools import a1, a4, evidence, mutable_views as model, native, replay, shared_views
+from tools import (a1, a4, evidence, mutable_source_map, mutable_views as model,
+                   native, replay, shared_views)
 from tools.benchmark import phase
 from tools.repository import require
 
@@ -90,7 +91,10 @@ def sources(root):
         inputs[path] = (native.ROOT / path).read_bytes()
     files = a4.read_crate(native.ROOT / "profiles/mutable")
     require(set(files) == {"views.rs", "corpus.rs"}, "changed mutable fixture inventory")
+    source_map = mutable_source_map.map_source("profiles/mutable/views.rs", files["views.rs"])
     inputs.update(files)
+    inputs["tools/mutable_source_map.py"] = (native.ROOT / "tools/mutable_source_map.py").read_bytes()
+    inputs["mutable_source_map"] = evidence.canonical(source_map)
     inputs["context"] = evidence.canonical([native.HOST, native.lean_pin(), native.rust_pin(), "2024", [0, 3], True])
     return inputs
 
@@ -141,3 +145,4 @@ def exercise(compiler, root, work, run, env):
     print(f"Checked {shared_views.TRIALS} mutable histories, split tests and lifetime controls.", flush=True)
     from tools import mutable_lifetime
     mutable_lifetime.exercise(work / "caller", run)
+
