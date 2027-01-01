@@ -137,7 +137,7 @@ def validate(observed):
             "inconsistent loan measurements")
 
 
-def exercise(compiler, root, work, run, env):
+def campaign(root):
     folder = native.ROOT / "profiles/borrow"
     files = a4.read_crate(folder)
     require(set(files) == set(RUST), "unexpected loan sources")
@@ -148,6 +148,16 @@ def exercise(compiler, root, work, run, env):
     data, expected = corpus()
     scope = dict(subject=replay.identity(dict(inputs, **files, context=context)), corpus=sha256(data).hexdigest(),
                  expected=sha256(expected).hexdigest(), trials=TRIALS, controls=list(CONTROLS))
+    return files, inputs, data, expected, scope
+
+
+def measurement(root):
+    return campaign(root)[-1]
+
+
+def exercise(compiler, root, work, run, env):
+    folder = native.ROOT / "profiles/borrow"
+    files, inputs, data, expected, scope = campaign(root)
     work.mkdir()
     path = work / "views.bin"
     path.write_bytes(data)

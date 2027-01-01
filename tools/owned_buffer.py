@@ -86,4 +86,6 @@ def validate(observed):
 
 
 def exercise(compiler, root, work, run):
-    fixed_buffer.run_fixture(compiler, root, work, run, FIXTURE, corpus(), controls)
+    from tools import owner_program
+    fixed_buffer.run_fixture(compiler, root, work, run, FIXTURE, corpus(), controls,
+                             projection=owner_program.exercise)

@@ -170,7 +170,7 @@ def exercise(compiler, root, work, run):
     from tools import scan_adequacy
     scan_adequacy.exercise(source, scope, data, original, compared, check, work, stage, execute)
     from tools import result_patterns
-    result_patterns.exercise(files, subject, work, stage, execute, run, data, expected)
+    result_patterns.exercise(files, subject, work, stage, build, execute, run, data, expected)
     require(a4.read_crate(folder) == files and all((native.ROOT / p).read_bytes() == raw for p, raw in inputs.items()),
             "sequence checkout changed")
     print("Field sequences " + json.dumps(scope, sort_keys=True), flush=True)

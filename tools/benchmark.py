@@ -244,6 +244,8 @@ def validate_run(record, *, live=True):
     cargo_offline.validate_records(cargo, cargo_offline.input_fingerprint(ROOT))
     from tools import owned_buffer
     owned_buffer.validate(observed)
+    from tools import owner_program
+    owner_program.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
     from tools import buffer_adequacy
@@ -265,6 +267,8 @@ def validate_run(record, *, live=True):
     field_sequence.validate(observed)
     from tools import result_patterns
     result_patterns.validate(observed)
+    from tools import terminal_wire
+    terminal_wire.validate(observed)
     from tools import sequence_program
     sequence_program.validate(observed)
     from tools import linked_scanner
@@ -275,6 +279,8 @@ def validate_run(record, *, live=True):
     helper_lifetime.validate(observed)
     from tools import mutable_checks
     mutable_checks.validate(observed)
+    from tools import pair_program
+    pair_program.validate(observed)
     from tools import mutable_lifetime
     mutable_lifetime.validate(observed)
     from tools import shared_views
@@ -283,6 +289,8 @@ def validate_run(record, *, live=True):
     mixed_loans.validate(observed)
     from tools import span_reborrow
     span_reborrow.validate(observed)
+    from tools import view_program
+    view_program.validate(observed)
     from tools import buffer_allocation
     buffer_allocation.validate(observed)
     for case in ("baseline", "shared", "private", "unchanged"):
@@ -294,6 +302,8 @@ def validate_run(record, *, live=True):
     f5.validate(observed)
     from tools import f6
     f6.validate(observed)
+    from tools import f9
+    f9.validate(observed)
     from tools import proof_coverage
     proof_coverage.validate(observed)
     from tools import composition_coverage

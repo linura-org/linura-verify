@@ -179,6 +179,8 @@ def exercise(compiler, root, work):
         before = execute(corpus, cwd=work, limit=3 * PAIRS)
         compare(images, before, changed=False)
         verify_files(images, ".x64")
+    from tools import f9
+    f9.exercise(compiler, root, work, stage, build, isolated, parents, images)
     with phase("f6.controls", **scope):
         windows = f6_use.campaign(images, scope["checker"])
         # Alter the final parent so even a late failure must publish no partial roots.
