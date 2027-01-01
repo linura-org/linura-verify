@@ -102,6 +102,13 @@ branches, exact commits and target branches. Every observation checks the
 expected main commit. A digest of the initial canonical list detects local
 input changes independently of live queue movement.
 
+A branch created after checkout may be absent from local tracking refs.
+The wrapper refreshes all public branch refs atomically between two
+validated captures, without passing the read token to Git. It checks
+the checkout again before prediction. A full final page requires an
+empty next-page response. Failed fetches, incomplete pagination and
+missing refs under an unchanged snapshot stop publication.
+
 | Outcome | Workflow behavior |
 | --- | --- |
 | The snapshot still matches | Publish the queue and build reports together. They may describe an empty queue, a blocked prediction or a completed prediction. |

@@ -17,6 +17,14 @@ reuse a still-matching prefix of a changed queue.
 1. Read all open PR pages, then the main revision. Preserve a page for
    the empty queue. Validate the projected API response before comparing
    identities. A failed API process invalidates even well-formed output.
+   If the last page has 100 entries, require an explicit empty next
+   page. Reject a missing response, a failed probe or extra rows.
+   After the first complete observation, refresh remote-tracking refs
+   together from the public HTTPS origin. Use no credentials or hooks.
+   Keep the main checkout fixed. Check the original pin and resample
+   the complete queue and main before predicting. This covers a branch
+   created between checkout and initial capture. A failed fetch remains
+   a failure even if the queue also changed.
 2. Run the existing predictor without a token. Its local `blocked` status
    also covers execution and preflight failures. The workflow propagates
    those errors before resampling, including an unavailable checkout ref.

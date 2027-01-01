@@ -26,8 +26,9 @@ class CaptureTests(unittest.TestCase):
         rows = [[n, *LATER[1:]] for n in range(1, 102)]
         result = freshness.canonical([rows[:100][::-1], rows[100:]])
         self.assertEqual(json.loads(result), rows)
+        self.assertEqual(json.loads(freshness.canonical([rows[:100], []])), rows[:100])
         self.assertEqual(freshness.canonical([[]]), b"[]\n")
-        for pages in ([], None, [None], [rows], [rows[:2], rows[2:]],
+        for pages in ([], None, [None], [rows], [rows[:100]], [rows[:2], rows[2:]],
                       [rows[:100], rows[:1]], [[FORK, FORK]]):
             with self.subTest(pages=pages), self.assertRaises(ValueError):
                 freshness.canonical(pages)
@@ -69,15 +70,24 @@ class WorkflowTests(unittest.TestCase):
         self.output = self.work / "outputs"
         self.env = dict(PATH=f"{self.work}:/usr/bin:/bin", RUNNER_TEMP=temp.name,
                         GITHUB_REPOSITORY="repo/project", GITHUB_OUTPUT=str(self.output), EXPECTED=MAIN)
-        self.stub("git", 'echo "$EXPECTED"')
+        self.stub("git", r"""
+        if [[ "$1" == rev-parse ]]; then echo "$EXPECTED"; exit 0; fi
+        test "$GIT_ALLOW_PROTOCOL" = https
+        test "$GIT_TERMINAL_PROMPT" = 0
+        test ! -v GH_TOKEN
+        [[ " $* " == *" fetch --atomic --prune "* ]]
+        touch "$(dirname "$0")/fetched"
+        """)
         # Simulate the CLI *after* per-page projection. An API may exit
         # nonzero even after a syntactically complete response was written.
         self.stub("gh", r"""
         phase=before
+        if test -f "$RUNNER_TEMP/fetched" && test -f "$RUNNER_TEMP/refreshed-base"; then phase=refreshed; fi
         if test -f "$RUNNER_TEMP/report"; then phase=after; fi
         if test -f "$RUNNER_TEMP/build"; then phase=final; fi
         case "$2" in
           */commits/main) cat "$RUNNER_TEMP/$phase-base"; kind=base ;;
+          *'&page=2') cat "$RUNNER_TEMP/probe"; kind=probe ;;
           */pulls\?*) cat "$RUNNER_TEMP/$phase-rows"; kind=rows ;;
           *) exit 88 ;;
         esac
@@ -194,6 +204,17 @@ class WorkflowTests(unittest.TestCase):
         for key in ("final-rows", "final-base"):
             self.failed(self.invoke("publish", FAIL=key))
 
+    def test_exactly_one_full_page_requires_independent_end_probe(self):
+        self.build()
+        self.live("final", [[n, *LATER[1:]] for n in range(1, 101)], MOVED)
+        probe = self.work / "probe"
+        for payload in ("", "[]\n[]", "{}", json.dumps([LATER])):
+            probe.write_text(payload)
+            self.failed(self.invoke("publish"))
+        probe.write_text("[]")
+        self.failed(self.invoke("publish", FAIL="final-probe"))
+        self.discarded(self.invoke("publish"))
+
     def test_broken_read_or_pin_fails_even_if_the_queue_moved(self):
         self.build()
         for data in ("", "{}", "bad json", "[[false]]"):
@@ -217,6 +238,69 @@ class WorkflowTests(unittest.TestCase):
         self.live("before", [LATER])
         self.live("after", [], MOVED)
         self.failed(self.invoke("prepare"))
+        self.assertFalse(self.output.exists())
+
+    def test_ref_acquisition_is_bracketed_by_validated_snapshots(self):
+        self.live("before", [LATER])
+        self.live("refreshed", [])
+        self.discarded(self.invoke("prepare"))
+        self.assertTrue((self.work / "fetched").exists())
+        self.assertFalse((self.work / "report").exists())
+        self.assertFalse(self.output.exists())
+        for key in ("refreshed-base", "refreshed-rows"):
+            (self.work / "fetched").unlink()
+            self.failed(self.invoke("prepare", FAIL=key))
+        (self.work / "fetched").unlink()
+        self.live("refreshed", [LATER])
+        self.failed(self.invoke("prepare"))
+        self.assertFalse(self.output.exists())
+
+    def test_branch_created_after_checkout_refreshes_from_a_real_offline_remote(self):
+        seed, checkout = self.work / "seed", self.work / "checkout"
+        seed.mkdir()
+
+        def git(root, *args):
+            return subprocess.check_output(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                                            "-c", "core.hooksPath=/dev/null", *args], cwd=root,
+                                           env={"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1",
+                                                "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_ALLOW_PROTOCOL": "file"},
+                                           timeout=10, text=True).strip()
+
+        git(seed, "init", "-q", "-b", "main")
+        git(seed, "commit", "-qm", "base", "--allow-empty")
+        base = git(seed, "rev-parse", "HEAD")
+        git(self.work, "clone", "-q", str(seed), str(checkout))
+        git(seed, "checkout", "-qb", "candidate")
+        (seed / "new").write_text("test\n")
+        git(seed, "add", "new")
+        git(seed, "commit", "-qm", "candidate")
+        head = git(seed, "rev-parse", "HEAD")
+        (checkout / "tools").symlink_to(ROOT / "tools", target_is_directory=True)
+        self.stub("git", r"""
+        if [[ "$1" == rev-parse ]]; then exec /usr/bin/git "$@"; fi
+        test "$GIT_ALLOW_PROTOCOL" = https
+        test ! -v GH_TOKEN
+        # The test remote is a local repository. No network is available.
+        GIT_ALLOW_PROTOCOL=file exec /usr/bin/git "$@"
+        """)
+        for phase in ("before", "after"):
+            self.live(phase, [[9, "repo/project", "candidate", head, "main"]], base)
+        result = subprocess.run(["bash", "tools/forecast_snapshot.sh", "prepare"], cwd=checkout, timeout=15,
+                                env=dict(self.env, EXPECTED=base, GH_TOKEN=""), capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(git(checkout, "rev-parse", "origin/candidate"), head)
+        self.assertEqual(json.loads((self.work / "report").read_text())["status"], "predicted")
+
+    def test_failed_ref_refresh_is_never_hidden_by_queue_drift(self):
+        self.live("refreshed", [], MOVED)
+        self.stub("git", r"""
+        if [[ "$1" == rev-parse ]]; then echo "$EXPECTED"; exit 0; fi
+        touch "$(dirname "$0")/fetched"
+        exit 75
+        """)
+        self.failed(self.invoke("prepare"))
+        self.assertTrue((self.work / "fetched").exists())
         self.assertFalse(self.output.exists())
 
     def test_missing_build_report_cannot_be_hidden_by_staleness(self):

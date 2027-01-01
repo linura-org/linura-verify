@@ -23,7 +23,7 @@ def canonical(pages):
     rows = []
     for index, page in enumerate(pages):
         require(type(page) is list and len(page) <= 100)
-        require(index == len(pages) - 1 or len(page) == 100)
+        require(len(page) < 100 if index == len(pages) - 1 else len(page) == 100)
         for row in page:
             require(type(row) is list and len(row) == 5)
             number, origin, branch, head, target = row
