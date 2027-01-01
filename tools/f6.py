@@ -103,8 +103,9 @@ def interpret(ops, x, y, *, bl=37):
     return al, dl, bl
 
 
-def compare(images, actual, *, changed):
-    require(tuple(images) == ENTRIES and len(actual) == 3 * PAIRS, "incomplete F6 comparison")
+def expected_stream(images, *, changed):
+    """Reconstruct the complete corpus in F6Corpus order and cross-check F4."""
+    require(tuple(images) == ENTRIES, "incomplete F6 comparison")
     expected = bytearray()
     for name in ENTRIES:
         ops, original = decode(images[name]), f4.decode(leaf(name))
@@ -114,7 +115,12 @@ def compare(images, actual, *, changed):
                 require(f4.interpret(original, x, y) == (dl, al if dl == 0 else 0)
                         and bl == (0 if changed else 37), "F6 result, fault or saved byte differs")
                 expected.extend((al, dl, bl))
-    require(expected == actual, "F6 model disagreement")
+    return bytes(expected)
+
+
+def compare(images, actual, *, changed):
+    require(len(actual) == 3 * PAIRS, "incomplete F6 comparison")
+    require(expected_stream(images, changed=changed) == actual, "F6 model disagreement")
 
 
 def audit(rows, parents, images, *, changed):

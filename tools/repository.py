@@ -160,6 +160,7 @@ def doctor(*, replay_only=False):
                  "lean/F6.lean", "lean/F6Bridge.lean", "lean/F6Corpus.lean", "lean/F6Replay.lean",
                  "tools/f6.py", "tests/test_f6.py",
                  "lean/F6Use.lean", "tools/f6_use.py", "tests/test_f6_use.py",
+                 "tools/target_evidence.py", "tests/test_target_evidence.py",
                  "tools/object_relocation.py", "tests/test_object_relocation.py",
                  "tools/editor_diagnostics.py", "tests/test_editor_diagnostics.py",
                  "tools/a4.py", "tools/a4_checks.py", "tools/extract.py", "tests/test_a4.py",
