@@ -175,14 +175,14 @@ def prepare(source, subject):
     require(len(packet) <= native.MAX_PACKET, "oversized sequence programs")
     expected = canonical(answers)
     inputs = {path: (native.ROOT / path).read_bytes() for path in
-              ("lean/SequenceProgram.lean", "tools/sequence_program.py", "tools/r0.py")}
+              ("lean/SequenceKernel.lean", "lean/SequenceProgram.lean", "tools/sequence_program.py", "tools/r0.py")}
     inputs.update(sequence=canonical(subject), packet=packet, result=expected,
                   codes=canonical([sha256(code).hexdigest() for code in codes]), wrapper=WRAPPER)
     return codes, packet, expected, dict(subject=subject, projection=replay.identity(inputs),
                                          accepted=sum(answers), refused=len(answers)-sum(answers))
 
 
-def exercise(files, subject, work, stage, execute, run, check, answer):
+def exercise(files, subject, work, stage, build, execute, run, check, answer):
     source = files["sequence.rs"]
     codes, packet, expected, details = prepare(source, subject)
     with phase("sequence.correspondence", **details):
@@ -199,6 +199,9 @@ def exercise(files, subject, work, stage, execute, run, check, answer):
                 check(code, answer)
         path = work / "sequence-programs.json"
         path.write_bytes(packet)
+        build("SequenceKernel")
+        require((work / "SequenceKernel.lean").read_bytes() == (native.ROOT / "lean/SequenceKernel.lean").read_bytes(),
+                "changed sequence kernel")
         module = stage("SequenceProgram")
         require((work / module).read_bytes() == (native.ROOT / "lean" / module).read_bytes(),
                 "changed sequence proof")
