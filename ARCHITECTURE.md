@@ -97,7 +97,7 @@ The [R0 trust inspection](docs/decisions/0068-trust-paths.md) follows every reco
 
 ### Auditing proof coverage
 
-For J16, reconcile the [layer inventory](#layer-coverage) with the replay graph in both directions. From each required behavior, find its exact proposition and evidence. From each claimed proof, identify which requirement it discharges and where its guarantee ends. Mentioning a function in a hypothesis proves nothing about its result.
+For J16, reconcile the [layer inventory](#layer-coverage) with the replay graph in both directions. From each required behavior, find its exact proposition and evidence. From each claimed proof, identify which requirement it discharges and where its guarantee ends. Mentioning a function in a hypothesis proves nothing about its result. Within each M0 term, [scope coverage](docs/decisions/0156-proof-scope.md) requires every use of a bound variable to have enough enclosing binders.
 
 | View | Compare for each entry and configuration |
 | --- | --- |
@@ -152,7 +152,7 @@ Treat contract edits separately from proof repairs. Flag narrowed preconditions,
 
 ### Testing specification adequacy
 
-The [X5 arithmetic and parser experiment](docs/decisions/0065-specification-mutations.md) tests fixed candidates before and after restoring a missing clause. The [buffer comparison](docs/decisions/0123-buffer-adequacy.md) separates state preservation from rejected-value correctness. It compares each failed push with the state immediately before that attempt.
+The [X5 arithmetic and parser experiment](docs/decisions/0065-specification-mutations.md) tests fixed candidates before and after restoring a missing clause. The [buffer comparison](docs/decisions/0123-buffer-adequacy.md) separates state preservation from rejected-value correctness. It compares each failed push with the state immediately before that attempt. The [cleanup study](docs/decisions/0157-cleanup-adequacy.md) tests whether matching event counts can hide reordered cleanup or abort obligations.
 
 Derive positive and negative cases from the reviewed requirement wherever possible. For progress properties, specify the required reasoning about complete executions. Where feasible, check that the assumptions admit the example, the clause can apply and the contract excludes the forbidden observation. Include errors, effects and progress when required. An unreachable antecedent can hide a missing guarantee even on a nonempty domain.
 
