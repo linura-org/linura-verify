@@ -19,7 +19,7 @@ class LimitedBinding(unittest.TestCase):
 
     def test_only_the_reviewed_receiver_and_exact_controls_project(self):
         programs = limited.variants(self.crate["limited.rs"])
-        self.assertEqual(list(programs), ["strict", "extra", "hidden", "header"])
+        self.assertEqual(list(programs), ["strict", "extra", "hidden", "header", "unbounded"])
         for name, code in programs.items():
             self.assertEqual(limited.project(code), name)
             with self.assertRaises(ValueError):
@@ -30,6 +30,9 @@ class LimitedBinding(unittest.TestCase):
         good = programs["strict"]
         for before, after in ((b"observed, []", b"observed, _"),
                               (b"depth, slots", b"depth, 255"),
+                              (b"checked_mul(8)", b"wrapping_mul(8)"),
+                              (b"checked_add(6)", b"checked_add(7)"),
+                              (b"raw.fields.len()", b"input.len() / 2"),
                               (b"offset.checked_add(2)", b"offset.checked_add(1)")):
             edited = good.replace(before, after)
             self.assertNotEqual(edited, good)
@@ -42,7 +45,7 @@ class LimitedBinding(unittest.TestCase):
         # Compute requirements from remaining depth, independently of
         # the Python campaign's sweep over absolute payload ends.
         lp = rp = 0
-        actual = self.answers["strict"]
+        actual = self.answers["strict"][:547591]
         for (d, source), maximum in zip(field_sequence.cases(), self.peaks, strict=True):
             fields, _ = field_sequence.logical(d, source)
             need = [(d - level + 1, level, offset) for level, offset, _ in fields if level]
@@ -66,7 +69,7 @@ class LimitedBinding(unittest.TestCase):
                         expected = b"\x01" + field_sequence.frame(source[start+2:start+2+size])
                         self.assertEqual(actual[rp:rp+len(expected)], expected)
                         rp += len(expected)
-        self.assertEqual((len(self.lean), len(actual)), (lp, rp))
+        self.assertEqual((len(self.lean) - 11431, len(actual)), (lp, rp))
         self.assertEqual((lp, rp), (197406, 547591))
         self.assertEqual(self.counts["attempts"], 91446)
         self.assertEqual(self.counts["blocked_forgery"], 15415)
@@ -77,9 +80,41 @@ class LimitedBinding(unittest.TestCase):
         self.assertEqual(limited.borrow(bytes(2), fields, True), bytes(3))
         with self.assertRaisesRegex(ValueError, "outside"):
             limited.borrow(bytes(2), [(1, 0, 1)], False)
-        self.assertEqual({name: len(row) for name, row in self.answers.items()},
-                         dict(strict=547591, extra=739548, hidden=441631, header=547591))
-        self.assertEqual(len(set(self.answers.values())), 4)
+        previous = {name: row[:-91591] for name, row in self.answers.items()}
+        self.assertEqual({name: len(row) for name, row in previous.items()},
+                         dict(strict=547591, extra=739548, hidden=441631, header=547591, unbounded=547591))
+        self.assertEqual(len(set(previous.values())), 4)
+        self.assertEqual(previous["unbounded"], previous["strict"])
+        self.assertEqual(len(set(self.answers.values())), 5)
+
+    def test_exact_width_prevents_decoder_work_even_when_every_verdict_matches(self):
+        strict = self.answers["strict"][-91591:-145]
+        bypass = self.answers["unbounded"][-91591:-145]
+        expected = bytearray()
+        for (d, source), maximum in zip(field_sequence.cases(), self.peaks, strict=True):
+            fields, _ = field_sequence.logical(d, source)
+            self.assertLessEqual(2 * len(fields), len(source))
+            for _, clause in field_binding.probes(field_sequence.observe(d, source)):
+                expected.extend(bytes(maximum))
+                expected.append(clause != "count")
+        self.assertEqual(strict, expected)
+        bits = self.lean[-11431:]
+        unpacked = bytes((n >> i) & 1 for n in bits for i in range(8))
+        self.assertEqual(unpacked, expected + bytes(2))
+        self.assertEqual((len(strict), sum(strict), sum(bypass)), (91446, 71414, 73786))
+        self.assertTrue(all(x <= y for x, y in zip(strict, bypass, strict=True)))
+        self.assertEqual(self.counts["avoided"], 2372)
+
+    def test_large_records_reach_only_the_unbounded_decoder(self):
+        def reads(key):
+            data = self.answers[key][-145:]
+            return [(data[k], int.from_bytes(data[k+1:k+5], "little")) for k in range(0, 145, 5)]
+
+        guarded = [(0, 0)] * 22 + [(1, 2), (0, 0), (1, 0), (1, 0)] + [(0, 0)] * 3
+        self.assertEqual(reads("strict"), guarded)
+        self.assertEqual(reads("unbounded"), [(1, 0)] * 22 + [(1, 2), (1, 2), (1, 0), (1, 0),
+                                                               (1, 120000), (1, 0), (0, 0)])
+        self.assertEqual(len(limited.additional(False)), 29 * 5)
 
     def test_overspend_and_masking_are_distinct_from_a_packet_mismatch(self):
         blocks = [(2, 1, 0), (1, 2, 4)]
@@ -97,7 +132,7 @@ class LimitedBinding(unittest.TestCase):
     def test_budget_evidence_binds_exact_components(self):
         packet = dict(subject=self.subject, projection=self.subject)
         scope, units, sources, *_ = field_binding.prepare(self.files, packet, self.data, self.transcript)
-        self.assertEqual(len(units["expected"]), 986000)
+        self.assertEqual(len(units["expected"]), 986000 + 11431)
         self.assertEqual(sources["bindings.bin"], self.packets)
         details = scope["limited"]
         rows = {limited.PHASE: dict(details, binding=scope["projection"]),
@@ -107,7 +142,8 @@ class LimitedBinding(unittest.TestCase):
         for key in rows:
             with self.assertRaises(ValueError):
                 limited.validate({k: v for k, v in rows.items() if k != key})
-        for row, key in ((limited.PHASE, "blocked"), (limited.PHASE, "projection"),
+        for row, key in ((limited.PHASE, "decodes"), (limited.PHASE, "avoided"),
+                         (limited.PHASE, "stress"), (limited.PHASE, "blocked"), (limited.PHASE, "projection"),
                          (field_binding.PHASE, "projection"), (frame_limit.PHASE, "frames"),
                          ("frames.stack", "subject")):
             with self.assertRaises(ValueError):
