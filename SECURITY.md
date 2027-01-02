@@ -184,7 +184,7 @@ For S4.2, keep qualification cases Q01â€“Q21 distinct from validation gates V1â€
 
 ### Platform and device assumptions
 
-The [G2 byte stencil](docs/decisions/0080-gather-numerics.md) assumes a completed G1 gather. A wrapping result can hide either checked overflow. Keep the fault stage, active slot and launch verdict distinct. The Rust fixture observes CPU arithmetic only.
+The [G2 byte stencil](docs/decisions/0080-gather-numerics.md) assumes a completed G1 gather. A wrapping result can hide either checked overflow. Keep the fault stage, active slot and launch verdict distinct. The Rust fixture observes CPU arithmetic only. Review [F9 caller selection](docs/decisions/0161-tiled-gather.md), tile rotation and padding independently of scalar arithmetic. Withhold the entire observation if a reached leaf becomes unavailable.
 
 The [G1 workgroup model](docs/decisions/0054-workgroup.md) runs only synthetic launch schedules on the CPU. Keep the memory model, disjoint storage and launch limits explicit. A successful schedule gives no authority to load code, allocate device memory or dispatch a hardware kernel.
 

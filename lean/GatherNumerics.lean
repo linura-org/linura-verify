@@ -19,6 +19,12 @@ structure Reading where
   wrapped : Byte
   deriving DecidableEq
 
+def encodeRow (r : Reading) : List Byte :=
+  match r.checked with
+  | .value b => [0, b, r.wrapped]
+  | .doubleOverflow => [1, 0, r.wrapped]
+  | .sumOverflow => [2, 0, r.wrapped]
+
 def checked (x y : Byte) : Checked :=
   match checkedAdd x x with
   | .error _ => .doubleOverflow
