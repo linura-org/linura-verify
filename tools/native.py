@@ -39,6 +39,20 @@ SOURCE_INPUTS = (*SOURCE_CHECKER, "contracts/claims.json", *(f"contracts/{name}"
                  *(f"lean/{m}.lean" for m in SOURCE_MODULES),
                  *(f"crates/{PACKAGE}/src/{entry}.rs" for entry in ENTRIES))
 CONSUMER_INPUTS = (*DRIVER_INPUTS, *SOURCE_INPUTS, *(f"lean/{m}.lean" for m in CONSUMER))
+# J12 has its own cold consumer boundary. The assurance coordinator and
+# producer-side comparison code are never staged in this tree.
+J12_LEAN_MODULES = ("Admission", "Reference", "RecordBinding", "RequestBinding",
+                    "RecordIdentity", "ObjectResolution", "ObjectClosure", "ObjectReader",
+                    "StatementBinding", "StatementConstruction", "StatementConstructionTests")
+J12_CONSUMER_INPUTS = (
+    *DRIVER_INPUTS,
+    "tools/benchmark.py", "tools/construction_checks.py",
+    "tools/identity_checks.py", "tools/object_checks.py", "tools/reference_checks.py",
+    *SOURCE_CHECKER, "contracts/claims.json",
+    *(f"contracts/{name}" for name in SOURCE_CONTRACTS),
+    *(f"lean/{m}.lean" for m in J12_LEAN_MODULES),
+    *(f"crates/{PACKAGE}/src/{entry}.rs" for entry in ENTRIES),
+)
 PACKET = ROOT / "target" / "m0-proof-terms.json"
 
 

@@ -24,6 +24,7 @@ from tools.repository import require
 # store. The other workers have no writable directory or compiler in common.
 JOBS = {
     "model": ("m0.cold",),
+    "j12": ("j12.cold",),
     "source": ("r0.cold",),
     "recovery": ("r0.stored", "s0.compare", "s4.reproduction", "r0.migrate", "r0.evaluate",
                  "r0.deny.plan_mismatch", "r0.deny.invalid_input_or_evidence", "r0.deny.stale_receipt",
@@ -35,7 +36,7 @@ JOBS = {
     "refutation": ("r0.refutation",),
 }
 PREPARE = ("r0.standalone_plan", "r0.plan", "r0.direct_store", "s0.transport")
-SECONDS = dict(model=20, source=26, recovery=80, matrix=24, history=80, qualification=27, invalidation=27, refutation=26)
+SECONDS = dict(model=20, j12=30, source=26, recovery=80, matrix=24, history=80, qualification=27, invalidation=27, refutation=26)
 # Per simultaneous extraction, include the pinned runtime and scratch.
 # A sealed archive occupies memory only until tar exits. A shortfall never removes a job or changes its checks.
 EXTRACTION = 2816 << 20
@@ -225,8 +226,52 @@ def refute(root, env, plans):
         raise ValueError("wrong required result passed source replay")
 
 
+def j12_consumer(root):
+    """Run J12 from typed request bytes in a producer-free consumer tree."""
+    from tools import assurance, construction_checks, reference_checks
+
+    # The planner creates only untrusted transport. The staged Lean consumer
+    # recomputes the contract and statement bytes from that transport.
+    planned = construction_checks.plans(native.ROOT)
+    rows = list(construction_checks.examples(planned, assurance.request_intent))
+    data = construction_checks.canonical([dict(caseId=i, **item) for i, (_, item, _) in enumerate(rows)])
+    (root / "projections.json").write_bytes(data)
+
+    with TemporaryDirectory(dir=root) as runtime:
+        runtime = Path(runtime)
+        version, digest, archive = native.lean_pin()
+        compiler = native.extract_lean(runtime, version, digest, archive)
+        source = root / "lean"
+        work = runtime / "work"
+        work.mkdir()
+        stage, build, _, execute = native.lean_tools(compiler, source, work)
+        for module in native.J12_LEAN_MODULES[:-1]:
+            build(module)
+        stage("StatementConstructionTests")
+        output = execute("StatementConstructionTests.lean", cwd=work, limit=evidence.MAX_RECORD)
+        require(output.endswith(b"\n"), "unterminated J12 consumer output")
+        reference_checks.compare_fields(rows, output.splitlines(), stage="J12 cold consumer")
+
+        # A changed transport record must not be accepted as the baseline.
+        changed = bytearray(data)
+        changed[-2] ^= 1
+        (root / "projections.json").write_bytes(changed)
+        try:
+            execute("StatementConstructionTests.lean", cwd=work, limit=evidence.MAX_RECORD)
+        except subprocess.CalledProcessError:
+            pass
+        else:
+            raise ValueError("J12 stale transport control passed")
+        print(f"J12 cold consumer matched {len(rows)} typed projections.", flush=True)
+        return len(rows)
+
+
 def run_job(name, root, trial):
-    if name != "recovery":
+    if name == "j12":
+        native.copy_inputs(root, native.J12_CONSUMER_INPUTS)
+        with phase("j12.cold") as details:
+            details["cases"] = j12_consumer(root)
+    elif name != "recovery":
         inputs(root, model=name == "model")
     env = environment(root, model=name == "model")
     packet = root / "target" / native.PACKET.name
@@ -303,7 +348,7 @@ def io_busy():
 
 
 def ordered(measured):
-    order = ("model", "source", "prepare", *tuple(JOBS)[2:])
+    order = ("model", "j12", "source", "prepare", *tuple(JOBS)[3:])
     return [row for name in order if name in measured for row in measured[name]]
 
 
