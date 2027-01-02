@@ -78,7 +78,7 @@ The [B6 and B7 foreign-call experiment](docs/decisions/0078-buffer-abi.md) relie
 
 The [A8 and A13 binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.
 
-The [D6 continuation diagnostic](docs/decisions/0081-sequence-frames.md) counts suspended suffixes. A sufficient budget can still return a parse fault. A smaller budget can mask that fault. Treat capacity exhaustion separately and never infer physical memory limits from the count.
+The [D6 continuation diagnostic](docs/decisions/0081-sequence-frames.md) counts suspended suffixes. A sufficient budget can still return a parse fault. A smaller budget can mask that fault. Treat capacity exhaustion separately and never infer physical memory limits from the count. The [bounded receiver](docs/decisions/0159-bounded-receiver.md) reports that exhaustion before checking packet validity. Derive payload views only from the current traversal and require an exact packet match before publication.
 
 The [A14 sequence parser](docs/decisions/0055-field-sequences.md) confines each nested read to the declared payload. Keep depth, offsets and error ordering under review. A failed parse may include diagnostic views of enclosing fields. Never treat that prefix as a valid message. Native stack, memory and runtime limits require separate checks.
 

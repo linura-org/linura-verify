@@ -275,6 +275,8 @@ def validate_run(record, *, live=True):
     terminal_wire.validate(observed)
     from tools import field_wire
     field_wire.validate(observed)
+    from tools import limited_binding
+    limited_binding.validate(observed)
     from tools import sequence_program
     sequence_program.validate(observed)
     from tools import linked_scanner

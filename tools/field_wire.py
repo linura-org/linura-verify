@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools import a1, a4, field_sequence as scan, linked_scanner, native, replay, result_patterns, terminal_wire
+from tools import a1, field_sequence as scan, linked_scanner, native, replay, result_patterns, terminal_wire
 from tools.benchmark import phase
 from tools.evidence import canonical
 from tools.repository import require
@@ -120,8 +120,8 @@ def mutate(reports, records, flags):
 
 
 def prepare(files, terminal):
-    receiver = a4.read_crate(native.ROOT / "profiles/field_wire")
-    require(set(receiver) == {"receiver.rs", "packet.rs", "binding.rs", "borrow.rs"}, "unexpected report reader")
+    from tools import field_binding
+    receiver = field_binding.crate_sources()
     source = receiver["receiver.rs"]
     variants_by_flags = dict(variants(files["repeated.rs"]))
     require(len(set(variants_by_flags.values())) == 32, "duplicate report layout")
