@@ -60,7 +60,7 @@ The [J15 experiment](docs/decisions/0075-trust-refinement.md) treats the propose
 
 For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the active policy directory, operator-selected identities and clock separately from stored evidence. Keep the checkout and toolchain stable during evaluation. Only the consumer may activate policy. Never restore trust from a candidate bundle. Loss or rollback of the trusted host requires independent recovery.
 
-Treat [J17 historical trust paths](docs/decisions/0068-trust-paths.md) as diagnostic. Matching plan and checker references cannot authenticate a supplied policy or establish that its validity window is current. The Q14 byte-bound replacement runs only on disposable clients. It leaves the approved registry and public replay requirements intact.
+Treat [J17 historical trust paths](docs/decisions/0068-trust-paths.md) as diagnostic. Matching plan and checker references cannot authenticate a supplied policy or establish that its validity window is current. The Q14 byte-bound replacement runs only on disposable clients. [J18 depth checks](docs/decisions/0164-replay-depth.md) include all submitted declarations, even those unreachable from edits. Retain the Python cycle check and review extraction separately. It leaves the approved registry and public replay requirements intact.
 
 The [I13 invalidation experiment](docs/decisions/0092-incremental-invalidation.md) reads pinned Git objects as data. Use a trusted installation, local object database and private state directory. The worker compiles source under resource limits without loading candidate bytecode. A disagreement quarantines this diagnostic and cannot override full verification.
 
