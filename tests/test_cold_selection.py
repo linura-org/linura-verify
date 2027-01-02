@@ -45,6 +45,50 @@ class ColdSelection(unittest.TestCase):
                 prior.add(module)
         consumer.require_selection(self.raw, self.expected)
 
+    def test_cold_restore_and_source_limits_are_checked_dependencies(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            native.copy_inputs(root, (*native.J12_CONSUMER_INPUTS,
+                                     *(f"tools/{name}.py" for name in consumer.CHECKER)))
+            with patch.object(native, "ROOT", root):
+                self.assertEqual(consumer.plan(root, self.plans), self.expected)
+                for name in ("tools/a4.py", "tools/lean_reuse.py"):
+                    helper = root / name
+                    raw = helper.read_bytes()
+                    helper.write_bytes(raw + b"\n")
+                    other = consumer.plan(root, self.plans)
+                    self.assertEqual(other["inputs"], self.expected["inputs"])
+                    self.assertNotEqual(other["scanner"]["checker"], self.expected["scanner"]["checker"])
+                    with self.assertRaises(native.PlanMismatch):
+                        consumer.require_selection(self.raw, other)
+                    helper.write_bytes(raw)
+                    self.assertEqual(consumer.plan(root, self.plans), self.expected)
+                helper = root / "tools/lean_reuse.py"
+                helper.write_bytes(b"x" * (evidence.MAX_RECORD + 1))
+                with self.assertRaisesRegex(ValueError, "J12 input size"):
+                    consumer.plan(root, self.plans)
+                helper.unlink()
+                helper.symlink_to(root / "tools/native.py")
+                with self.assertRaisesRegex(ValueError, "regular"):
+                    consumer.plan(root, self.plans)
+
+    def test_oversized_source_or_proof_never_staged(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            source, work = root / "source", root / "cold"
+            native.copy_inputs(source, native.J12_CONSUMER_INPUTS)
+            with patch.object(native, "ROOT", source):
+                for name, limit in ((native.J12_RUST[1], r0.MAX_SOURCE),
+                                    ("lean/BufferedScanner.lean", evidence.MAX_RECORD),
+                                    ("contracts/source-cases.json", 4096)):
+                    path = source / name
+                    raw = path.read_bytes()
+                    path.write_bytes(b"x" * (limit + 1))
+                    with self.assertRaisesRegex(ValueError, "J12 input size"):
+                        cold.j12_consumer(work, self.plans, self.raw)
+                    self.assertFalse(work.exists())
+                    path.write_bytes(raw)
+
     def test_no_outcome_from_mutated_or_partial_construction(self):
         rows = consumer.arithmetic_cases(self.plans)
         self.assertEqual(len(rows), 36)
@@ -152,6 +196,24 @@ class ColdSelection(unittest.TestCase):
                 root = Path(tmp)
                 consumer.execute(None, root, root / "work", native.J12_SCANNER,
                                  "selection.json", b"[]\n", self.files, args=("selection",))
+
+    def test_cold_compilation_cannot_restore_an_outer_diagnostic(self):
+        from tools import lean_reuse
+
+        def fake(compiler, source, work):
+            def build(name):
+                self.assertFalse(lean_reuse.restore(None, source, work, (), name, env={}))
+                raise TimeoutError("cold compile failed")
+
+            return None, build, None, None
+
+        prior = object()
+        with lean_reuse.activate(prior), TemporaryDirectory() as tmp, patch.object(native, "lean_tools", fake):
+            root = Path(tmp)
+            with self.assertRaisesRegex(TimeoutError, "cold compile failed"):
+                consumer.execute(None, root, root / "work", native.J12_SCANNER,
+                                 "selection.json", b"[]\n", self.files)
+            self.assertIs(lean_reuse._active.get(), prior)
 
     def test_an_execution_failure_cannot_discharge_a_control(self):
         for failure in (subprocess.CalledProcessError(1, ["lean"]), subprocess.TimeoutExpired("lean", 1)):

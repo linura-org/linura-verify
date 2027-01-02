@@ -231,7 +231,13 @@ def j12_consumer(root, plans, expected):
     from tools import cold_selection
 
     require(not root.exists() and not root.is_symlink(), "existing J12 consumer directory")
-    native.copy_inputs(root, native.J12_CONSUMER_INPUTS)
+    # Reject oversized inputs before creating a partial consumer tree.
+    files = cold_selection.inputs(native.ROOT)
+    root.mkdir()
+    for name, data in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
     require(all(not (root / name).exists() for name in ABSENT), "unexpected J12 producer input")
     return cold_selection.consume(root, plans, expected)
 

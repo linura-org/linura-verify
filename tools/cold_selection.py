@@ -13,21 +13,27 @@ from tools.repository import read_json, require
 GOALS = ("storage", "decoder", "nested", "filled", "continuations")
 ENTRY = b"#![forbid(unsafe_code)]\npub mod fixed;\npub mod field;\npub mod sequence;\npub mod input;\n"
 CHECKER = (
-    "cold", "cold_selection", "construction_checks", "reference_checks", "identity_checks",
+    "cold", "cold_selection", "lean_reuse", "construction_checks", "reference_checks", "identity_checks",
     "evidence", "r0", "source_decision", "native", "verification", "repository", "storage", "replay",
-    "body_inventory", "buffer_program", "buffered_scanner", "slice_source", "sequence_program",
+    "a4", "body_inventory", "buffer_program", "buffered_scanner", "slice_source", "sequence_program",
 )
 
 
-def inputs(root):
+def _snapshot(root, names):
     """Snapshot only reviewed, bounded, regular consumer files."""
     result = {}
-    for name in native.J12_CONSUMER_INPUTS:
+    for name in names:
         limit = r0.MAX_SOURCE if name.endswith(".rs") else evidence.MAX_RECORD
+        if name == "contracts/source-cases.json":
+            limit = 4096  # Preserve source_decision.case_bytes before staging.
         content = storage.read_regular(root / name, limit, "J12 consumer file")
         require(0 < len(content) <= limit, "invalid J12 input size")
         result[name] = content
     return result
+
+
+def inputs(root):
+    return _snapshot(root, native.J12_CONSUMER_INPUTS)
 
 
 def selection(files):
@@ -43,8 +49,9 @@ def contract(files):
     term, uses = selection(files)
     sources = body_inventory.source_manifest({name: files[name] for name in native.J12_RUST})
     proof = {name: sha256(value).hexdigest() for name, value in files.items() if name.endswith(".lean")}
-    driver = {"tools/" + name + ".py": (native.ROOT / "tools" / (name + ".py")).read_bytes()
-              for name in CHECKER}
+    # The cold run also depends on the code disabling diagnostic object
+    # restoration. Bind its exact bytes without staging executable inputs.
+    driver = _snapshot(native.ROOT, (f"tools/{name}.py" for name in CHECKER))
     driver["lib.rs"] = ENTRY
     return dict(sources=sources, bindings=uses, selected=term,
                 target=native.HOST, rust=native.rust_pin(), flags=r0.compiler_flags(native.HOST),
@@ -194,5 +201,5 @@ def consume(root, plans, expected):
                          "selection.json", canonical(items), files, args=("selection",))
         require(output == canonical(accepted), "wrong J12 scanner obligations")
     require_selection(expected, plan(root, plans))
-    native.check_snapshot(root, native.J12_CONSUMER_INPUTS)
+    require(inputs(native.ROOT) == files, "changed J12 checkout inputs")
     return scope(actual["plan"], actual["scanner"])
