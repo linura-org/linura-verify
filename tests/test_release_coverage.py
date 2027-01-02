@@ -28,7 +28,7 @@ class Coverage(unittest.TestCase):
         self.records.write_bytes(canonical(self.data))
         rows = [dict(scope=row["scope"], label=row["label"], output=row["observation"]) for row in self.data["rows"]]
         self.evidence.write_bytes(canonical(dict(format=coverage.EVIDENCE, plan=self.pin, rows=rows)))
-        return coverage.inspect(self.path, self.records, self.evidence, self.evidence, expect_plan=self.pin)
+        return coverage.inspect(self.path, self.records, self.evidence, expect_plan=self.pin)
 
     def test_exact_inventory_any_order_and_cli_never_approves(self):
         report = self.inspect()
@@ -67,10 +67,10 @@ class Coverage(unittest.TestCase):
 
     def test_consumer_pin_before_observations_and_inventory_drift(self):
         with patch.object(coverage, "inventory", side_effect=AssertionError), self.assertRaisesRegex(ValueError, "pin"):
-            coverage.inspect(self.path, self.records, expect_plan="0" * 64)
+            coverage.inspect(self.path, self.records, self.evidence, expect_plan="0" * 64)
         _, labels = coverage.inventory()
         with patch.object(coverage, "inventory", return_value=("1" * 64, labels)), self.assertRaises(ValueError):
-            coverage.inspect(self.path, self.records, expect_plan=self.pin)
+            coverage.inspect(self.path, self.records, self.evidence, expect_plan=self.pin)
         self.data["plan"] = "0" * 64
         with self.assertRaises(ValueError):
             self.inspect()
@@ -124,7 +124,7 @@ class Coverage(unittest.TestCase):
         for data in (b'{"rows":[],"rows":[]}\n', b" " * (1 + evidence.MAX_RECORD), b"{}"):
             self.records.write_bytes(data)
             with self.assertRaises(ValueError):
-                coverage.inspect(self.path, self.records, expect_plan=self.pin)
+                coverage.inspect(self.path, self.records, self.evidence, expect_plan=self.pin)
 
     def test_build_comparison_rejects_missing_reordered_or_wrong_answers(self):
         cases = list(release_checks.cases())
