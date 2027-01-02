@@ -226,53 +226,24 @@ def refute(root, env, plans):
         raise ValueError("wrong required result passed source replay")
 
 
-def j12_consumer(root):
-    """Run J12 from typed request bytes in a producer-free consumer tree."""
-    from tools import assurance, construction_checks, reference_checks
+def j12_consumer(root, plans, expected):
+    """Run the same cold comparison in the worker and the independent command."""
+    from tools import cold_selection
 
-    # The planner creates only untrusted transport. The staged Lean consumer
-    # recomputes the contract and statement bytes from that transport.
-    planned = construction_checks.plans(native.ROOT)
-    rows = list(construction_checks.examples(planned, assurance.request_intent))
-    data = construction_checks.canonical([dict(caseId=i, **item) for i, (_, item, _) in enumerate(rows)])
-    (root / "projections.json").write_bytes(data)
-
-    with TemporaryDirectory(dir=root) as runtime:
-        runtime = Path(runtime)
-        version, digest, archive = native.lean_pin()
-        compiler = native.extract_lean(runtime, version, digest, archive)
-        source = root / "lean"
-        work = runtime / "work"
-        work.mkdir()
-        stage, build, _, execute = native.lean_tools(compiler, source, work)
-        for module in native.J12_LEAN_MODULES[:-1]:
-            build(module)
-        stage("StatementConstructionTests")
-        output = execute("StatementConstructionTests.lean", cwd=work, limit=evidence.MAX_RECORD)
-        require(output.endswith(b"\n"), "unterminated J12 consumer output")
-        reference_checks.compare_fields(rows, output.splitlines(), stage="J12 cold consumer")
-
-        # A changed transport record must not be accepted as the baseline.
-        changed = bytearray(data)
-        changed[-2] ^= 1
-        (root / "projections.json").write_bytes(changed)
-        try:
-            execute("StatementConstructionTests.lean", cwd=work, limit=evidence.MAX_RECORD)
-        except subprocess.CalledProcessError:
-            pass
-        else:
-            raise ValueError("J12 stale transport control passed")
-        print(f"J12 cold consumer matched {len(rows)} typed projections.", flush=True)
-        return len(rows)
+    require(not root.exists() and not root.is_symlink(), "existing J12 consumer directory")
+    native.copy_inputs(root, native.J12_CONSUMER_INPUTS)
+    require(all(not (root / name).exists() for name in ABSENT), "unexpected J12 producer input")
+    return cold_selection.consume(root, plans, expected)
 
 
 def run_job(name, root, trial):
     if name == "j12":
-        native.copy_inputs(root, native.J12_CONSUMER_INPUTS)
+        from tools import cold_selection
         with phase("j12.cold") as details:
-            details["cases"] = j12_consumer(root)
+            expected = evidence.canonical(cold_selection.plan(native.ROOT, trial.plans))
+            details.update(j12_consumer(root, trial.plans, expected))
         return
-    elif name != "recovery":
+    if name != "recovery":
         inputs(root, model=name == "model")
     env = environment(root, model=name == "model")
     packet = root / "target" / native.PACKET.name
@@ -349,7 +320,11 @@ def io_busy():
 
 
 def ordered(measured):
-    order = ("model", "j12", "source", "prepare", *tuple(JOBS)[3:])
+    order = []
+    for name in JOBS:
+        order.append(name)
+        if name == "source":
+            order.append("prepare")
     return [row for name in order if name in measured for row in measured[name]]
 
 
@@ -368,6 +343,12 @@ def validate(rows):
     linked(scope, ("m0.cold", *reports), digests=("packet",), counts=("proof_bytes",))
     linked(scope, ("r0.direct_store", "r0.stored"), counts=("manifest_bytes",))
     linked(scope, ("r0.plan", *reports), counts=("entries", "goals"))
+    from tools import cold_selection
+    linked(scope, ("r0.plan", "j12.cold"), digests=("plan",), counts=("entries",))
+    scanner = cold_selection.contract(cold_selection.inputs(native.ROOT))
+    expected_j12 = cold_selection.scope(scope["r0.plan"]["plan"], scanner)
+    require(benchmark.comparable(scope["j12.cold"]) == benchmark.comparable(expected_j12),
+            "incomplete cold construction evidence")
     portable_checks.validate(scope)
     linked(scope, ("r0.direct_store", "s4.reproduction"), digests=("plan", "packet"), counts=("entries",))
     require(benchmark.comparable(scope["i4.matrix"]) == benchmark.comparable(dict(entries=5))
@@ -499,7 +480,25 @@ def compare():
                     diagnostic_only=True, os_cache="uncontrolled")
 
 
+def command(args):
+    from tools import cold_selection
+
+    if args == ["--compare"]:
+        print("Cold comparison " + json.dumps(compare(), sort_keys=True))
+    elif args == ["--j12-plan"]:
+        plans = verification.plan()["plans"]
+        sys.stdout.buffer.write(evidence.canonical(cold_selection.plan(native.ROOT, plans)))
+    elif len(args) == 2 and args[0] == "--j12-replay":
+        path = Path(args[1])
+        selection = cold_selection.inspect(path)
+        plans = verification.plan()["plans"]
+        with TemporaryDirectory(prefix="linura-j12-") as work:
+            result = j12_consumer(Path(work).resolve() / "consumer", plans, selection)
+        require(cold_selection.inspect(path) == selection, "changed J12 selection")
+        sys.stdout.buffer.write(evidence.canonical(dict(diagnostic_only=True, **result)))
+    else:
+        sys.exit("Usage: python3 -IB tools/cold.py --compare | --j12-plan | --j12-replay FILE")
+
+
 if __name__ == "__main__":
-    if sys.argv[1:] != ["--compare"]:
-        sys.exit("Usage: python3 -I -B tools/cold.py --compare")
-    print("Cold comparison " + json.dumps(compare(), sort_keys=True))
+    command(sys.argv[1:])

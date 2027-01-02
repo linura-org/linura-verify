@@ -2,6 +2,8 @@
 
 > **Current cross-reference.** I14 measures the cost of fresh consumers. [I11 artifact reuse](0088-compiled-restored-equivalence.md) cannot replace an independent cold replay.
 
+> **Later extension.** [ADR 0168](0168-cold-selection.md) adds an independent J12 job to the original eight. The historical timings below predate that job.
+
 ## Motivation
 
 In a local four-CPU run at `4bc93a1`, the cold part of group 8 took

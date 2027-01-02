@@ -9,6 +9,7 @@ import subprocess
 from tools import closure_checks, evidence, identity_checks, object_checks, reader_checks, reference_checks
 from tools import construction_checks, decoder_checks, statement_checks, trust
 from tools.evidence import canonical, reference
+from tools.reference_checks import request_intent
 from tools.repository import require, unique_object
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -417,16 +418,6 @@ def record_mutations(raw, graph, bundle, decision):
     yield "outcome", "decision", raw["decision"].replace(b'"CHECKED"', b'"TIMEOUT"', 1)
     yield "disposition", "decision", canonical(dict(decision, disposition="INVALID"))
     yield "issues", "decision", canonical(dict(decision, issues=["STALE_TRUST"]))
-
-
-def request_intent(request):
-    """Only the consumer's variable fields. Lean supplies the fixed v1 literals."""
-    result = dict(entry=request["entry"], profile=request["profile"])
-    for field in ("contract", "model", "policy", "semantics", "trust", "source", "mapping"):
-        result[field] = reference_checks.literal(request[field]) if field in request else None
-    result["targets"] = [dict(target=t["target"], configuration=reference_checks.literal(t["configuration"]))
-                         for t in request["targets"]]
-    return result
 
 
 def request_variants(name, request):
