@@ -25,11 +25,11 @@ def cases():
             yield level, frame(b"x") + nested
 
 
-def pressure(depth, report):
+def traversal(depth, report):
     """Sweep absolute payload ends. No recursive call-depth subtraction."""
     require(type(depth) is int and 0 <= depth <= 255 and type(report) is bytes and len(report) >= 6
             and (len(report)-6) % 8 == 0 and report[-6] in (0, 1, 2, 4), "bad frame report")
-    ends = []
+    ends, records = [], []
     peak = skipped = total = 0
     for i in range(0, len(report)-6, 8):
         tag, level = report[i:i+2]
@@ -41,10 +41,16 @@ def pressure(depth, report):
         if level:
             total += 1
             ends.append(offset + 2 + size)
-            peak = max(peak, len(ends))
+            if len(ends) > peak:
+                peak = len(ends)
+                records.append((level, peak, offset))
             if size:
                 skipped = max(skipped, len(ends))
-    return peak, skipped, total
+    return peak, skipped, total, records
+
+
+def pressure(depth, report):
+    return traversal(depth, report)[:3]
 
 
 def corpus():
@@ -77,7 +83,7 @@ def sources(root):
     require(set(parser) == {"field.rs", "sequence.rs", "corpus.rs", "repeated.rs"}, "changed parser inventory")
     inputs["field.rs"] = parser["field.rs"]
     files = a4.read_crate(native.ROOT / "profiles/frames")
-    require(set(files) == {"bounded.rs", "replay.rs"}, "changed frame inventory")
+    require(set(files) == {"bounded.rs", "replay.rs", "refusals.rs"}, "changed frame inventory")
     inputs.update(files)
     inputs["context"] = evidence.canonical([native.HOST, native.lean_pin(), native.rust_pin(), "2024", [0, 3], True])
     return inputs
@@ -123,4 +129,6 @@ def exercise(compiler, root, work, run):
         require((work / "__driver.rs").read_bytes() == inputs["replay.rs"]
                 and all((work / p).read_bytes() == inputs[p] for p in ("field.rs", "bounded.rs"))
                 and path.read_bytes() == data and inputs == sources(native.ROOT), "changed frame inputs")
+    from tools import frame_limit
+    frame_limit.exercise(work, stage, build, execute, run, inputs, data)
     print(f"Checked {counts['cases']} frame peaks and {counts['positive']} one-short refusals.", flush=True)
