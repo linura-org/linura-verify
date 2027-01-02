@@ -113,6 +113,8 @@ def exercise(compiler, root, work, run):
         check(source, expected)
     from tools import slice_source
     slice_source.exercise(source, scope["subject"], root, work, stage, build, execute, run, check, expected)
+    from tools import field_demand
+    field_demand.exercise(work, stage, build, execute, run)
     with phase("parser.controls", **scope):
         equivalent, broken = controls(source)
         check(equivalent, expected)

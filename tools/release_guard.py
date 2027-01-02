@@ -80,10 +80,10 @@ def bind(plan, revision, matrix):
     return sorted(rows, key=lambda row: row["scope"])
 
 
-def inspect(plan, observations, before, after, packet, *, revision, source, inventory,
+def inspect(plan, observations, evidence_path, before, after, packet, *, revision, source, inventory,
             expect_plan, expect_r0_plan, expect_packet):
     """Compare complete reports. Never accept a caller's summary of counts, gates or decisions."""
-    coverage = release_coverage.inspect(plan, observations, expect_plan=expect_plan)
+    coverage = release_coverage.inspect(plan, observations, evidence_path, expect_plan=expect_plan)
     # Retain exactly the plan validated by the coverage reader, even if the file changed.
     selected = trust.read_record(plan, evidence.MAX_RECORD, "release plan")
     require(fingerprint(selected) == expect_plan and coverage["inventory"] == inventory, "changed plan or inventory")
@@ -102,6 +102,7 @@ def inspect(plan, observations, before, after, packet, *, revision, source, inve
     # after composition and before returning the combined observation.
     for path, digest in ((source, trust.digest(source_bytes)), (packet, expect_packet),
                          (plan, expect_plan), (observations, coverage["observations"]),
+                         (evidence_path, coverage["evidence"]),
                          (before, unrelated["first"]["report"]), (after, unrelated["second"]["report"])):
         live = storage.read_regular(Path(path).absolute(), evidence.MAX_RECORD, "release input")
         require(0 < len(live) <= evidence.MAX_RECORD and trust.digest(live) == digest, "changed release input")
@@ -121,7 +122,7 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
                                      epilog="S4.2 uses Q01–Q21 and validation gates V1–V7. Keep the original "
                                             "name in each v1 gate field. The report cannot qualify a release.")
-    for name in ("plan", "observations", "before", "after", "packet"):
+    for name in ("plan", "observations", "evidence_path", "before", "after", "packet"):
         parser.add_argument(name, type=Path)
     for name in ("revision", "source", "inventory", "expect-plan", "expect-r0-plan", "expect-packet"):
         parser.add_argument("--" + name, action="append", required=True)

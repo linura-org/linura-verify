@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_source_decision import SourceFixture  # noqa: E402
-from examples.release_coverage import example  # noqa: E402
+from examples.release_coverage import example, synthetic_outputs  # noqa: E402
 from tools import evidence, native, platform_checks, release_coverage, release_guard as guard  # noqa: E402
 from tools import repository, reproduction, trust, verification  # noqa: E402
 
@@ -19,8 +19,8 @@ class ReleaseGuard(SourceFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
         self.snapshot = self.replayed()
-        self.paths = [self.root / name for name in ("plan", "observations", "before", "after", "packet")]
-        self.plan_path, self.observations, self.before, self.after, self.packet = self.paths
+        self.paths = [self.root / name for name in ("plan", "observations", "outputs", "before", "after", "packet")]
+        self.plan_path, self.observations, self.outputs, self.before, self.after, self.packet = self.paths
         self.packet.write_bytes(b"packet")
         for path in (self.before, self.after):
             path.write_bytes(evidence.canonical(self.snapshot))
@@ -46,6 +46,7 @@ class ReleaseGuard(SourceFixture, unittest.TestCase):
         self.pins["expect_plan"] = self.data["plan"] = reproduction.fingerprint(self.selected)
         self.plan_path.write_bytes(evidence.canonical(self.selected))
         self.observations.write_bytes(evidence.canonical(self.data))
+        self.outputs.write_bytes(evidence.canonical(synthetic_outputs(self.data)))
 
     def replayed(self):
         return dict(operation="replay", format=verification.FORMAT, plans=self.plans,
@@ -166,6 +167,22 @@ class ReleaseGuard(SourceFixture, unittest.TestCase):
         with patch.object(reproduction, "compare_snapshots", side_effect=changed), self.assertRaisesRegex(
                 ValueError, "changed release input"):
             self.inspect()
+
+    def test_changed_procedure_outputs_during_composition(self):
+        # The stable plan binding follows coverage and precedes the final
+        # input recheck for both single-host and retained-output snapshots.
+        bind = guard.bind
+
+        def changed(*args, **kwargs):
+            report = bind(*args, **kwargs)
+            self.outputs.write_bytes(b"{}\n")
+            return report
+
+        with patch.object(guard, "bind", side_effect=changed), self.assertRaisesRegex(
+                ValueError, "changed release input"):
+            self.inspect()
+        bad = self.command()
+        self.assertEqual((bad.returncode, bad.stdout), (2, b""))
 
     def test_cli_uses_real_repository_source_and_rejects_bad_record(self):
         good = self.command()

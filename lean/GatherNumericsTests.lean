@@ -23,11 +23,7 @@ def narrow (k : Launch Nat) : Option (Launch M0.Byte) := do
   return ⟨items, pad, k.capacity, k.groups, k.width, k.slots⟩
 
 def encode (out : ByteArray) (r : Reading) : ByteArray :=
-  let (tag, result) : UInt8 × UInt8 := match r.checked with
-    | .value b => (0, b.val.toUInt8)
-    | .doubleOverflow => (1, 0)
-    | .sumOverflow => (2, 0)
-  ((out.push tag).push result).push r.wrapped.val.toUInt8
+  (encodeRow r).foldl (fun buffer b => buffer.push b.val.toUInt8) out
 
 def failure : Workgroup.Fault → UInt8
   | .launch => 1

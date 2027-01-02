@@ -265,6 +265,8 @@ def validate_run(record, *, live=True):
     validate_parser(observed)
     from tools import slice_source
     slice_source.validate(observed)
+    from tools import field_demand
+    field_demand.validate(observed)
     from tools import frame_limit, sequence_frames
     sequence_frames.validate(observed)
     frame_limit.validate(observed)
@@ -276,6 +278,8 @@ def validate_run(record, *, live=True):
     terminal_wire.validate(observed)
     from tools import field_wire
     field_wire.validate(observed)
+    from tools import limited_binding
+    limited_binding.validate(observed)
     from tools import sequence_program
     sequence_program.validate(observed)
     from tools import linked_scanner
@@ -290,6 +294,8 @@ def validate_run(record, *, live=True):
     mutable_checks.validate(observed)
     from tools import pair_program
     pair_program.validate(observed)
+    from tools import span_copy
+    span_copy.validate(observed)
     from tools import mutable_lifetime
     mutable_lifetime.validate(observed)
     from tools import shared_views
