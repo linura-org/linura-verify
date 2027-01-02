@@ -261,6 +261,8 @@ def doctor(*, replay_only=False):
                  "lean/TerminalKernel.lean", "lean/FieldWire.lean", "tools/field_wire.py",
                  "tests/test_field_wire.py", "profiles/field_wire/receiver.rs", "profiles/field_wire/packet.rs",
                  "lean/FieldWireKernel.lean", "lean/FieldBinding.lean", "tools/field_binding.py",
+                 "profiles/field_wire/limited.rs", "profiles/field_wire/within.rs",
+                 "tools/limited_binding.py", "tests/test_limited_binding.py",
                  "profiles/field_wire/binding.rs", "profiles/field_wire/borrow.rs", "tests/test_field_binding.py",
                  "lean/ResultKernel.lean", "lean/TerminalWire.lean", "tools/terminal_wire.py", "tests/test_terminal_wire.py",
                  "lean/HelperLifetime.lean", "lean/HelperResources.lean", "lean/HelperLifetimeTests.lean",
