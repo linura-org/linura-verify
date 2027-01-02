@@ -97,7 +97,7 @@ The [R0 trust inspection](docs/decisions/0068-trust-paths.md) follows every reco
 
 ### Auditing proof coverage
 
-For J16, reconcile the [layer inventory](#layer-coverage) with the replay graph in both directions. From each required behavior, find its exact proposition and evidence. From each claimed proof, identify which requirement it discharges and where its guarantee ends. Mentioning a function in a hypothesis proves nothing about its result.
+For J16, reconcile the [layer inventory](#layer-coverage) with the replay graph in both directions. From each required behavior, find its exact proposition and evidence. From each claimed proof, identify which requirement it discharges and where its guarantee ends. Mentioning a function in a hypothesis proves nothing about its result. Within each M0 term, [scope coverage](docs/decisions/0156-proof-scope.md) requires every use of a bound variable to have enough enclosing binders.
 
 | View | Compare for each entry and configuration |
 | --- | --- |

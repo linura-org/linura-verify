@@ -60,11 +60,11 @@ theorem coverage {t : Term} (order : Backward t) :
         have less := Nat.sub_lt_sub_left lt (order p hp j e)
         exact .step (ih p (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le less dist)) hp) e
 
-private def below (p : Nat → Bool) : Nat → Bool
+def below (p : Nat → Bool) : Nat → Bool
   | 0 => true
   | n+1 => p n && below p n
 
-private theorem each (p : Nat → Bool) (n : Nat) (ok : below p n = true) :
+theorem each (p : Nat → Bool) (n : Nat) (ok : below p n = true) :
     ∀ i < n, p i = true := by
   induction n with
   | zero => exact fun i h => False.elim (Nat.not_lt_zero i h)
