@@ -86,7 +86,7 @@ The [A11 scoped reborrow model](docs/decisions/0082-span-reborrow.md) assumes a 
 
 The [A9 shared view experiment](docs/decisions/0044-shared-views.md) executes two reviewed Rust units and compiles local lifetime controls. Review the owner identity and non-reuse assumptions separately from the native compiler diagnostics. Loan serials have no authorization role.
 
-Use only guarded acquisition for [A10 mutable leases](docs/decisions/0084-mutable-references.md). Direct shared acquisition permits overlap. Keep the in-process issued handles within one history. Neither the state digest nor a matching serial can authenticate a handle or authorize an external operation.
+Use only guarded acquisition for [A10 mutable leases](docs/decisions/0084-mutable-references.md). Direct shared acquisition permits overlap. Keep the in-process issued handles within one history. The [copy caller](docs/decisions/0160-span-copy.md) assumes the sole current owner, both exact grants and normal completion. Partial grants cannot authorize a write. Neither the state digest nor a matching serial can authenticate a handle or authorize an external operation.
 
 The [D5 allocation harness](docs/decisions/0060-buffer-allocation.md) uses an unsafe Rust allocator wrapper only in its diagnostic process. Review delegation to the system allocator, the caller unwind and the safe control edits before running it. Keep third-party code out of the process. A zero count cannot establish safety, allocation freedom on other builds or admission.
 

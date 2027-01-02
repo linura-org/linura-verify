@@ -121,7 +121,7 @@ def prepare(source, subject):
     require(mismatches[:2] == [0, 0] and all(mismatches[2:]), "ineffective mutable guard control")
     lines = driver(len(codes))
     inputs = {path: (native.ROOT / path).read_bytes() for path in
-              ("lean/PairProgram.lean", "tools/pair_program.py", "tools/r0.py")}
+              ("lean/PairProgram.lean", "lean/PairTests.lean", "tools/pair_program.py", "tools/r0.py")}
     inputs.update(corpus=bytes(data), output=bytes(transcript), programs=packet, answers=expected,
                   codes=canonical([sha256(code).hexdigest() for code in codes]),
                   driver=canonical(lines), subject=canonical(subject))
@@ -130,15 +130,17 @@ def prepare(source, subject):
     return codes, packet, expected, bytes(data), bytes(transcript), lines, details
 
 
-def exercise(inputs, scope, work, stage, execute, run):
+def exercise(inputs, scope, work, stage, build, execute, run):
     codes, packet, expected, data, transcript, lines, details = prepare(inputs["views.rs"], scope["subject"])
     with phase(PHASE, **details):
         path = work / "pair-programs.json"
         path.write_bytes(packet)
-        proof = stage("PairProgram")
+        build("PairProgram")
+        proof = stage("PairTests")
         actual = execute(proof, cwd=work, limit=len(expected))
         require(actual == expected and path.read_bytes() == packet, "split projection disagreement")
-        require((work / proof).read_bytes() == (native.ROOT / "lean" / proof).read_bytes(), "changed split proof")
+        require(all((work / name).read_bytes() == (native.ROOT / "lean" / name).read_bytes()
+                    for name in (proof, "PairProgram.lean")), "changed split proof")
         with TemporaryDirectory(dir=work) as directory:
             rust = Path(directory)
             files = {f"v{i}.rs": raw for i, raw in enumerate(codes)}
@@ -151,6 +153,7 @@ def exercise(inputs, scope, work, stage, execute, run):
                     and (rust / "__driver.rs").read_bytes() == "\n".join(lines).encode("ascii"),
                     "changed split tests")
         require(prepare(inputs["views.rs"], scope["subject"])[-1] == details, "changed split inputs")
+    return details
 
 
 def validate(observed):
