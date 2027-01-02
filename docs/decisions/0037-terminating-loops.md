@@ -16,7 +16,16 @@ The rule works over arbitrary state types, a precondition, invariant, postcondit
 
 Induction on available updates proves normal termination for every budget at least the initial rank. At zero updates a final guard still runs. Insufficient fuel produces a separate missing result. A second theorem transports every run, including faults and insufficient fuel, through the F3 guard and body blocks. Loop control remains in the model.
 
-For a byte, scanning all 256 states discharges the premises of the generic theorem. The [certificates](../../lean/A7Cases.lean) use kernel reduction. Draining by seven admits every byte and reaches zero. Filling by one admits 0 through 240 and reaches exactly 240. Its rank is 240 minus the current state. The exit proof does not extend to an initial state above 240.
+For a byte, scanning all 256 states discharges the premises of the generic theorem. Before compiling the reviewed campaign, the A7 caller now checks a bounded
+source-shape record for the two actual Rust bodies. It requires one `while`
+guard in each body, the modeled conditional decrement in `drain`, the
+increment in `fill`, and no unmodeled return or break. Removing a loop or
+redirecting an update is rejected even if a replacement happens to preserve
+the observed bytes. The shape record is included in the replay subject
+identity. This is source correspondence for the reviewed loop subset, not a
+general Rust parser or compiler theorem.
+
+The [certificates](../../lean/A7Cases.lean) use kernel reduction. Draining by seven admits every byte and reaches zero. Filling by one admits 0 through 240 and reaches exactly 240. Its rank is 240 minus the current state. The exit proof does not extend to an initial state above 240.
 
 ## Reproduce
 

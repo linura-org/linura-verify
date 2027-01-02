@@ -20,6 +20,17 @@ def identity(i):
 class Obligations(unittest.TestCase):
     def test_examples(self):
         a7.controls()
+        source = (Path(__file__).resolve().parents[1] / "profiles/a7/lib.rs").read_bytes()
+        shape = a7.source_shape(source)
+        self.assertEqual(shape["format"], "linura-verify.a7-loop-shape/v1")
+        self.assertEqual(shape["bodies"], ("drain", "fill"))
+
+    def test_source_shape_rejects_redirected_loops_and_updates(self):
+        source = (Path(__file__).resolve().parents[1] / "profiles/a7/lib.rs").read_bytes()
+        for changed in (source.replace(b"while x > 0", b"if x > 0"),
+                        source.replace(b"x += 1", b"x = x")):
+            with self.assertRaisesRegex(ValueError, "A7 loop"):
+                a7.source_shape(changed)
 
     def test_unrelated_stride_and_exit(self):
         def run(step):

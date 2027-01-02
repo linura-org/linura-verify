@@ -2,7 +2,8 @@
 
 from hashlib import sha256
 
-from tools import a1, a4, native, replay
+from tools import a1, a4, body_inventory, native, replay
+from tools.evidence import canonical
 from tools.benchmark import phase
 from tools.repository import require
 
@@ -33,6 +34,22 @@ def violation(pre, invariant, post, rank, transition):
         if type(before) is not int or type(after) is not int or not 0 <= after < before:
             return "descent", x
     return None
+
+
+def source_shape(source):
+    """Check the reviewed Rust loop shape before the compiled campaign runs."""
+    bodies = body_inventory.scan("lib.rs", source)
+    require(tuple(body.name for body in bodies) == ("drain", "fill"), "wrong A7 loop bodies")
+    require(all(body.controls.count("while") == 1 for body in bodies), "A7 loop guard missing")
+    fragments = {body.name: source[body.start:body.end].decode("ascii") for body in bodies}
+    require("x = if" in fragments["drain"] and "x += 1" in fragments["fill"],
+            "A7 loop update shape changed")
+    require(all("return" not in body.exits and "break" not in body.exits for body in bodies),
+            "A7 loop exit is not modeled")
+    return dict(format="linura-verify.a7-loop-shape/v1",
+                bodies=tuple(body.name for body in bodies),
+                guards=tuple(body.name for body in bodies),
+                updates=("drain:x=if", "fill:x+="))
 
 
 def controls():
@@ -68,10 +85,11 @@ def exercise(work, stage, build, execute, run, parent):
     folder = work / "a7"
     folder.mkdir()
     inputs = fixture(native.ROOT)
+    shape = source_shape(inputs[RUST[0]])
     inputs["tools/a7.py"] = (native.ROOT / "tools/a7.py").read_bytes()
     for name in MODEL:
         inputs[f"lean/{name}.lean"] = (work / stage(name)).read_bytes()
-    subject = replay.identity(dict(inputs, parent=parent.encode("ascii")))
+    subject = replay.identity(dict(inputs, loop_shape=canonical(shape), parent=parent.encode("ascii")))
     # These are mathematical endpoint specifications, independent of the update code.
     expected = bytes(0 if limit is None else max(i, limit)
                      for limit in (None, 240, None, 255) for i in range(256))
