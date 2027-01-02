@@ -11,11 +11,12 @@ from tools.evidence import canonical
 from tools.repository import require
 
 PHASE = "sequence.limited"
-APPROVED = "8741ce65ed797175506647c54b1f35fb57786cf0258e4c8610c706b9aebab82f"
+APPROVED = "8d31963408681bf0fe53c277101e505d5ca7ff29c47a59bf61b8b8c907dfc8a7"
 EDITS = {
     "extra": (b"depth, slots) {", b"depth, slots.saturating_add(1)) {"),
     "hidden": (b"Err(blocked) => return Err(blocked)", b"Err(_) => return Ok(None)"),
     "header": (b"offset.checked_add(2)?", b"offset.checked_add(0)?"),
+    "unbounded": (b"if !fits(", b"if false && !fits("),
 }
 
 
@@ -60,9 +61,29 @@ def verdict(blocks, slots, valid, program):
     return bytes([valid])
 
 
+def additional(bypass):
+    """The driver's 29 boundaries record entry and the returned descriptor count."""
+    stream = bytearray()
+
+    def add(entered, fields=0):
+        stream.append(entered)
+        stream.extend(fields.to_bytes(4, "little"))
+
+    for cut in range(23):
+        add(bypass or cut == 22, 2 if cut == 22 else 0)
+    add(bypass, 2 if bypass else 0)  # Two valid records
+    add(True)  # Short terminal and ignored padding
+    add(True)  # Incomplete final field
+    add(bypass, 120000 if bypass else 0)
+    add(bypass)  # Truncated terminal
+    add(False)  # Blocked even with the extra slot control
+    return bytes(stream)
+
+
 def corpus(probes):
     packed, peaks, lean = bytearray(), bytearray(), bytearray()
     outputs = {key: bytearray() for key in ("strict", *EDITS)}
+    routing = {key: bytearray() for key in outputs}
     counts = Counter()
     for depth, source in field_sequence.cases():
         fields, _ = field_sequence.logical(depth, source)
@@ -78,6 +99,8 @@ def corpus(probes):
         counts["earlier_valid"] += peak > 0
         counts["fault_at_peak"] += peak > 0 and packet[-6] != 4
         counts["header_changes"] += right != shifted
+        width = 8 * len(fields) + 6
+        require(width == len(packet) and width <= 4 * len(source) + 6, "wrong scanner width")
         for raw, clause in group:
             packed.extend(field_sequence.frame(raw))
             valid = clause == "valid"
@@ -88,6 +111,9 @@ def corpus(probes):
                 counts["invalid"] += slots == peak and not valid
                 for name, result in outputs.items():
                     event = verdict(blocks, slots, valid, name)
+                    funded = slots + (name == "extra") >= peak
+                    called = funded and (name == "unbounded" or len(raw) == width)
+                    routing[name].append(called)
                     if name == "strict":
                         lean.extend(event)
                     result.extend(event)
@@ -96,8 +122,21 @@ def corpus(probes):
     require(counts == dict(cases=16153, views=4313, earlier_valid=1909, fault_at_peak=1642,
                            header_changes=2372, attempts=91446, blocked=17660, blocked_forgery=15415,
                            invalid=57633), "changed bounded receiver coverage")
+    require(outputs["strict"] == outputs["unbounded"], "length guard changed results")
+    for key, route in routing.items():
+        outputs[key].extend(route)
+        outputs[key].extend(additional(key == "unbounded"))
+    calls = sum(routing["strict"])
+    extra = sum(routing["unbounded"]) - calls
+    require(calls == 71414 and extra == 2372, "wrong decoder call counts")
+    counts.update(decodes=calls, avoided=extra, stress=29, oversized_fields=120000)
+    # Retain the old decisions byte for byte, then one entry bit per
+    # attempted call, in trial order with zero padding in the last byte.
+    bits = routing["strict"]
+    lean.extend(sum(bit << i for i, bit in enumerate(bits[start:start+8]))
+                for start in range(0, len(bits), 8))
     streams = {key: bytes(value) for key, value in outputs.items()}
-    require(len(set(streams.values())) == 4 and
+    require(len(set(streams.values())) == 5 and
             max(map(len, (packed, peaks, lean, *streams.values()))) <= native.MAX_PACKET,
             "incomplete bounded receiver controls")
     return bytes(packed), bytes(peaks), bytes(lean), streams, dict(counts)

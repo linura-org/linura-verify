@@ -58,7 +58,7 @@ completion order. Each process measures its own callback and waited-for
 kernel CPU time. The enclosing phase records the worker limit, actual
 calls and elapsed time through comparison and cleanup. Use its wall time
 for each change. Adding the two nested durations double counts overlap.
-Keep serial and parallel samples separate and report host contention.
+Compare the [two dependency-depth witnesses](decisions/0164-replay-depth.md) through each completed trial's impact digest. Keep all three verdicts and confirm the same depth-control scope in both modes. Keep serial and parallel samples separate and report host contention.
 
 These timings establish no release budget or new proof. The public R0
 consumer still requests both entries and cannot load a Q14 result. As
