@@ -132,7 +132,7 @@ def subject_inputs(root):
     return files, inputs, replay.identity(dict(inputs, **files, context=context))
 
 
-def exercise(compiler, root, work, run):
+def exercise(compiler, root, work, run, env):
     folder = native.ROOT / "profiles/parser"
     files, inputs, subject = subject_inputs(root)
     data, expected, reset, ignore = corpus()
@@ -170,7 +170,7 @@ def exercise(compiler, root, work, run):
     from tools import sequence_program
     sequence_program.exercise(files, subject, work, stage, build, execute, run, check, expected)
     from tools import linked_scanner
-    linked_scanner.exercise(files, subject, work, stage, build, execute, run)
+    linked_scanner.exercise(files, subject, work, stage, build, execute, run, env)
     with phase("sequence.controls", **scope):
         compared = []
         for code, answer in zip(controls(source), (reset, ignore), strict=True):

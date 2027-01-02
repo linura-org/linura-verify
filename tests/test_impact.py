@@ -50,6 +50,57 @@ class Impact(unittest.TestCase):
         self.assertEqual(self.claim(current, ["c", "d"], {"d"})["order"], [2, 1, 3])
         self.assertEqual(self.claim(dict(self.base, b=use("d")), [], {"a"})["order"], [0])
 
+    def test_exact_depth_for_each_small_acyclic_graph(self):
+        # Exhaust every edge subset over the fixed key order. Compare
+        # certificate levels against explicit path lengths in both revisions.
+        edges = [(i, j) for i in range(5) for j in range(i)]
+        prior = {}
+        for mask in range(1 << len(edges)):
+            graph = {str(i): Fact(b"same", tuple((str(j), str(j))
+                     for bit, (src, j) in enumerate(edges) if i == src and mask & (1 << bit)))
+                     for i in reversed(range(5))}
+            item = impact.claim(prior, graph, {"4"}, (), [])
+            for table, witness in ((prior, "before"), (graph, "after")):
+                def lengths(key):
+                    yield 0
+                    for _, dep in table[key].edges:
+                        for distance in lengths(dep):
+                            yield distance+1
+
+                self.assertEqual(item[witness], [[int(k), max(lengths(k))] for k in sorted(table)])
+            prior = graph
+
+    def test_ranks_are_local_to_each_generation_and_all_declarations(self):
+        flip, chain, diamond = impact.depth_cases()
+        self.assertEqual(flip["before"], [[0, 0], [1, 1]])
+        self.assertEqual(flip["after"], [[0, 1], [1, 0]])
+        self.assertEqual(flip["selected"], [0, 1])
+        self.assertEqual(diamond["after"], [[0, 0], [1, 1], [2, 1], [3, 2]])
+        self.assertEqual(chain["before"], chain["after"])
+        self.assertEqual(sorted(n for _, n in chain["after"]), list(range(256)))
+        self.assertEqual(chain["order"], [])
+        self.assertEqual(chain["selected"], [])
+        sparse = self.claim({k: v for k, v in self.base.items() if k != "a"} | {"b": use("d")}, ["c"])
+        self.assertEqual(sparse["before"], [[0, 0], [1, 1], [2, 2], [3, 0]])
+        self.assertEqual(sparse["after"], [[1, 1], [2, 2], [3, 0]])
+        self.assertEqual(self.claim(self.base, ["c"], {"a"})["after"], sparse["before"])
+
+    def test_old_domain_does_not_certify_an_unchanged_cycle(self):
+        probes = list(impact.depth_controls())
+        self.assertEqual(len({impact.digest(p) for p in probes}), 16)
+        loop = probes[-1]
+        self.assertEqual(loop["prior"], loop["current"])
+        self.assertEqual(loop["current"][0]["imports"], [[0, 0]])
+        self.assertEqual(loop["selected"], [])
+        self.assertEqual(loop["order"], [])
+        with self.assertRaises(ValueError):
+            impact.claim({}, {"a": use("a")}, {"a"}, (), [])
+        with self.assertRaises(ValueError):
+            impact.claim({"a": use("a")}, {"a": Fact(b"a")}, {"a"}, (), ["a"])
+        # A stale depth assignment changes the actual trace identity.
+        item = self.claim(self.base, [])
+        self.assertNotEqual(impact.digest(item), impact.digest(dict(item, after=item["after"][:-1])))
+
     def test_unsupported_graph_and_projection(self):
         for graph, selected in ((dict(self.base, b=use("c")), []), (dict(self.base, b=use("missing")), []),
                                 (self.base, ["b"]), (self.base, ["d", "c"]), (self.base, ["d", "d"])):
@@ -101,6 +152,10 @@ class Impact(unittest.TestCase):
         self.assertEqual(expected["domain_controls"], len(bad))
         self.assertEqual(expected["controls"], 16)
         self.assertEqual(expected["boundary_cases"], 2)
+        self.assertEqual(expected["depth_cases"], 3)
+        self.assertEqual(expected["depth_controls"], 16)
+        with patch.object(impact, "depth_controls", return_value=list(impact.depth_controls())[1:]):
+            self.assertNotEqual(impact.scope(source, links)["depth_digest"], expected["depth_digest"])
         bad[-1]["order"].pop()
         with patch.object(impact, "malformed", return_value=bad):
             changed = impact.scope(source, links)
@@ -108,8 +163,8 @@ class Impact(unittest.TestCase):
 
     def test_selector_only_output_and_unchecked_domains_are_refused(self):
         rows = {name: ("a"*64, self.claim(self.base, [])) for name in impact.CASES}
-        good, bad, malformed = [True, True], [False, False], [True, False]
-        expected = [good] * 13 + [bad] * 16 + [malformed] * 14 + [good] * 2
+        good, bad, malformed = [True, True, True], [False, False, False], [True, False, False]
+        expected = [good] * 13 + [bad] * 16 + [malformed] * 14 + [good] * 5 + [[True, True, False]] * 16
 
         def worker(compiler, source, work):
             def stage(module):
@@ -120,8 +175,10 @@ class Impact(unittest.TestCase):
         with TemporaryDirectory() as parent, patch.object(native, "lean_tools", side_effect=worker):
             output = expected
             impact.exercise(None, parent, rows)
-            for output in ([True] * 13 + [False] * 16, expected[:-1], expected[:29] + [good] * 16,
-                           expected[:29] + [bad] * 14 + [good] * 2):
+            for output in ([True] * 13 + [False] * 16, [entry[:2] for entry in expected],
+                           expected[:-1], expected[:29] + [good] * 14 + expected[43:],
+                           expected[:29] + [bad] * 14 + expected[43:],
+                           expected[:-16] + [good] * 16, expected[:-16] + [malformed] * 16):
                 with self.assertRaisesRegex(ValueError, "disagrees"):
                     impact.exercise(None, parent, rows)
 

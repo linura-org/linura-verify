@@ -50,7 +50,7 @@ def prepare(files, subject):
     return packet, expected, data, cases, details
 
 
-def exercise(files, subject, work, stage, build, execute, run):
+def exercise(files, subject, work, stage, build, execute, run, env):
     packet, expected, data, cases, details = prepare(files, subject)
     with phase(PHASE, **details):
         # The sequence task already compiled SequenceKernel. Its sibling parser
@@ -81,6 +81,8 @@ def exercise(files, subject, work, stage, build, execute, run):
     print("Linked scanner checked 180 projection pairs and three Rust witnesses.", flush=True)
     from tools import buffered_scanner
     buffered_scanner.exercise(files, packet, expected, details, work, stage, build, execute, run)
+    from tools import ingest
+    ingest.exercise(files, packet, expected, details, work, stage, execute, run, env)
 
 
 def validate(observed):

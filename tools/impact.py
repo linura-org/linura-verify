@@ -16,9 +16,7 @@ SOURCES = ("lean/Impact.lean", "tools/impact.py", "tools/q14.py", "tools/real_wo
 
 def claim(prior, current, roots, revoked, selected):
     """Intern equal byte strings and role names jointly across generations. Retain every ordered edge."""
-    for graph in (prior, current):
-        if graph:
-            incremental.dependencies(graph)
+    orders = [incremental.dependencies(graph)[0] if graph else () for graph in (prior, current)]
     require(roots and roots <= current.keys() and set(revoked) <= current.keys()
             and selected == sorted(set(selected)) and set(selected) <= roots, "invalid root projection")
     names = {name: i for i, name in enumerate(sorted(prior.keys() | current.keys()))}
@@ -29,6 +27,14 @@ def claim(prior, current, roots, revoked, selected):
     def rows(graph):
         return [dict(key=names[k], value=values[graph[k].value],
                      imports=[[roles[r], names[p]] for r, p in graph[k].edges]) for k in sorted(graph)]
+
+    def levels(graph, order):
+        # The selector's existing traversal proposes levels. Lean checks
+        # exact ordered coverage and the longest path at every declaration.
+        depth = {}
+        for key in order:
+            depth[key] = max((depth[parent]+1 for _, parent in graph[key].edges), default=0)
+        return [[names[key], depth[key]] for key in sorted(graph)]
 
     # Supply a derivation order, independently of the selector's reverse indexes.
     # Lean recomputes seeds and edges from both tables and checks every step.
@@ -41,6 +47,7 @@ def claim(prior, current, roots, revoked, selected):
                     seen.add(child)
                     order.append(child)
     return dict(prior=rows(prior), current=rows(current), revoked=sorted(names[k] for k in revoked),
+                before=levels(prior, orders[0]), after=levels(current, orders[1]),
                 roots=sorted(names[k] for k in roots), order=[names[k] for k in reversed(order)],
                 selected=[names[k] for k in selected])
 
@@ -84,11 +91,57 @@ def boundaries():
     """Retain the largest admitted tables and distinct roles sharing one premise."""
     graph = [dict(key=i, value=i, imports=[]) for i in range(incremental.MAX_FACTS)]
     graph[-1]["imports"] = [[i, 0] for i in range(incremental.MAX_PREMISES)]
-    yield dict(prior=graph, current=graph, revoked=[], roots=[len(graph)-1], order=[], selected=[])
+    ranks = [[i, int(i == len(graph)-1)] for i in range(len(graph))]
+    yield dict(prior=graph, current=graph, revoked=[], roots=[len(graph)-1], order=[], selected=[],
+               before=ranks, after=ranks)
     # During denial an unrelated edited declaration need not match its prior bytes.
     current = [dict(key=i, value=i, imports=[] if not i else [[0, i-1]]) for i in range(4)]
     prior = [dict(row, value=0) for row in current]
-    yield dict(prior=prior, current=current, revoked=[3], roots=[2, 3], order=[3], selected=[3])
+    ranks = [[i, i] for i in range(4)]
+    yield dict(prior=prior, current=current, revoked=[3], roots=[2, 3], order=[3], selected=[3],
+               before=ranks, after=ranks)
+
+
+def depth_cases():
+    """Each edit has independent prior and current orders, even if the union cycles."""
+    fact = incremental.Fact
+    leaf = fact(b"leaf")
+    edge = fact(b"user", (("first", "a"), ("second", "a")))
+    first = {"a": leaf, "b": edge}
+    second = {"a": fact(b"user", (("first", "b"),)), "b": leaf}
+    yield claim(first, second, {"a", "b"}, (), ["a", "b"])
+    chain = {f"k{i}": fact(b"step", (("p", f"k{i-1}"),)) if i else leaf
+             for i in range(incremental.MAX_FACTS)}
+    yield claim(chain, chain, {f"k{incremental.MAX_FACTS-1}"}, (), [])
+    # Longest-path distance, not use count, shortest path or position in the table.
+    diamond = dict(first, c=edge, d=fact(b"join", (("short", "a"), ("l", "b"), ("r", "c"))))
+    yield claim(diamond, diamond, {"a", "d"}, (), [])
+
+
+def depth_controls():
+    """The original selection and domain are valid in every one of these controls."""
+    flip, _, diamond = depth_cases()
+    yield dict(flip, before=flip["after"])
+    yield dict(flip, after=flip["before"])
+    ranks = diamond["after"]
+    for bad in ([], ranks[:-1], [*ranks, [4, 0]], [*ranks[:2], *ranks[1:]], ranks[::-1],
+                [[0, 1], *ranks[1:]], [*ranks[:-1], [3, 1]], [*ranks[:-1], [3, 3]],
+                [*ranks[:-1], [3, len(ranks)]]):
+        yield dict(diamond, after=bad)
+    leaf = dict(key=0, value=0, imports=[])
+    cyclic = [leaf, dict(key=1, value=0, imports=[[0, 2]]), dict(key=2, value=0, imports=[[0, 1]])]
+    plain = [dict(leaf, key=i) for i in range(3)]
+    order = [[0, 0], [1, 1], [2, 2]]
+    base = dict(prior=cyclic, current=cyclic, before=order, after=order,
+                roots=[0], selected=[], order=[], revoked=[])
+    yield base
+    yield dict(base, roots=[2])
+    yield dict(base, prior=plain, before=[[i, 0] for i in range(3)],
+               revoked=[0], selected=[0], order=[0])
+    yield dict(base, current=plain, after=[[i, 0] for i in range(3)],
+               revoked=[0], selected=[0], order=[0])
+    loop = [dict(leaf, imports=[[0, 0]])]
+    yield dict(base, prior=loop, current=loop, before=[[0, 0]], after=[[0, 0]])
 
 
 def sources():
@@ -104,6 +157,8 @@ def scope(inputs, links):
             "missing impact certificate")
     return dict(checker=replay.identity(inputs), cases=len(CASES), controls=len(CASES) + 3,
                 claims=digest(links), domain_controls=14, boundary_cases=2,
+                depth_cases=3, depth_controls=16,
+                depth_digest=digest([list(depth_cases()), list(depth_controls())]),
                 boundary_digest=digest([list(malformed()), list(boundaries())]))
 
 
@@ -129,17 +184,24 @@ def exercise(compiler, parent, trials):
     require(len(invalid) == details["domain_controls"] and len(valid) == details["boundary_cases"],
             "missing domain trials")
     require(len(negatives) == details["controls"], "bad impact controls")
+    depths, wrong = list(depth_cases()), list(depth_controls())
+    require(len(depths) == details["depth_cases"] and len(wrong) == details["depth_controls"],
+            "missing depth controls")
     with benchmark.phase(PHASE, **details):
-        check(compiler, parent, inputs, rows, negatives, invalid, valid)
+        check(compiler, parent, inputs, rows, negatives, invalid, valid + depths, wrong)
+    print(f"Q14 checked {len(depths)} depth boundaries and rejected {len(wrong)} depth controls.", flush=True)
     print(f"Q14 checked {len(valid)} boundary cases and rejected {len(invalid)} malformed domains.", flush=True)
     print(f"Q14 impact proof checked {len(rows)} selections and rejected {len(negatives)} controls.", flush=True)
 
 
-def check(compiler, parent, inputs, rows, negatives, invalid, valid):
+def check(compiler, parent, inputs, rows, negatives, invalid, valid, wrong=()):
     """Run the same proof and domain audit on consumer-supplied projections."""
-    data = canonical(rows + negatives + invalid + valid)
-    expected = canonical([[True, True]] * len(rows) + [[False, False]] * len(negatives)
-                         + [[True, False]] * len(invalid) + [[True, True]] * len(valid))
+    # Only the legacy negative probes can omit their depth proposals.
+    reject = [dict({"before": [], "after": []}, **row) for row in negatives + invalid]
+    data = canonical(rows + reject + valid + list(wrong))
+    expected = canonical([[True, True, True]] * len(rows) + [[False, False, False]] * len(negatives)
+                         + [[True, False, False]] * len(invalid) + [[True, True, True]] * len(valid)
+                         + [[True, True, False]] * len(wrong))
     require(rows and negatives and len(data) <= native.MAX_PACKET, "bad impact corpus")
     with TemporaryDirectory(dir=parent) as directory:
         work = Path(directory)
