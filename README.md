@@ -1,12 +1,12 @@
 # Linura Verify
 
+**Linura Verify — The formal verification layer for Rust, with deterministic proof checking and offline Lean proof replay.**
+
 [![Stage: design](docs/badges/stage.svg)](STATUS.md)
 [![License: Apache 2.0](docs/badges/license.svg)](LICENSE)
 [![Proof replay: experimental](docs/badges/proofs.svg)](docs/engineering.md#offline-model-replay)
 [![Production: unqualified](docs/badges/production.svg)](docs/qualification.md)
 [![CI on main](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/linura-org/linura-verify/actions/workflows/ci.yml)
-
-**Linura Verify — The formal verification layer for Rust, with deterministic proof checking and offline Lean proof replay.**
 
 Linura Verify checks proofs about Rust programs offline. The experimental checker covers two reviewed functions, `credit` and `remaining`. **No profile is qualified for production.** See the [implementation status](STATUS.md) and [limits of verification](ARCHITECTURE.md#limits-of-verification).
 
