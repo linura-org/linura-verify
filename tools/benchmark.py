@@ -290,6 +290,8 @@ def validate_run(record, *, live=True):
     mutable_checks.validate(observed)
     from tools import pair_program
     pair_program.validate(observed)
+    from tools import span_copy
+    span_copy.validate(observed)
     from tools import mutable_lifetime
     mutable_lifetime.validate(observed)
     from tools import shared_views
