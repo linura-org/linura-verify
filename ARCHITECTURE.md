@@ -435,7 +435,7 @@ The [byte meter](docs/decisions/0038-meter-traces.md) demonstrates why delivery 
 
 Classify each environmental assumption as statically discharged, observable with a stated freshness bound, or explicitly trusted and unobservable. Record who enforces it, when and with what response. Where a condition can change between check and use, require an atomic guard, a stable lease or a proof covering the entire interval. A point-in-time observation cannot establish future behavior.
 
-The [E3 meter monitor](docs/decisions/0062-meter-monitor.md) checks an abstract lease at each use. A deadline, generation, sequence, grant or readiness failure suppresses the frame and closes the gate. Restart requires a newer generation and a delivered reset. Lean checks the exact reply positions and E1 values. Authentic observations and atomic delivery remain environmental premises.
+The [E3 meter monitor](docs/decisions/0062-meter-monitor.md) checks an abstract lease at each use. A deadline, generation, sequence, grant or readiness failure suppresses the frame and closes the gate. Restart requires a newer generation and a delivered reset. Lean checks the exact reply positions and E1 values. Authentic observations and atomic delivery remain environmental premises. For [stamped fragments](docs/decisions/0166-fragment-fence.md) retain at most the latest consecutive header. A restart or completion clears it before consulting the monitor. A finish without both matching labels forces withdrawal.
 
 The [G1 premise check](docs/decisions/0073-platform-premise-withdrawal.md) requires current scratch availability at simulation time. A withdrawn slot can invalidate a new simulation without changing historical replay. The model assumes an atomic observation and use transition.
 
