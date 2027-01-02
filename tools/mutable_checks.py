@@ -140,8 +140,9 @@ def exercise(compiler, root, work, run, env):
         mutable_source_map.exercise(inputs, data, expected, work / 'effects', run)
     require(unit.read_bytes() == inputs["views.rs"] and (work / "__driver.rs").read_bytes() == inputs["corpus.rs"]
             and inputs == sources(native.ROOT), "changed mutable inputs")
-    from tools import pair_program
-    pair_program.exercise(inputs, details, work, stage, execute, run)
+    from tools import pair_program, span_copy
+    selection = pair_program.exercise(inputs, details, work, stage, build, execute, run)
+    span_copy.exercise(inputs, selection, work, stage, build, execute, run)
     from tools import mixed_loans
     mixed_loans.exercise(work / "mixed", run, env)
     print(f"Checked {shared_views.TRIALS} mutable histories, split tests and lifetime controls.", flush=True)
