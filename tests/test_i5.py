@@ -106,6 +106,61 @@ class History(unittest.TestCase):
                 i5.capture(objects, files)
             self.assertFalse(objects.exists())
 
+    def test_invalid_snapshots_cannot_touch_a_new_or_existing_store(self):
+        new = self.root / "private"
+        before = {p.name: p.read_bytes() for p in self.store.iterdir()}
+        valid = {"lib.rs": b"pub fn echo(x:i16)->i16{x}"}
+        long_path = {"a" * 1022 + ".rs": b"x"}
+        wide = {chr(97 + i) * 1021 + ".rs": b"x" for i in range(16)}
+        for files, image in ((valid | long_path, None), (valid | wide, b"target"),
+                             (valid, b""), (valid, bytes(native.MAX_PACKET + 1)),
+                             (valid | {"x.rs": b""}, None), (valid | {3: b"x"}, None),
+                             ({"other.rs": b"x"}, None), ({"lib.rs": b"x" * 65537}, None),
+                             ({f"x{i}.rs": b"x" for i in range(32)} | valid, None),
+                             ({f"x{i}.rs": b"x" * 65536 for i in range(4)} | valid, b"stack")):
+            for directory in (new, self.store):
+                with self.subTest(directory=directory, files=len(files)), self.assertRaises(ValueError):
+                    i5.capture(directory, files, image=image)
+        self.assertFalse(new.exists())
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.store.iterdir()})
+
+    def test_exact_record_string_limit_survives_descriptor_replay(self):
+        name = "a" * 1021 + ".rs"
+        files = {"lib.rs": b"root", name: b"helper"}
+        for image in (None, b"image"):
+            key = i5.capture(self.store, files, image=image)
+            record = i5.descriptor(self.store, key, i5.model())
+            self.assertEqual(set(record["sources"]), set(files))
+            self.assertEqual(record["image"] is not None, image is not None)
+
+    def test_parent_map_mutation_during_publication_cannot_redirect_bytes(self):
+        source = b"pub fn echo(x:i16)->i16{x}"
+        files = {"lib.rs": source, "a/b_2.rs": b"helper"}
+        prepare = storage.directory
+
+        def intervening(*args, **kwargs):
+            files.clear()
+            files["../bad.rs"] = b"other"
+            return prepare(*args, **kwargs)
+
+        with patch.object(storage, "directory", side_effect=intervening):
+            subject = i5.capture(self.store, files)
+        descriptor = i5.descriptor(self.store, subject, i5.model())
+        self.assertEqual(set(descriptor["sources"]), {"lib.rs", "a/b_2.rs"})
+        self.assertEqual((self.store / descriptor["sources"]["lib.rs"]["sha256"]).read_bytes(), source)
+
+    def test_repinned_invalid_subject_refused_before_any_source_lookup(self):
+        for name in ("../lib.rs", "/lib.rs", "a//b.rs", "a/./b.rs", "a/../b.rs", "a\\b.rs",
+                     "a-b.rs", "a.RS", "a.rs\n", "a\u0000.rs", "a/1b.rs", "a/\u00e9.rs"):
+            sources = self.record["sources"] | {name: self.record["sources"]["lib.rs"]}
+            data = canonical(self.record | {"sources": sources})
+            key = trust.digest(data)
+            (self.store / key).write_bytes(data)
+            self.right["entries"][1]["subject"] = key
+            self.repin(self.right)
+            with self.subTest(name=name), patch.object(i5.object_reader, "read_object", side_effect=AssertionError):
+                self.reject()
+
     def test_documented_example_pins(self):
         doc = (native.ROOT / "docs/decisions/0023-historical-implementations.md").read_text(encoding="utf-8")
         for side in ("before", "after"):

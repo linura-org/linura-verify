@@ -1,8 +1,9 @@
 """Authenticate historical A5 source trees and F3 images against consumer pins."""
 
+import re
+
 from tools import a4, a5, evidence, f3, i4, native, object_reader, r0, replay, storage, trust
 from tools.evidence import canonical, reference
-import re
 from tools.repository import require
 
 FORMAT = "linura-verify.implementation/v1"
@@ -10,9 +11,13 @@ MODULES = (*native.MODEL_MODULES, "ProofReplay", *f3.MODULES)
 EXTRA = ("tools/i5.py", "tools/f3.py", "tools/object_reader.py",
          *(f"lean/{m}.lean" for m in (*f3.MODULES, "A5SourceReplay", "A5Replay")))
 INPUTS = (*i4.INPUTS, *EXTRA)
-# Bind the interpretation independently of the two user-selected revision names.
-SOURCE_NAME = re.compile(r"(?:[a-z][a-z0-9_]*/)*[a-z][a-z0-9_]*\.rs\Z")
+# Preserve the pinned A4 interpretation. Apply the same lexical grammar
+# and the ASCII string limit in trust.read_record before retaining a subject.
+SOURCE_NAME = re.compile(r"(?:[a-z][a-z0-9_]*/)*[a-z][a-z0-9_]*\.rs")
+MAX_NAME = 1024
+MAX_DESCRIPTOR = 16384
 
+# Bind the interpretation independently of the two user-selected revision names.
 MODEL = ("tools/r0.py", "tools/a2.py", "tools/a4.py", "tools/a5.py", "tools/incremental.py",
          "lean-toolchain", "tools/lean-linux.sha256", "tools/i4.py",
          *(f"lean/{m}.lean" for m in i4.MODULES),
@@ -23,43 +28,50 @@ def model():
     return replay.identity({name: (native.ROOT / name).read_bytes() for name in MODEL})
 
 
+def source_names(files):
+    require(type(files) is dict and 0 < len(files) <= a4.MAX_FILES and "lib.rs" in files
+            and all(type(name) is str and len(name) <= MAX_NAME and SOURCE_NAME.fullmatch(name)
+                    for name in files), "invalid source inventory")
+
+
 def capture(objects, files, *, image=None):
     """Store immutable candidate bytes. The caller independently reviews and pins each matrix."""
-    require(type(files) is dict and 0 < len(files) <= a4.MAX_FILES and "lib.rs" in files
-            and all(type(k) is str and SOURCE_NAME.fullmatch(k) and type(v) is bytes
-                    and 0 < len(v) <= r0.MAX_SOURCE for k, v in files.items())
+    require(type(files) is dict and 0 < len(files) <= a4.MAX_FILES, "invalid source inventory")
+    # Keep one snapshot from validation through publication, including
+    # the binding between each reference and its immutable bytes.
+    files = files.copy()
+    source_names(files)
+    require(all(type(v) is bytes and 0 < len(v) <= r0.MAX_SOURCE for v in files.values())
             and sum(map(len, files.values())) <= a4.MAX_CRATE, "invalid source inventory")
-    # Reject path aliases before creating or mutating the private object store.
-    # A4 will enforce the same grammar during extraction; capture must not retain
-    # a subject that no later consumer could interpret as the claimed crate.
-    directory = storage.directory(objects, create=True)
     require(image is None or type(image) is bytes and 0 < len(image) <= native.MAX_PACKET, "invalid image")
 
-    def publish(kind, data):
-        ref = reference(kind, data)
-        storage.publish(directory / ref["sha256"], data)
-        return ref
-
-    sources = {name: publish("source", data) for name, data in files.items()}
-    target = publish("artifact", image) if image is not None else None
+    sources = {name: reference("source", data) for name, data in files.items()}
+    target = reference("artifact", image) if image is not None else None
     profile = f3.PROFILE if target else a5.PROFILE
     data = canonical(dict(format=FORMAT, profile=profile, model=model(), sources=sources, image=target))
-    require(len(data) <= 16384, "oversized implementation record")
+    require(len(data) <= MAX_DESCRIPTOR, "oversized implementation record")
     subject = trust.digest(data)
+
+    # Invalid inventories, images and records must leave no store entries.
+    # An I/O failure can still leave immutable objects without a descriptor.
+    directory = storage.directory(objects, create=True)
+    for name, raw in files.items():
+        storage.publish(directory / sources[name]["sha256"], raw)
+    if target is not None:
+        storage.publish(directory / target["sha256"], image)
     storage.publish(directory / subject, data)
     return subject
 
 
 def descriptor(directory, subject, expected):
     require(trust.identity(subject), "missing implementation digest")
-    record = trust.read_record(directory / subject, 16384, "implementation")
+    record = trust.read_record(directory / subject, MAX_DESCRIPTOR, "implementation")
     require(trust.digest(canonical(record)) == subject and set(record) == {"format", "profile", "model", "sources", "image"}
             and record["format"] == FORMAT and record["model"] == expected, "wrong historical implementation")
     require(record["profile"] == (a5.PROFILE if record["image"] is None else f3.PROFILE),
             "profile and artifact disagree")
     sources = record["sources"]
-    require(type(sources) is dict and "lib.rs" in sources and 0 < len(sources) <= a4.MAX_FILES,
-            "invalid source inventory")
+    source_names(sources)
 
     def validate(ref, kind, limit):
         require(type(ref) is dict and set(ref) == {"kind", "revision", "bytes", "sha256"}

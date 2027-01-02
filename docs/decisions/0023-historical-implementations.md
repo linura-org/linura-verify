@@ -19,9 +19,32 @@ The [example](../../examples/history.py) replaces `x` with `x + 0i16`. The origi
 
 The example pins belong to this reviewed definition set. If they change, inspect the definitions and fixtures before updating them. For real revisions obtain each SHA-256 pin from a separate consumer-controlled record of the reviewed canonical matrix bytes, including the final newline. Protect the ordered pair against rollback and substitution. An attacker who chooses both the bytes and their expected digest can manufacture a consistent history. This offline design needs no new key service. Publisher identity, signing time, Git ancestry and freshness require independent evidence.
 
+## Current capture boundary
+
+I5 now validates source names during capture and descriptor replay.
+Earlier captures checked source syntax only during extraction. The
+canonical path consists of slash-separated names matching
+`[a-z][a-z0-9_]*` with a final `.rs` suffix. The existing private
+record reader bounds each string at 1,024 ASCII bytes. The separate
+[J13 import profile](0040-object-decoder.md) retains its narrower
+128-byte label limit, also used for J14 source imports.
+
+Capture takes a snapshot of the input map. It checks inventory, source
+sizes, optional image and complete record size before creating the
+store or publishing an object. I/O failure during publication may
+still leave unreferenced immutable objects. Publication writes the
+descriptor last. Replay rejects invalid source names before reading
+any referenced payload. Source syntax alone cannot establish module
+closure, visibility, item validity or the correctness of an image.
+
+Keep the historical model and example pins unchanged. The capture
+checks mirror the pinned A4 source grammar without modifying that
+historical extraction definition. Earlier valid records remain readable.
+An invalid descriptor never becomes valid by re-pinning it.
+
 ## Capture a revision
 
-1. Select a complete closed A5 crate. Use `a4.read_crate` on a dedicated absolute directory or supply a map from canonical relative source names to exact bytes. Capture rejects non-canonical names before it creates or mutates the private object store; the accepted grammar is the same bounded Rust path grammar used by A4. Include external modules and disconnected functions. Keep the private object store outside the source tree.
+1. Select a complete closed A5 crate. Use `a4.read_crate` on a dedicated absolute directory or supply a map from canonical relative source names to exact bytes. Include external modules and disconnected functions. Keep the private object store outside the source tree.
 2. Call `i5.capture(objects, files)` for a source subject or `i5.capture(objects, files, image=image_bytes)` for a stack subject. Store the returned digest in the I4 row's `subject`. Multiple entries may share an implementation. Use the qualified extracted name as `entry`. A target and configuration select one implementation profile across revisions. The reserved names `source` and `stack` require A5 and F3 respectively.
 3. Set `evidence` to null or store the evidence bytes under their raw SHA-256 digest and set the field to that digest. I5 checks their identity only. Review the complete matrix, including semantics, assumptions, exclusions and target assignments. Retain its pin separately from the archive.
 4. Call `verification.diff(before, after, objects=objects, expect_before=old_pin, expect_after=new_pin, check_implication=True)` or use the CLI above. Both revision labels must be distinct. The same code may appear in both revisions. Added and removed entries are authenticated on their own side and remain open for comparison.
