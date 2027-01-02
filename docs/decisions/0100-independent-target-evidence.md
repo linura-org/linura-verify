@@ -28,7 +28,10 @@ python3 -I -B tools/target_evidence.py scope "$revision"
 
 The revision is supplied externally. It does not authenticate the checkout.
 The artifact and workload are the exact image and checker input identities
-used in [F6 replay](0071-native-leaves.md). The contract digest covers the
+used in [F6 replay](0071-native-leaves.md). Campaign `source` is now required
+to equal the same checked-input identity as `workload`; a nonzero
+self-reported source digest cannot substitute for the repository inputs.
+The contract digest covers the
 register convention, entry order, pair count and lane order.
 
 Retain a binary stream of 589,824 bytes. In order, use add, subtract and

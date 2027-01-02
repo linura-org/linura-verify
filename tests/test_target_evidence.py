@@ -160,7 +160,7 @@ class TargetEvidence(unittest.TestCase):
         stream.write_bytes(raw)
         record = dict(self.scope, format=target.CAMPAIGN_FORMAT, run=run * 64,
                       target=trust.digest(run.encode()), runtime="linux-test", host=host * 64, toolchain=toolchain,
-                      source=trust.digest(("source"+run).encode()), platform="x86_64", kind=kind,
+                      source=self.scope["source"], platform="x86_64", kind=kind,
                       configuration="lab-1", kernel="linux-test",
                       result=sha256(raw).hexdigest())
         path.write_bytes(canonical(record | changes))
@@ -191,6 +191,14 @@ class TargetEvidence(unittest.TestCase):
         first[1] = sha256(first[0].read_bytes()).hexdigest()
         with self.assertRaisesRegex(ValueError, "invalid F6 campaign"):
             target.compare_campaign(REVISION, first, repeat)
+
+    def test_campaign_source_must_match_the_checked_repository_inputs(self):
+        side = self.campaign_side("a", "a")
+        record = json.loads(side[0].read_bytes())
+        side[0].write_bytes(canonical(record | {"source": trust.digest(b"other source")}))
+        side[1] = trust.digest(side[0].read_bytes())
+        with self.assertRaisesRegex(ValueError, "not bound"):
+            target.read_campaign(side)
 
     def test_campaign_requires_nonzero_digests_and_detects_conflicting_labels(self):
         for field in ("run", "source", "target", "toolchain", "host", "result"):

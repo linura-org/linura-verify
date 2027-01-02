@@ -28,8 +28,10 @@ def plan(revision):
     require(revision_id(revision), "invalid revision identity")
     images = {name: f6.lower(f6.leaf(name)) for name in f6.ENTRIES}
     contract = dict(abi=f6.ABI, entries=f6.ENTRIES, pairs=f6.PAIRS, lanes=LANES)
+    inputs = f6.checker_inputs(native.ROOT)
+    source = replay.identity(inputs)
     return dict(revision=revision, artifact=replay.identity(images),
-                workload=replay.identity(f6.checker_inputs(native.ROOT)),
+                workload=source, source=source,
                 contract=trust.digest(canonical(contract))), images
 
 
@@ -58,6 +60,8 @@ def _read(supplied, *, campaign):
             and re.fullmatch(r"[a-zA-Z0-9._+~-]{1,128}", record["runtime"]),
             "invalid F6 campaign observation" if campaign else "invalid F6 observation")
     if campaign:
+        expected, _ = plan(record["revision"])
+        require(record["source"] == expected["source"], "campaign source is not bound to checker inputs")
         require("0" * 64 not in [site, *(record[k] for k in digests)], "empty campaign identity")
         platform.validate(_platform(record))
         if "physical" in (kind, record["kind"]):
