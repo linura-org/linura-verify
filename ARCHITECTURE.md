@@ -4,7 +4,7 @@ Linura Verify separates proof generation from proof checking. A producer supplie
 
 A proof may be valid for a model while the corresponding source claim is still open. The [arithmetic example](docs/first-profile.md) shows this distinction. The [admission contract](docs/admission.md) defines the result for each case.
 
-The [identifier inventory](ROADMAP.md#identifier-inventory) maps work to the claims it supports. For example, A8 studies slice bounds at L2. A13 asks whether a parser's source implements its contract. The [prefix consumer](docs/decisions/0162-field-demand.md) links the decoder's error order to the next requested amount. Neither expands the R0 source profile. Read the [generated status](STATUS.md#identifier-index) alongside the exact replay result.
+The [identifier inventory](ROADMAP.md#identifier-inventory) maps work to the claims it supports. For example, A8 studies slice bounds at L2. A13 asks whether a parser's source implements its contract. The [prefix consumer](docs/decisions/0162-field-demand.md) links the decoder's error order to the next requested amount. Neither expands the R0 source profile. [Batch append](docs/decisions/0163-whole-append.md) connects B2 storage to the report a scanner receives after refusal. Read the [generated status](STATUS.md#identifier-index) alongside the exact replay result.
 
 ## Scope and dependencies
 
