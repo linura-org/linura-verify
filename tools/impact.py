@@ -128,11 +128,20 @@ def exercise(compiler, parent, trials):
     invalid, valid = list(malformed()), list(boundaries())
     require(len(invalid) == details["domain_controls"] and len(valid) == details["boundary_cases"],
             "missing domain trials")
+    require(len(negatives) == details["controls"], "bad impact controls")
+    with benchmark.phase(PHASE, **details):
+        check(compiler, parent, inputs, rows, negatives, invalid, valid)
+    print(f"Q14 checked {len(valid)} boundary cases and rejected {len(invalid)} malformed domains.", flush=True)
+    print(f"Q14 impact proof checked {len(rows)} selections and rejected {len(negatives)} controls.", flush=True)
+
+
+def check(compiler, parent, inputs, rows, negatives, invalid, valid):
+    """Run the same proof and domain audit on consumer-supplied projections."""
     data = canonical(rows + negatives + invalid + valid)
     expected = canonical([[True, True]] * len(rows) + [[False, False]] * len(negatives)
                          + [[True, False]] * len(invalid) + [[True, True]] * len(valid))
-    require(len(negatives) == details["controls"] and len(data) <= native.MAX_PACKET, "bad impact corpus")
-    with benchmark.phase(PHASE, **details), TemporaryDirectory(dir=parent) as directory:
+    require(rows and negatives and len(data) <= native.MAX_PACKET, "bad impact corpus")
+    with TemporaryDirectory(dir=parent) as directory:
         work = Path(directory)
         stage, _, _, execute = native.lean_tools(compiler, native.ROOT / "lean", work)
         name = stage("Impact")
@@ -142,5 +151,3 @@ def exercise(compiler, parent, trials):
         require(execute(name, cwd=work, limit=len(expected)) == expected, "Q14 root projection disagrees")
         require(sources() == inputs and packet.read_bytes() == data
                 and (work / name).read_bytes() == inputs["lean/Impact.lean"], "changed impact inputs")
-    print(f"Q14 checked {len(valid)} boundary cases and rejected {len(invalid)} malformed domains.", flush=True)
-    print(f"Q14 impact proof checked {len(rows)} selections and rejected {len(negatives)} controls.", flush=True)
