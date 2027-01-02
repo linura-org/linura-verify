@@ -84,6 +84,8 @@ The [A14 sequence parser](docs/decisions/0055-field-sequences.md) confines each 
 
 The [A11 scoped reborrow model](docs/decisions/0082-span-reborrow.md) assumes a single path created through checked transitions. Never substitute owner bounds for the current parent bounds or use flat release to bypass child-first returns.
 
+For the [B2 whole-batch caller](docs/decisions/0163-whole-append.md), check the remaining-space guard and order of writes. A false result alone cannot establish that the buffer is unchanged. Check the subsequent scanner view and retry. The claim assumes exclusive access and normal return.
+
 The [A9 shared view experiment](docs/decisions/0044-shared-views.md) executes two reviewed Rust units and compiles local lifetime controls. Review the owner identity and non-reuse assumptions separately from the native compiler diagnostics. Loan serials have no authorization role.
 
 Use only guarded acquisition for [A10 mutable leases](docs/decisions/0084-mutable-references.md). Direct shared acquisition permits overlap. Keep the in-process issued handles within one history. Neither the state digest nor a matching serial can authenticate a handle or authorize an external operation.
