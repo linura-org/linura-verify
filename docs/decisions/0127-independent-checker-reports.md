@@ -37,7 +37,10 @@ missing proof identity and duplicate reasons fail closed.
 
 `tools/checker_independence.py` validates report structure and compares
 reported identities. It does not execute a checker, authenticate a kernel, inspect a
-proof object, or establish that a statement is true. Source binding only authenticates that the retained bytes are the bytes named by the caller; it does not prove that the bytes implement a checker. Its result is diagnostic
+proof object, or establish that a statement is true. The ordered
+`source_pins` retain the digests of the two supplied sources. This checks
+byte identity only. It cannot establish authorship, execution or checker
+independence. The result is diagnostic
 and always `INCONCLUSIVE`; it cannot qualify J1/J19, S4 or V7. A future
 consumer must retain the exact statement, inputs and proof bytes and replay
 both checkers independently.
@@ -45,6 +48,8 @@ both checkers independently.
 The tests cover matching independent reports, all scope/result drift,
 same-checker reuse and malformed reason/status/proof controls. They use
 [the J15 domain and certificate](0075-trust-refinement.md) with synthetic
-reports to exercise common staleness and swapped identities. This does
+reports and the actual Python disposition and Lean replay sources.
+They cover malformed pins before comparison, changed source bytes,
+common staleness and swapped identities. This does
 not certify a second J15 implementation. Run
 `python3 -I -B tests/test_checker_independence.py` and `make check`.

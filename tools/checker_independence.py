@@ -79,6 +79,11 @@ def compare_pinned(first, second, *, checkers, checker_sources, kernel, statemen
     """Compare reports against the exact checker source bytes retained by the consumer."""
     if type(checkers) is not tuple or len(checkers) != 2:
         raise CheckerEvidenceError("expected two checker pins")
+    # Reject aliases before comparison. A subclass may override equality.
+    for identity in checkers:
+        _digest(identity, "checker")
+    if checkers[0] == checkers[1]:
+        raise CheckerEvidenceError("duplicate checker pin")
     if type(checker_sources) is not tuple or len(checker_sources) != 2:
         raise CheckerEvidenceError("expected two checker sources")
     source_ids = []
@@ -88,10 +93,6 @@ def compare_pinned(first, second, *, checkers, checker_sources, kernel, statemen
         source_ids.append(sha256(source).hexdigest())
     if tuple(source_ids) != checkers:
         raise CheckerEvidenceError("checker pins do not match source bytes")
-    for identity in checkers:
-        _digest(identity, "checker")
-    if checkers[0] == checkers[1]:
-        raise CheckerEvidenceError("duplicate checker pin")
     _digest(kernel, "kernel")
     expected = dict(kernel=kernel)
     for key, raw in (("statement", statement), ("inputs", inputs), ("proof", proof)):
@@ -106,7 +107,8 @@ def compare_pinned(first, second, *, checkers, checker_sources, kernel, statemen
         for key, pin in dict(checker=checker, **expected).items():
             if row[key] != pin:
                 mismatches.append(dict(side=side, field=key, expected=pin, reported=row[key]))
-    return dict(comparison, match=comparison["match"] and not mismatches, pin_gaps=mismatches)
+    return dict(comparison, match=comparison["match"] and not mismatches, pin_gaps=mismatches,
+                source_pins=dict(zip(("first", "second"), source_ids, strict=True)))
 
 
 def controls():

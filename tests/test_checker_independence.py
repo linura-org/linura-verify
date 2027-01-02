@@ -5,6 +5,7 @@ from itertools import product
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import checker_independence as checker  # noqa: E402
@@ -109,24 +110,60 @@ class CheckerIndependenceTests(unittest.TestCase):
                     statement=evidence.canonical(plan["scope"]), inputs=evidence.canonical(j15.domain()),
                     proof=j15.certificate(plan["scope"], plan["table"]))
         identities = {key: sha256(pins[key]).hexdigest() for key in ("statement", "inputs", "proof")}
-        a, b = report(checker_id=ids[0][0], **identities) | {"checker": ids[0]}, report(checker_id=ids[1][0], **identities) | {"checker": ids[1]}
+        a, b = (report(checker=digest, **identities) for digest in ids)
         self.assertTrue(checker.compare_pinned(a, b, **pins)["match"])
         with self.assertRaisesRegex(checker.CheckerEvidenceError, "source bytes"):
             checker.compare_pinned(a, b, **(pins | {"checker_sources": (b"checker-one", b"tampered")}))
         with self.assertRaisesRegex(checker.CheckerEvidenceError, "source bytes"):
             checker.compare_pinned(a, b, **(pins | {"checkers": ("1"*64, ids[1])}))
 
+    def test_invalid_source_or_identity_never_reaches_comparison(self):
+        class Alias(str):
+            def __eq__(self, other):
+                raise AssertionError("unvalidated checker identity compared")
+
+        first, second = b"checker-one", b"checker-two"
+        ids = tuple(sha256(source).hexdigest() for source in (first, second))
+        pins = dict(checkers=ids, checker_sources=(first, second), kernel="2"*64,
+                    statement=b"scope", inputs=b"cases", proof=b"certificate")
+        with patch.object(checker, "compare", side_effect=AssertionError):
+            for bad in (None, (), (first,), (first, second, first), [first, second],
+                        (first, bytearray(second)), (first, b""), (bytes(evidence.MAX_OBJECT+1), second),
+                        (second, first), (first, first)):
+                with self.assertRaises(checker.CheckerEvidenceError):
+                    checker.compare_pinned({}, {}, **(pins | {"checker_sources": bad}))
+            for bad in ((Alias(ids[0]), ids[1]), (ids[0], Alias(ids[1])), ids[::-1], (ids[0], ids[0])):
+                with self.assertRaises(checker.CheckerEvidenceError):
+                    checker.compare_pinned({}, {}, **(pins | {"checkers": bad}))
+
     def test_common_staleness_and_checker_assignment_against_j15_bytes(self):
-        # Use actual J15 consumer inputs and a certificate, with synthetic report labels.
-        plan = j15.measurement(j15.sources())
-        checker_sources = (b"checker-one", b"checker-two")
-        pins = dict(checkers=tuple(sha256(source).hexdigest() for source in checker_sources), checker_sources=checker_sources, kernel="2"*64,
+        # The reports are synthetic. Use both actual source files retained by J15.
+        files = j15.sources()
+        plan = j15.measurement(files)
+        checker_sources = (files["tools/replay.py"], files["lean/DispositionReplay.lean"])
+        pins = dict(checkers=tuple(sha256(source).hexdigest() for source in checker_sources),
+                    checker_sources=checker_sources, kernel="2"*64,
                     statement=evidence.canonical(plan["scope"]), inputs=evidence.canonical(j15.domain()),
                     proof=j15.certificate(plan["scope"], plan["table"]))
         identities = {key: sha256(pins[key]).hexdigest() for key in ("statement", "inputs", "proof")}
         self.assertEqual(identities["proof"], plan["proof"])
-        a, b = report(checker_id=pins["checkers"][0][0], **identities) | {"checker": pins["checkers"][0]}, report(checker_id=pins["checkers"][1][0], **identities) | {"checker": pins["checkers"][1]}
-        self.assertTrue(checker.compare_pinned(a, b, **pins)["match"])
+        a, b = (report(checker=digest, **identities) for digest in pins["checkers"])
+        result = checker.compare_pinned(a, b, **pins)
+        self.assertTrue(result["match"])
+        self.assertFalse(result["independence_verified"])
+        self.assertEqual(result["qualification"], "INCONCLUSIVE")
+        self.assertEqual(result["source_pins"], dict(zip(("first", "second"), pins["checkers"])))
+        for index in (0, 1):
+            changed = list(checker_sources)
+            changed[index] += b" "
+            with self.assertRaisesRegex(checker.CheckerEvidenceError, "source bytes"):
+                checker.compare_pinned(a, b, **(pins | dict(checker_sources=tuple(changed))))
+            updated = tuple(sha256(value).hexdigest() for value in changed)
+            newer = checker.compare_pinned(a, b, **(pins | dict(checkers=updated, checker_sources=tuple(changed))))
+            self.assertFalse(newer["match"])
+            self.assertEqual(newer["gaps"], [])
+            self.assertEqual(newer["pin_gaps"], [dict(side=("first", "second")[index], field="checker",
+                                                      expected=updated[index], reported=pins["checkers"][index])])
         for key in ("statement", "inputs", "proof", "kernel"):
             changed = "b"*64 if key == "kernel" else pins[key] + b" "
             result = checker.compare_pinned(a, b, **(pins | {key: changed}))
