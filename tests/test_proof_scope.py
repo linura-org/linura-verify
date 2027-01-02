@@ -83,6 +83,27 @@ class Scoping(unittest.TestCase):
         self.assertEqual(table, [0] + [1]*510 + [0])
         self.assertEqual(counts, [512, 1, 1, 1])
 
+    def test_recomputed_rows_cannot_replace_the_packet_inventory(self):
+        terms = [closed(), [TYPE], closed()]
+        data = canonical(dict(format="m0-proof-terms/1", terms=terms))
+        graphs = nodes.project(data)
+        base = nodes.measure(data, graphs)
+        tables, roots = scope.project(terms, graphs)
+
+        def validate(trial, counts):
+            scope.validate({nodes.PHASE: base, scope.PHASE: scope.measure(base, trial, counts)})
+
+        validate(tables, roots)
+        for bounds, binders, maximum in ((1, 3, 1), (3, 1, 1), (0, 0, 0), (1, 2, 1)):
+            changed = deepcopy(roots)
+            changed[0][2:] = [bounds, binders, maximum]
+            with self.subTest(counts=changed[0]), self.assertRaises(ValueError):
+                validate(tables, changed)
+        altered = deepcopy(tables)
+        altered[0][2] = 0
+        with self.assertRaisesRegex(ValueError, "scope disagrees"):
+            validate(altered, roots)
+
     def test_binding_to_real_graph_rows_and_complete_counts(self):
         terms = [closed(), [TYPE], closed()]
         data = canonical(dict(format="m0-proof-terms/1", terms=terms))
@@ -95,6 +116,9 @@ class Scoping(unittest.TestCase):
         for key in details:
             with self.subTest(field=key), self.assertRaises(ValueError):
                 scope.validate(rows | {scope.PHASE: details | {key: None}})
+        for broken in (None, [], [None] * 3, [[nodes.ROOTS[0], 4, "4"]] * 3):
+            with self.subTest(graph=broken), self.assertRaises(ValueError):
+                scope.validate(rows | {nodes.PHASE: base | {"roots": broken}})
         for key in ("packet", "binding"):
             with self.subTest(field=key), self.assertRaises(ValueError):
                 scope.validate(rows | {nodes.PHASE: base | {key: "0"*64}})

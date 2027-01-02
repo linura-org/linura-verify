@@ -69,7 +69,9 @@ def subject():
 
 
 def measure(packet, report):
+    from tools import proof_scope
     details = dict(subject=subject(), packet=sha256(packet).hexdigest(), proof_bytes=len(packet),
+                   scope=proof_scope.inventory(terms(packet)),
                    projection=sha256(canonical(report)).hexdigest(),
                    roots=[[name, len(edges), sum(map(len, edges))] for name, edges, _ in report])
     return details | {"binding": sha256(canonical(details)).hexdigest()}
@@ -101,8 +103,8 @@ def exercise(stage, build, checked, work, packet):
 
 def validate(observed):
     row, cold = observed.get(PHASE), observed.get("m0.cold")
-    require(type(row) is dict and set(row) == {"subject", "projection", "packet", "proof_bytes", "roots", "binding"}
-            and row["subject"] == subject() and trust.identity(row["projection"])
+    require(type(row) is dict and set(row) == {"subject", "projection", "packet", "proof_bytes", "roots", "binding", "scope"}
+            and row["subject"] == subject() and trust.identity(row["projection"]) and trust.identity(row["scope"])
             and type(cold) is dict and trust.identity(row["packet"]) and cold.get("packet") == row["packet"]
             and type(row["proof_bytes"]) is int and 0 < row["proof_bytes"] <= native.MAX_PACKET
             and cold.get("proof_bytes") == row["proof_bytes"]
