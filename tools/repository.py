@@ -257,6 +257,8 @@ def doctor(*, replay_only=False):
                  "lean/FieldSequence.lean", "lean/FieldSequenceTests.lean", "tools/field_sequence.py",
                  "lean/SliceKernel.lean", "lean/SequenceKernel.lean", "lean/LinkedScanner.lean",
                  "tools/linked_scanner.py", "tests/test_linked_scanner.py",
+                 "profiles/ingest/feed.rs", "profiles/ingest/replay.rs", "lean/Ingest.lean",
+                 "tools/ingest.py", "tests/test_ingest.py",
                  "lean/BufferKernel.lean", "lean/LinkedKernel.lean", "lean/BufferedScanner.lean",
                  "tools/buffered_scanner.py", "tests/test_buffered_scanner.py",
                  "profiles/buffered/input.rs", "profiles/buffered/replay.rs",
