@@ -3,10 +3,85 @@ mod binding;
 mod bounded;
 mod field;
 mod limited;
-mod packet;
+#[path = "packet.rs"]
+mod wire;
+
+// Observe the actual entry to the same packet decoder used without
+// instrumentation. A disabled length guard can leave every verdict intact.
+mod packet {
+    pub use crate::wire::{Report, Terminal};
+    use std::cell::Cell;
+
+    type Access = Option<(usize, usize)>;
+    thread_local!(static OBSERVED: Cell<Option<Access>> = const { Cell::new(None) });
+
+    pub fn begin() {
+        assert!(OBSERVED.replace(Some(None)).is_none());
+    }
+
+    pub fn finish() -> Access {
+        OBSERVED.take().unwrap()
+    }
+
+    pub fn receive(bytes: &[u8]) -> Option<(Report, &[u8])> {
+        let result = crate::wire::receive(bytes);
+        if let Some(prior) = OBSERVED.get() {
+            assert!(prior.is_none(), "multiple packet reads");
+            let count = result.as_ref().map_or(0, |(report, _)| report.fields.len());
+            OBSERVED.set(Some(Some((bytes.len(), count))));
+        }
+        result
+    }
+}
 mod sequence;
 
 use std::io::Write;
+
+fn stress(routing: &mut Vec<u8>) {
+    // All packets fit in one MiB. The largest consists entirely of
+    // valid field records followed by a well-formed success terminal.
+    let mut over = [3, 0, 0, 0, 0, 0, 0, 0].repeat(120_000);
+    over.extend([4, 0, 0, 0, 0, 0]);
+    let input = [0, 0, 0, 0];
+    let real = [
+        3, 0, 0, 0, 0, 0, 0, 0, 3, 0, 2, 0, 0, 0, 0, 0, 4, 0, 4, 0, 0, 0,
+    ];
+    // Every cut, a doubled packet, a valid early terminal with ignored
+    // padding, a final field missing its size and three long records.
+    let mut bad = real;
+    bad[0] = 4;
+    let mut short = real;
+    short[16] = 3;
+    let mut test = |bytes: &[u8], depth, packet: &[u8], expected| {
+        packet::begin();
+        let outcome = limited::checked(bytes, depth, 0, packet);
+        assert_eq!(
+            match outcome {
+                Err(_) => 0,
+                Ok(None) => 0,
+                Ok(Some(_)) => 1,
+            },
+            expected
+        );
+        let access = packet::finish();
+        let mut count = 0;
+        if let Some((n, fields)) = access {
+            assert_eq!(n, packet.len());
+            count = u32::try_from(fields).unwrap();
+        }
+        routing.push(u8::from(access.is_some()));
+        routing.extend(count.to_le_bytes());
+    };
+    for cut in 0..=real.len() {
+        test(&input, 0, &real[..cut], u8::from(cut == real.len()));
+    }
+    test(&input, 0, &[real, real].concat(), 0);
+    test(&input, 0, &bad, 0);
+    test(&input, 0, &short, 0);
+    test(&[], 0, &over, 0);
+    test(&input, 0, &over[..over.len() - 1], 0);
+    test(&[2, 0, 0, 0], 2, &over, 0);
+}
 
 fn main() {
     let sources = std::fs::read("sequences.bin").unwrap();
@@ -16,6 +91,7 @@ fn main() {
     let mut cases = sources.as_slice();
     let mut probes = trials.as_slice();
     let mut answer = Vec::new();
+    let mut routing = Vec::new();
     for peak in limits {
         let (&[depth, a, b, c, d], tail) = cases.split_first_chunk().unwrap();
         let size = u32::from_be_bytes([a, b, c, d]) as usize;
@@ -38,7 +114,14 @@ fn main() {
                 index == 0
             );
             for slots in 0..=peak {
-                match limited::checked(source, depth, slots.into(), packet) {
+                packet::begin();
+                let result = limited::checked(source, depth, slots.into(), packet);
+                let access = packet::finish();
+                if let Some((bytes, _)) = access {
+                    assert_eq!(bytes, packet.len());
+                }
+                routing.push(u8::from(access.is_some()));
+                match result {
                     Err(blocked) => {
                         answer.extend([2, blocked.depth, u8::try_from(blocked.required).unwrap()]);
                         answer.extend(u32::try_from(blocked.offset).unwrap().to_le_bytes());
@@ -64,6 +147,8 @@ fn main() {
             }
         }
     }
+    stress(&mut routing);
+    answer.extend(routing);
     assert!(cases.is_empty() && probes.is_empty() && answer.len() <= 1 << 20);
     std::io::stdout().write_all(&answer).unwrap();
 }
