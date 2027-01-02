@@ -247,8 +247,9 @@ def validate_run(record, *, live=True):
     from tools import owner_move, owner_program
     owner_program.validate(observed)
     owner_move.validate(observed)
-    from tools import guard_program
+    from tools import cleanup_adequacy, guard_program
     guard_program.validate(observed)
+    cleanup_adequacy.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
     from tools import buffer_adequacy
