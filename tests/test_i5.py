@@ -98,6 +98,14 @@ class History(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed implementation profile"):
             i5.prepare(self.store, (self.left, self.right), i5.model())
 
+    def test_capture_rejects_noncanonical_source_names_before_store_write(self):
+        for name in ("../lib.rs", "Lib.rs", "util\\\\helper.rs", "util/Helper.rs", "util.rs/"):
+            objects = self.root / ("invalid-" + name.replace("/", "-").replace("\\\\", "-"))
+            files = {"lib.rs": b"pub fn echo(x:i16)->i16{x}", name: b"pub fn helper(x:i16)->i16{x}"}
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                i5.capture(objects, files)
+            self.assertFalse(objects.exists())
+
     def test_documented_example_pins(self):
         doc = (native.ROOT / "docs/decisions/0023-historical-implementations.md").read_text(encoding="utf-8")
         for side in ("before", "after"):

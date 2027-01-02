@@ -2,6 +2,7 @@
 
 from tools import a4, a5, evidence, f3, i4, native, object_reader, r0, replay, storage, trust
 from tools.evidence import canonical, reference
+import re
 from tools.repository import require
 
 FORMAT = "linura-verify.implementation/v1"
@@ -10,6 +11,8 @@ EXTRA = ("tools/i5.py", "tools/f3.py", "tools/object_reader.py",
          *(f"lean/{m}.lean" for m in (*f3.MODULES, "A5SourceReplay", "A5Replay")))
 INPUTS = (*i4.INPUTS, *EXTRA)
 # Bind the interpretation independently of the two user-selected revision names.
+SOURCE_NAME = re.compile(r"(?:[a-z][a-z0-9_]*/)*[a-z][a-z0-9_]*\\.rs\\Z")
+
 MODEL = ("tools/r0.py", "tools/a2.py", "tools/a4.py", "tools/a5.py", "tools/incremental.py",
          "lean-toolchain", "tools/lean-linux.sha256", "tools/i4.py",
          *(f"lean/{m}.lean" for m in i4.MODULES),
@@ -22,10 +25,14 @@ def model():
 
 def capture(objects, files, *, image=None):
     """Store immutable candidate bytes. The caller independently reviews and pins each matrix."""
-    directory = storage.directory(objects, create=True)
     require(type(files) is dict and 0 < len(files) <= a4.MAX_FILES and "lib.rs" in files
-            and all(type(k) is str and type(v) is bytes and 0 < len(v) <= r0.MAX_SOURCE for k, v in files.items())
+            and all(type(k) is str and SOURCE_NAME.fullmatch(k) and type(v) is bytes
+                    and 0 < len(v) <= r0.MAX_SOURCE for k, v in files.items())
             and sum(map(len, files.values())) <= a4.MAX_CRATE, "invalid source inventory")
+    # Reject path aliases before creating or mutating the private object store.
+    # A4 will enforce the same grammar during extraction; capture must not retain
+    # a subject that no later consumer could interpret as the claimed crate.
+    directory = storage.directory(objects, create=True)
     require(image is None or type(image) is bytes and 0 < len(image) <= native.MAX_PACKET, "invalid image")
 
     def publish(kind, data):
