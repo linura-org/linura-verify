@@ -11,6 +11,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tools import a4, incremental, r0, storage  # noqa: E402
+from tools.evidence import canonical  # noqa: E402
 from tools.repository import require  # noqa: E402
 
 IDENT = re.compile(r"[A-Za-z_][A-Za-z_0-9]{0,63}")
@@ -205,30 +206,29 @@ def inventory(files, roots):
 
 
 def source_manifest(files):
-    """Describe the exact bytes that produced a body inventory."""
-    require(type(files) is dict and files and
-            all(type(path) is str and type(data) is bytes for path, data in files.items()),
-            "invalid Rust source manifest")
+    """Describe bounded, canonical relative paths and exact source bytes."""
+    require(type(files) is dict and 0 < len(files) <= a4.MAX_FILES
+            and all(type(path) is str and len(path) <= 256
+                    and re.fullmatch(r"(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.rs", path)
+                    and type(data) is bytes and 0 < len(data) <= r0.MAX_SOURCE
+                    for path, data in files.items())
+            and sum(map(len, files.values())) <= a4.MAX_CRATE, "invalid Rust source manifest")
     rows = tuple(dict(path=path, bytes=len(data), sha256=sha256(data).hexdigest())
                  for path, data in sorted(files.items()))
     return dict(format="linura-verify.rust-source-manifest/v1", files=rows,
                 bytes=sum(row["bytes"] for row in rows))
 
 
-def _canonical(value):
-    return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\\n").encode("ascii")
-
-
 def bind(report, files):
-    """Bind a validated lexical report to the source bytes it inspected."""
-    validate(report)
-    require(tuple(sorted({body["path"] for body in report["bodies"]})) == tuple(sorted(files)),
-            "source files do not match report")
-    require(inventory(files, report["roots"]) == report, "source bytes do not match report")
+    """A bare graph can be bound to matching inputs. Never refresh a stale binding."""
+    require(type(report) is dict and type(files) is dict, "invalid source binding")
+    if "source_manifest" in report or "source_manifest_sha256" in report:
+        validate(report, files)
+        return report
     manifest = source_manifest(files)
     bound = dict(report, source_manifest=manifest,
-                 source_manifest_sha256=sha256(_canonical(manifest)).hexdigest())
-    validate(bound)
+                 source_manifest_sha256=sha256(canonical(manifest)).hexdigest())
+    validate(bound, files)
     return bound
 
 
@@ -258,9 +258,10 @@ def controls(text):
     return tuple(changed)
 
 
-def validate(report):
+def validate(report, files=None):
+    """Check bare graph consistency or replay a bound report from current bytes."""
     require(type(report) is dict and report.get("format") == "linura-verify.rust-bodies/v1"
-            and type(report.get("bodies")) is tuple and report.get("roots")
+            and type(report.get("bodies")) is tuple and type(report.get("roots")) is tuple and report["roots"]
             and type(report.get("edges")) is dict and type(report.get("unresolved")) is tuple
             and type(report.get("unresolved_sites")) is tuple
             and type(report.get("disconnected")) is tuple, "invalid body inventory")
@@ -269,36 +270,55 @@ def validate(report):
             "malformed body inventory")
     names = {body["name"] for body in report["bodies"]}
     edges = report["edges"]
+    require(all(type(name) is str for name in report["roots"])
+            and all(type(targets) is tuple and all(type(name) is str for name in targets)
+                    for targets in edges.values()), "invalid graph names")
     require(len(names) == len(report["bodies"]) and names == edges.keys()
             and names.issuperset(report["roots"]) and all(names.issuperset(v) for v in edges.values())
             and report["disconnected"] == tuple(sorted(names - incremental.closure(report["roots"], edges)))
             and report["unresolved"] == tuple(sorted({s["name"] for s in report["unresolved_sites"]})),
             "inconsistent body inventory")
-    if "source_manifest" in report:
-        manifest = report["source_manifest"]
-        require(type(manifest) is dict and manifest.get("format") == "linura-verify.rust-source-manifest/v1"
-                and type(manifest.get("files")) is tuple and type(manifest.get("bytes")) is int
-                and manifest["bytes"] == sum(row.get("bytes", -1) for row in manifest["files"])
-                and all(type(row) is dict and type(row.get("path")) is str
-                        and type(row.get("bytes")) is int and row["bytes"] >= 0
-                        and type(row.get("sha256")) is str and len(row["sha256"]) == 64
-                        for row in manifest["files"]), "invalid source manifest")
-        require(type(report.get("source_manifest_sha256")) is str
-                and report["source_manifest_sha256"] == sha256(_canonical(manifest)).hexdigest(),
-                "source manifest digest mismatch")
+    manifest_keys = {"source_manifest", "source_manifest_sha256"}
+    if files is None:
+        require(not manifest_keys.intersection(report), "bound report requires source files")
+        return
+
+    # Derive all rows from the supplied inputs. Never sum or hash candidate rows.
+    expected = source_manifest(files)
+    manifest = report.get("source_manifest")
+    require(type(manifest) is dict and manifest == expected
+            and type(manifest["bytes"]) is int
+            and all(type(row) is dict and type(row["bytes"]) is int for row in manifest["files"]),
+            "source manifest does not match files")
+    require(type(report.get("source_manifest_sha256")) is str
+            and report["source_manifest_sha256"] == sha256(canonical(expected)).hexdigest(),
+            "source manifest digest mismatch")
+    bare = {k: v for k, v in report.items() if k not in manifest_keys}
+    actual = inventory(files, report["roots"])
+    require(bare == actual and canonical(bare) == canonical(actual), "source bytes do not match report")
 
 
 def repository_inventory(root):
     path = Path(root).resolve() / PROFILE
-    source = storage.read_regular(path, r0.MAX_SOURCE, "lifetime caller")
-    report = inventory({PROFILE: source}, ("main",))
-    return bind(report, {PROFILE: source})
+    files = {PROFILE: storage.read_regular(path, r0.MAX_SOURCE, "lifetime caller")}
+    return bind(inventory(files, ("main",)), files)
 
 
 if __name__ == "__main__":
     try:
-        require(len(sys.argv) <= 2, "expected at most one checkout")
-        checkout = Path(sys.argv[1]) if len(sys.argv) == 2 else Path(__file__).resolve().parents[1]
-        print(json.dumps(repository_inventory(checkout), sort_keys=True))
+        args = sys.argv[1:]
+        checking = args[:1] == ["--check"]
+        if checking:
+            require(len(args) >= 2, "expected a saved report")
+            saved, args = Path(args[1]).absolute(), args[2:]
+        require(len(args) <= 1, "expected at most one checkout")
+        checkout = Path(args[0]) if args else Path(__file__).resolve().parents[1]
+        # Compare the complete command output, including the fixed main root.
+        # The saved report never chooses a source path or controls a read limit.
+        data = (json.dumps(repository_inventory(checkout), sort_keys=True) + "\n").encode("ascii")
+        if checking:
+            require(storage.read_regular(saved, len(data), "body inventory") == data,
+                    "saved inventory differs from current source")
+        sys.stdout.buffer.write(data)
     except (ValueError, OSError) as exc:
         sys.exit(f"Inventory failed: {exc}")
