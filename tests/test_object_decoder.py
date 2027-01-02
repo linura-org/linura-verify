@@ -32,6 +32,31 @@ class ObjectDecoderTests(unittest.TestCase):
                               [reference("source", raw)["sha256"] for raw in package.files])
         self.assertEqual(decode("source", b"\x00\xff", package.model), [])
 
+    def test_historical_name_policy_keeps_the_narrower_import_limit(self):
+        # The I5 descriptor accepts longer names than the J13 and J14
+        # development profiles. Both import checks must still reject them.
+        from tools import image_imports
+        with TemporaryDirectory() as work:
+            store = Path(work)
+            for image in (None, b"target"):
+                for width in (128, 129):
+                    name = "a/" + "b" * (width - 5) + ".rs"
+                    files = {"lib.rs": b"root", name: b"helper"}
+                    subject = i5.capture(store, files, image=image)
+                    record = i5.descriptor(store, subject, i5.model())
+                    self.assertIn(name, record["sources"])
+
+                    def imports():
+                        raw = (store / subject).read_bytes()
+                        return (object_decoder.decode("mapping", raw, i5.model()) if image is None
+                                else image_imports.decode(raw, i5.model()))
+
+                    if width == 128:
+                        self.assertEqual(len(imports()), 2 + int(image is not None))
+                    else:
+                        with self.assertRaises(ValueError):
+                            imports()
+
     def test_differential_controls(self):
         rows = list(decoder_checks.probes(self.package))
         cases = {name: outcome["imports"] for name, _, outcome in rows}
