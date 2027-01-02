@@ -79,6 +79,42 @@ class RealWorkload(unittest.TestCase):
             context.start()
             self.addCleanup(context.stop)
 
+    def test_full_inventory_retains_the_original_digest_and_limits(self):
+        from hashlib import sha256
+
+        # Include the five existing inputs and exercise both sides of the
+        # original ceiling as well as the new ceiling. A truncated prefix
+        # must never be treated as the complete workload.
+        paths = sorted(p for p in self.root.rglob("*")
+                       if p.parent.name in {"contracts", "lean", "crates", "profiles", "tools"})
+        self.assertEqual(len(paths), 5)
+        for size in (512, 513, 1024):
+            for i in range(len(paths), size):
+                path = self.root / "tools" / f"part-{i:04d}.py"
+                path.write_bytes(str(i).encode("ascii"))
+                paths.append(path)
+            expected = sha256()
+            for path in sorted(paths):
+                name = path.relative_to(self.root).as_posix().encode()
+                data = path.read_bytes()
+                expected.update(len(name).to_bytes(4, "big") + name + len(data).to_bytes(8, "big") + data)
+            self.assertEqual(real_workload.fingerprint(self.root), (expected.hexdigest(), size))
+        prior, _ = real_workload.fingerprint(self.root)
+        paths[-1].write_bytes(b"changed")
+        self.assertNotEqual(real_workload.fingerprint(self.root)[0], prior)
+        (self.root / "tools" / "overflow.py").write_bytes(b"x")
+        with self.assertRaisesRegex(ValueError, "invalid real-workload input"):
+            real_workload.fingerprint(self.root)
+
+    def test_byte_budget_still_applies_across_the_whole_inventory(self):
+        self.assertEqual(real_workload.MAX_BYTES, 64 * 1024 * 1024)
+        total = sum(len(name) for name in ("contracts", "lean", "crates", "profiles", "tools"))
+        with patch.object(real_workload, "MAX_BYTES", total):
+            self.assertEqual(real_workload.fingerprint(self.root)[1], 5)
+            (self.root / "tools" / "extra.py").write_bytes(b"x")
+            with self.assertRaisesRegex(ValueError, "oversized"):
+                real_workload.fingerprint(self.root)
+
     def test_summary_binds_inputs_and_resources(self):
         result = real_workload.summarize(self.record, self.root)
         self.assertEqual(result["workload_kind"], "real")
