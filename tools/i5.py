@@ -11,7 +11,7 @@ EXTRA = ("tools/i5.py", "tools/f3.py", "tools/object_reader.py",
          *(f"lean/{m}.lean" for m in (*f3.MODULES, "A5SourceReplay", "A5Replay")))
 INPUTS = (*i4.INPUTS, *EXTRA)
 # Bind the interpretation independently of the two user-selected revision names.
-SOURCE_NAME = re.compile(r"(?:[a-z][a-z0-9_]*/)*[a-z][a-z0-9_]*\\.rs\\Z")
+SOURCE_NAME = re.compile(r"(?:[a-z][a-z0-9_]*/)*[a-z][a-z0-9_]*\.rs\Z")
 
 MODEL = ("tools/r0.py", "tools/a2.py", "tools/a4.py", "tools/a5.py", "tools/incremental.py",
          "lean-toolchain", "tools/lean-linux.sha256", "tools/i4.py",
