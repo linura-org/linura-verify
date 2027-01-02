@@ -14,7 +14,11 @@ def exercise(checked, restored, original, context):
         args = dict(expect_plan=context["plan"], expect_packet=context["packet"],
                     host_receipts=context["host_receipts"])
         result = reproduction.compare(first, second, original, **args)
+        origins = {side: dict(receipt=trust.digest(receipt), report=trust.digest(raw))
+                   for side, receipt, raw in zip(("first", "second"), context["host_receipts"],
+                                                 (checked, restored), strict=True)}
         repository.require(result["gaps"] == [] and result["qualification"] == "INCONCLUSIVE"
+                           and result["independence_verified"] is False and result["origins"] == origins
                            and result["first"]["report"] == trust.digest(checked)
                            and evidence.canonical(first) == checked, "Q01 reproduction disagreement")
         args["expect_plan"] = trust.digest(b"different reviewer plan")

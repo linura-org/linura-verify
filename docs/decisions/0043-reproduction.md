@@ -13,7 +13,7 @@
 python3 -I -B tools/verify.py replay --packet packet.json --expect-plan plan.json --json > replay.json
 ```
 
-3. Transfer the two reports to a reviewed checkout as separate files. Use the independently retained lower-case SHA-256 digests of the canonical plan snapshot and exact packet bytes.
+3. Transfer the two reports to a reviewed checkout as separate files. Keep each nonempty preparation receipt with its own report, in the same order. Use the independently retained lower-case SHA-256 digests of the canonical plan snapshot and exact packet bytes.
 
 ```sh
 python3 -I -B tools/reproduction.py host-a.json host-b.json packet.json \
@@ -28,5 +28,9 @@ Exit 5 returns a diagnostic with qualification still inconclusive. Exit 2 means 
 The [reader](../../tools/reproduction.py) validates both complete replay snapshots and checks each candidate's payload and audit against the same pinned packet. For each entry it compares the request, graph, statement set, audit, bundle and decision by canonical digest. A changed policy, trust report or axiom inventory matters even if the disposition agrees. The complete report digest also catches differences outside those components. The diagnostic applies to successful experimental R0 reports for one packet. It makes no equivalence claim across different proof encodings.
 
 [Tests](../../tests/test_reproduction.py) rebuild a consistent second report under a different checker, remove an entry, and change the reference packet. The offline build also compares fresh direct and stored CLI replay and challenges both with a wrong plan. That exercise uses one host and leaves Q01 open.
+
+## Later receipt binding
+
+The original snapshot comparison is still used for the S4.2 single-host before and after check. It makes no claim about origins. The reproduction command now requires two receipt files. Each file is bounded by the packet limit. The `origins` field pairs each receipt digest with its report digest. Reordering the inputs changes the pairing. The cold regression uses two single-host preparation records for the direct plan and the stored manifest. It cannot provide two-host evidence.
 
 The tool neither runs a proof nor authenticates the contents of a receipt. The caller must retain two distinct preparation receipts and the comparison binds their exact bytes as separate origin identities. This prevents a caller from silently reusing one receipt for both sides, but it does not prove that the receipt describes a host, timestamp or replay. Identical reports can still be fabricated. Validate the provenance, policy and independence separately. An empty gap list supplies no qualification or admission authority.

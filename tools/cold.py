@@ -140,7 +140,11 @@ def recover(root, call, saved, trial):
     fresh = json.loads(restored, object_pairs_hook=repository.unique_object)
     portable_checks.check(trial.transported, fresh, trial.packet, trial.plans)
     print("Stored and direct cold replay agree without the producer or original packet.", flush=True)
-    reproduction_checks.exercise(trial.checked, restored, trial.packet, context)
+    # Bind the direct plan and retained manifest used to prepare these runs.
+    # These are single-host test records and give no independent Q01 evidence.
+    receipts = (evidence.canonical(dict(mode="direct", plan=sha256(trial.planned).hexdigest())),
+                evidence.canonical(dict(mode="stored", manifest=sha256(trial.checked).hexdigest())))
+    reproduction_checks.exercise(trial.checked, restored, trial.packet, dict(context, host_receipts=receipts))
     trust_checks.recover(root, call, saved, context)
     require(not packet.exists(), "replay installed or generated a packet")
 
