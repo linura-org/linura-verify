@@ -271,6 +271,7 @@ def run_job(name, root, trial):
         native.copy_inputs(root, native.J12_CONSUMER_INPUTS)
         with phase("j12.cold") as details:
             details["cases"] = j12_consumer(root)
+        return
     elif name != "recovery":
         inputs(root, model=name == "model")
     env = environment(root, model=name == "model")
