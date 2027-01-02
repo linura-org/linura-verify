@@ -242,6 +242,8 @@ def doctor(*, replay_only=False):
                  "profiles/parser/field.rs", "profiles/parser/corpus.rs",
                  "profiles/frames/bounded.rs", "profiles/frames/replay.rs", "lean/SequenceFrames.lean",
                  "lean/SequenceFramesTests.lean", "tools/sequence_frames.py", "tests/test_sequence_frames.py",
+                 "profiles/frames/refusals.rs", "lean/FrameLimit.lean", "lean/FrameLimitTests.lean",
+                 "tools/frame_limit.py", "tests/test_frame_limit.py",
                  "lean/FieldSequence.lean", "lean/FieldSequenceTests.lean", "tools/field_sequence.py",
                  "lean/SliceKernel.lean", "lean/SequenceKernel.lean", "lean/LinkedScanner.lean",
                  "tools/linked_scanner.py", "tests/test_linked_scanner.py",
