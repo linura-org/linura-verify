@@ -14,6 +14,7 @@ from tools.repository import require  # noqa: E402
 
 PLAN = "linura-verify.release-plan/v1"
 OBSERVATIONS = "linura-verify.release-observations/v1"
+EVIDENCE = "linura-verify.release-evidence/v1"
 REPORT = "linura-verify.release-coverage/v1"
 MAX_SCOPES = 16
 DIGESTS = ("artifact", "checker", "toolchain", "configuration", "environment", "policy", "plan")
@@ -51,6 +52,24 @@ def requirements(plan, current, labels):
                     and all(map(trust.identity, rule.values())), "invalid release control")
         expected[scope] = controls
     return expected
+
+
+def evidence_rows(data, pin, labels):
+    require(type(data) is dict and set(data) == {"format", "plan", "rows"} and data["format"] == EVIDENCE
+            and data["plan"] == pin and type(data["rows"]) is list
+            and len(data["rows"]) <= len(labels) * MAX_SCOPES, "wrong release evidence")
+    found = {}
+    for row in data["rows"]:
+        require(type(row) is dict and set(row) == {"scope", "label", "output"}
+                and trust.identity(row["scope"]) and type(row["label"]) is str
+                and row["label"] in labels
+                and type(row["output"]) is str and 0 < len(row["output"]) <= 512
+                and row["output"].isascii() and row["output"].isprintable() and row["output"].strip(),
+                "invalid release evidence row")
+        key = (row["scope"], row["label"])
+        require(key not in found, "duplicate release evidence")
+        found[key] = row["output"]
+    return found
 
 
 def project(expected, labels, observations, pin):
@@ -108,18 +127,30 @@ def compare(trial):
     return gaps
 
 
-def inspect(plan_path, observations_path, *, expect_plan):
+def bind_outputs(expected, labels, data, retained, pin):
+    """Check exact outputs before any coverage decision, including for duplicate observations."""
+    trial = project(expected, labels, data, pin)
+    outputs = evidence_rows(retained, pin, labels)
+    for row in data["rows"]:
+        require(outputs.get(key(row)) == row["observation"], "unbound release observation")
+    require(set(outputs) == {key(row) for row in data["rows"]}, "unexpected release evidence")
+    return trial
+
+
+def inspect(plan_path, observations_path, evidence_path, *, expect_plan):
     """Use only the consumer's independently retained pin and the current inventory."""
     plan = trust.read_record(plan_path, evidence.MAX_RECORD, "release plan")
     require(trust.identity(expect_plan) and trust.digest(canonical(plan)) == expect_plan, "wrong plan pin")
     current, labels = inventory()
     expected = requirements(plan, current, labels)
     data = trust.read_record(observations_path, evidence.MAX_RECORD, "release observations")
-    trial = project(expected, labels, data, expect_plan)
+    evidence_data = trust.read_record(evidence_path, evidence.MAX_RECORD, "release evidence")
+    trial = bind_outputs(expected, labels, data, evidence_data, expect_plan)
     gaps = compare(trial)
     return dict(format=REPORT, diagnostic_only=True, qualification="INCONCLUSIVE", inventory=current,
                 plan=expect_plan, observations=trust.digest(canonical(data)), scopes=trial["scopes"],
-                required=len(trial["expected"]), supplied=len(trial["observed"]), gaps=gaps)
+                required=len(trial["expected"]), supplied=len(trial["observed"]),
+                evidence=trust.digest(canonical(evidence_data)), gaps=gaps)
 
 
 def main(argv):
@@ -128,13 +159,14 @@ def main(argv):
                                             "name in each v1 gate field. The report cannot qualify a release.")
     parser.add_argument("plan", type=Path)
     parser.add_argument("observations", type=Path)
+    parser.add_argument("evidence", type=Path)
     parser.add_argument("--expect-plan", required=True, action="append")
     args = parser.parse_args(argv)
     try:
         require(len(args.expect_plan) == 1, "one consumer pin required")
-        report = inspect(args.plan, args.observations, expect_plan=args.expect_plan[0])
+        report = inspect(args.plan, args.observations, args.evidence, expect_plan=args.expect_plan[0])
     except (OSError, ValueError):
-        parser.exit(2, "Invalid release plan, inventory or observations. No report issued.\n")
+        parser.exit(2, "Invalid release plan, inventory, observations or evidence. No report issued.\n")
     sys.stdout.buffer.write(canonical(report))
     return 5  # Even complete coverage leaves qualification open.
 

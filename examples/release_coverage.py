@@ -26,7 +26,16 @@ def example():
             observations.append(dict(scope=scope, label=label, **binding, observation=result))
         scopes.append(dict(context=context, controls=controls))
     plan = dict(format=coverage.PLAN, inventory=inventory, scopes=scopes)
-    return plan, dict(format=coverage.OBSERVATIONS, plan=digest(canonical(plan)), rows=observations)
+    pin = digest(canonical(plan))
+    return plan, dict(format=coverage.OBSERVATIONS, plan=pin, rows=observations)
+
+
+def synthetic_outputs(observations):
+    """Test fixture only. Never derive real retained evidence from observations."""
+    rows = {}
+    for row in observations["rows"]:
+        rows.setdefault(coverage.key(row), dict(scope=row["scope"], label=row["label"], output=row["observation"]))
+    return dict(format=coverage.EVIDENCE, plan=observations["plan"], rows=list(rows.values()))
 
 
 if __name__ == "__main__":
@@ -35,4 +44,5 @@ if __name__ == "__main__":
     plan, observations = example()
     (directory / "plan.json").write_bytes(canonical(plan))
     (directory / "observations.json").write_bytes(canonical(observations))
+    (directory / "evidence.json").write_bytes(canonical(synthetic_outputs(observations)))
     print(observations["plan"])

@@ -74,11 +74,11 @@ The [B3 partial construction experiment](docs/decisions/0069-partial-buffer.md) 
 
 The [B2 buffer checks](docs/decisions/0041-fixed-buffer.md) run only the reviewed pair of Rust files and two local fault variants. Keep the fixture directory and build inputs under consumer control. The model, corpus and address observations give no authority to run another implementation or certify unsafe code.
 
-The [B6 and B7 foreign-call experiment](docs/decisions/0078-buffer-abi.md) relies on a unique unmangled symbol and matching by-value C and Rust declarations. Build only the reviewed pair in fresh directories. Never execute the bad-layout control. Trust the bundled compiler and linker, GNU host startup objects, runtime libraries and loader for this diagnostic.
+The [B6 and B7 foreign-call experiment](docs/decisions/0078-buffer-abi.md) relies on a unique unmangled symbol and matching by-value C and Rust declarations. Build only the reviewed pair in fresh directories. The [B7 callback](docs/decisions/0158-buffer-callback.md) requires its own unique symbol and a null or live, exactly typed function pointer from the closed C caller. It must return normally on the calling thread, retain no pointer and reenter only the original read operation. Never link or execute bad layouts or incompatible callback declarations. Trust the bundled compiler and linker, GNU host startup objects, runtime libraries and loader for this diagnostic.
 
 The [A8 and A13 binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.
 
-The [D6 continuation diagnostic](docs/decisions/0081-sequence-frames.md) counts suspended suffixes. A sufficient budget can still return a parse fault. A smaller budget can mask that fault. Treat capacity exhaustion separately and never infer physical memory limits from the count.
+The [D6 continuation diagnostic](docs/decisions/0081-sequence-frames.md) counts suspended suffixes. A sufficient budget can still return a parse fault. A smaller budget can mask that fault. Treat capacity exhaustion separately and never infer physical memory limits from the count. The [bounded receiver](docs/decisions/0159-bounded-receiver.md) reports that exhaustion before checking packet validity. Derive payload views only from the current traversal and require an exact packet match before publication.
 
 The [A14 sequence parser](docs/decisions/0055-field-sequences.md) confines each nested read to the declared payload. Keep depth, offsets and error ordering under review. A failed parse may include diagnostic views of enclosing fields. Never treat that prefix as a valid message. Native stack, memory and runtime limits require separate checks.
 
@@ -86,7 +86,7 @@ The [A11 scoped reborrow model](docs/decisions/0082-span-reborrow.md) assumes a 
 
 The [A9 shared view experiment](docs/decisions/0044-shared-views.md) executes two reviewed Rust units and compiles local lifetime controls. Review the owner identity and non-reuse assumptions separately from the native compiler diagnostics. Loan serials have no authorization role.
 
-Use only guarded acquisition for [A10 mutable leases](docs/decisions/0084-mutable-references.md). Direct shared acquisition permits overlap. Keep the in-process issued handles within one history. Neither the state digest nor a matching serial can authenticate a handle or authorize an external operation.
+Use only guarded acquisition for [A10 mutable leases](docs/decisions/0084-mutable-references.md). Direct shared acquisition permits overlap. Keep the in-process issued handles within one history. The [copy caller](docs/decisions/0160-span-copy.md) assumes the sole current owner, both exact grants and normal completion. Partial grants cannot authorize a write. Neither the state digest nor a matching serial can authenticate a handle or authorize an external operation.
 
 The [D5 allocation harness](docs/decisions/0060-buffer-allocation.md) uses an unsafe Rust allocator wrapper only in its diagnostic process. Review delegation to the system allocator, the caller unwind and the safe control edits before running it. Keep third-party code out of the process. A zero count cannot establish safety, allocation freedom on other builds or admission.
 

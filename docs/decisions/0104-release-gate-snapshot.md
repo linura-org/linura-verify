@@ -46,7 +46,7 @@ following command with the two replay snapshots and original proof
 packet from the independent R0 comparison.
 
 ```sh
-python3 -I -B tools/release_guard.py plan.json observations.json before.json after.json proof.json \
+python3 -I -B tools/release_guard.py plan.json observations.json evidence.json before.json after.json proof.json \
   --revision "$commit" --source lean/Workgroup.lean --inventory "$inventory" \
   --expect-plan "$release_plan" --expect-r0-plan "$r0_plan" --expect-packet "$packet_digest"
 python3 -I -B -m unittest discover -s tests -p test_release_guard.py
@@ -73,3 +73,8 @@ independence, freshness or ordering of submitted reports. Fabricated
 matching reports can agree. Run the existing independent Lean checks
 and offline proof replay separately. Nothing here authorizes a release,
 hardware observation, platform action or change to admission.
+
+
+## Retained output migration
+
+The current reader also requires the separate procedure outputs described in [ADR 0028](0028-release-coverage.md). Recheck this file alongside the other inputs before emitting a snapshot. Older reports supply no retained output evidence.

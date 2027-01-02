@@ -139,12 +139,3 @@ run_cmd do
       ``PairProgram.agreement, ``PairProgram.noAlias] do
     for ax in (← collectAxioms root) do
       if ax != ``propext then throwError "unexpected axiom {ax} in {root}"
-
-def main : IO Unit := do
-  let text ← IO.FS.readFile "pair-programs.json"
-  let batch ← IO.ofExcept (Json.parse text >>= (fromJson? (α := PairProgram.Trials)))
-  unless batch.rust.length == 9 && batch.combinations.length == 128 && batch.cases.length == 2278 do
-    throw (IO.userError "incomplete mutable pair inventory")
-  let decisions := (batch.rust ++ batch.combinations).map PairProgram.accepts
-  let outcomes := batch.cases.map fun i => batch.rust.map (PairProgram.outcome i)
-  IO.println (toJson (decisions, outcomes)).compress
