@@ -13,7 +13,8 @@ from tools.repository import require  # noqa: E402
 
 FORMAT = "linura-verify.real-workload/v1"
 MAX_SAMPLE = 1 << 20
-MAX_INPUTS = 512
+# Allow the complete growing checkout. Keep a single aggregate byte budget.
+MAX_INPUTS = 1024
 MAX_BYTES = 64 * 1024 * 1024
 ROOTS = ("M0", *native.ENTRIES)
 # Successful comparisons from tools/q14.py. Interruption, denial and false
