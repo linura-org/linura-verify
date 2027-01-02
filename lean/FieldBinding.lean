@@ -1,3 +1,4 @@
+import FrameLimit
 import FieldWireKernel
 
 open Lean FieldSequence SliceBounds
@@ -121,6 +122,86 @@ run_cmd do
 
 end FieldBinding
 
+namespace BoundedBinding
+open FieldBinding SequenceFrames
+
+inductive Decision where
+  | blocked (field : Field)
+  | mismatch
+  | matched
+
+-- The model characterizes an early stop using the complete current
+-- parse. The Rust receiver reaches that header without scanning ahead.
+def inspect (r : Report) (d slots : Nat) (packet : TerminalWire.Packet) : Decision :=
+  match FrameLimit.first d slots r.fields with
+  | some f => .blocked f
+  | none => if check required r packet then .matched else .mismatch
+
+theorem matchIff (r : Report) (d n : Nat) (bytes : TerminalWire.Packet) :
+    inspect r d n bytes = .matched ↔
+      peak d r.fields ≤ n ∧ FieldWire.read [] bytes = some (r.fields, (r.fault, r.cursor), []) := by
+  rw [← FrameLimit.fits, ← exactReport required rfl]
+  unfold inspect
+  cases FrameLimit.first d n r.fields with
+  | some => simp
+  | none => simp
+
+theorem retry (r : Report) (d n m : Nat) (first : peak d r.fields ≤ n)
+    (larger : n ≤ m) (packet : TerminalWire.Packet) :
+    inspect r d n packet = inspect r d m packet := by
+  unfold inspect
+  rw [(FrameLimit.fits d n _).mpr first, (FrameLimit.fits d m _).mpr (Nat.le_trans first larger)]
+
+theorem withhold (d slots : Nat) (s : LengthField.Bytes) (f : Field)
+    (hit : FrameLimit.first d slots (parse d s).fields = some f) :
+    (∀ packet, inspect (parse d s) d slots packet = .blocked f) ∧
+    Genuine s f ∧ FrameLimit.need d f = slots+1 ∧ slots+1 ≤ peak d (parse d s).fields := by
+  refine ⟨?_, FrameLimit.location hit⟩
+  intro packet
+  unfold inspect
+  rw [hit]
+
+theorem publish (d n : Nat) (s : LengthField.Bytes) (bytes : TerminalWire.Packet)
+    (matched : inspect (parse d s) d n bytes = .matched) :
+    let r := parse d s
+    Bounded n d 0 s r.fields r.cursor r.fault ∧
+    FieldWire.read [] bytes = some (r.fields, (r.fault, r.cursor), []) ∧
+    ∀ f ∈ r.fields, Genuine s f ∧ ∃ span : Span s.size,
+      span.start = f.offset + 2 ∧ span.count = f.size ∧
+      ∀ i, i < f.size → (s.view span).read i = s.read (f.offset + 2 + i) := by
+  obtain ⟨room, read⟩ := (matchIff _ _ _ _).mp matched
+  have checked := (exactReport required rfl _ _).mpr read
+  exact ⟨(exactPeak d s n).mpr room, read, (sound required rfl d s bytes _ _ read checked).2.2⟩
+
+theorem complete (l : LinkedScanner.Link) (approved : LinkedScanner.accepts l = true)
+    (layout : FieldWire.Layout) (correct : FieldWire.accepts layout = true)
+    (arms : ResultPatterns.Program) (writer : TerminalWire.Writer)
+    (valid : TerminalWire.accepts arms writer = true)
+    (d : Nat) (s : LengthField.Bytes) (depth : d < 256) (small : s.size < 4294967296) :
+    ∃ bytes, FieldWire.write layout arms writer (LinkedScanner.run l approved d s) = some bytes ∧
+      ∀ slots, inspect (parse d s) d slots bytes = .matched ↔ peak d (parse d s).fields ≤ slots := by
+  obtain ⟨bytes, wrote, pass⟩ :=
+    receives l approved layout correct arms writer valid required rfl d s depth small
+  refine ⟨bytes, wrote, fun slots => ?_⟩
+  rw [matchIff]
+  exact ⟨And.left, fun fits => ⟨fits, (exactReport required rfl _ _).mp pass⟩⟩
+
+run_cmd do
+  for root in [``matchIff, ``retry, ``withhold, ``publish, ``complete] do
+    for ax in (← collectAxioms root) do
+      if ax != ``propext then throwError "unexpected axiom {ax} in {root}"
+
+def record (out : ByteArray) (d : Nat) (result : Decision) : ByteArray := Id.run do
+  match result with
+  | .mismatch => return out.push 0
+  | .matched => return out.push 1
+  | .blocked f =>
+    let mut res := ((out.push 2).push (UInt8.ofNat f.depth)).push (UInt8.ofNat (FrameLimit.need d f))
+    for k in [:4] do res := res.push (UInt8.ofNat (f.offset / 256^k))
+    return res
+
+end BoundedBinding
+
 open FieldBinding
 
 def main : IO Unit := do
@@ -130,6 +211,7 @@ def main : IO Unit := do
   let trials ← IO.FS.readBinFile "bindings.bin"
   unless cases.size ≤ 1048576 && trials.size ≤ 1048576 && checks.size == 6 do
     throw (IO.userError "bad campaign")
+  let mut limited := ByteArray.empty
   let mut out := ByteArray.empty
   for p in checks do
     out := out.push (if accepts p then 1 else 0)
@@ -158,6 +240,9 @@ def main : IO Unit := do
       atTrial := atTrial + length
       for p in checks do
         out := out.push (if check p report packet then 1 else 0)
+      for slots in [:(SequenceFrames.peak depth report.fields + 1)] do
+        let decision := BoundedBinding.inspect report depth slots packet
+        limited := BoundedBinding.record limited depth decision
       if j == 0 then
         for f in report.fields do
           if h : f.offset + 2 + f.size ≤ s.size then
@@ -168,4 +253,5 @@ def main : IO Unit := do
               out := out.push (UInt8.ofNat b.val)
           else throw (IO.userError "payload outside source")
   unless atTrial == trials.size do throw (IO.userError "trailing packets")
-  (← IO.getStdout).write out
+  unless out.size + limited.size ≤ 1048576 do throw (IO.userError "oversize receiver output")
+  (← IO.getStdout).write (out ++ limited)

@@ -24,6 +24,13 @@ pub fn checked<'a>(input: &'a [u8], depth: u8, packet: &[u8]) -> Option<Report<'
         return None;
     };
     let report = sequence::parse(input, depth);
+    compare(observed, report)
+}
+
+pub(crate) fn compare<'a>(
+    observed: crate::packet::Report,
+    report: Report<'a>,
+) -> Option<Report<'a>> {
     let same = observed.fields.len() == report.fields.len()
         && observed
             .fields

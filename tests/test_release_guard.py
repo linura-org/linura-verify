@@ -157,14 +157,14 @@ class ReleaseGuard(SourceFixture, unittest.TestCase):
             self.inspect()
 
     def test_change_during_composition_invalidates_an_earlier_observation(self):
-        compare = reproduction.compare
+        compare = reproduction.compare_snapshots
 
         def changed(*args, **kwargs):
             report = compare(*args, **kwargs)
             self.observations.write_bytes(evidence.canonical(dict(self.data, rows=[])))
             return report
 
-        with patch.object(reproduction, "compare", side_effect=changed), self.assertRaisesRegex(
+        with patch.object(reproduction, "compare_snapshots", side_effect=changed), self.assertRaisesRegex(
                 ValueError, "changed release input"):
             self.inspect()
 

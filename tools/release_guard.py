@@ -91,8 +91,10 @@ def inspect(plan, observations, evidence_path, before, after, packet, *, revisio
     matrix = configurations(source_bytes, inventory, expect_r0_plan, expect_packet)
     platform = bind(selected, revision, matrix)
     data = storage.read_regular(Path(packet).absolute(), native.MAX_PACKET, "R0 packet")
-    unrelated = reproduction.compare(verification.inspect_snapshot(before), verification.inspect_snapshot(after),
-                                     data, expect_plan=expect_r0_plan, expect_packet=expect_packet)
+    # This compares a profile before and after a change on the same host.
+    unrelated = reproduction.compare_snapshots(
+        verification.inspect_snapshot(before), verification.inspect_snapshot(after),
+        data, expect_plan=expect_r0_plan, expect_packet=expect_packet)
     require(coverage["qualification"] == unrelated["qualification"] == "INCONCLUSIVE"
             and coverage["diagnostic_only"] is True and unrelated["diagnostic_only"] is True,
             "unsupported release diagnostics")
