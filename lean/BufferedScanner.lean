@@ -1,6 +1,6 @@
 import BufferKernel
 import LinkedKernel
-import SequenceFrames
+import FrameLimit
 
 namespace BufferedScanner
 open FixedBuffer BufferProgram FieldSequence
@@ -106,6 +106,26 @@ theorem fixedBudget (p : Pipeline) (ok : accepts p = true) (b : State cap)
     limited slots depth (run p (Bool.and_eq_true_iff.mp ok).2 b xs depth first) :=
   congrArg _ (rejected_suffix p ok b xs ys filled depth first later)
 
+theorem firstBlocked (p : Pipeline) (ok : accepts p = true) (b : State cap)
+    (xs : List Byte) (depth slots : Nat) (incoming : LengthField.Bytes)
+    {f : Field}
+    (hit : (run p (Bool.and_eq_true_iff.mp ok).2 b xs depth incoming).bind
+      (fun r => FrameLimit.first depth slots r.fields) = some f) :
+    let view := visible (extend b xs).1
+    Genuine view f ∧ FrameLimit.need depth f = slots+1 ∧
+      slots+1 ≤ peak depth (parse depth view).fields := by
+  rw [(composition p ok b xs depth incoming).1] at hit
+  exact FrameLimit.location hit
+
+theorem fixedLocation (p : Pipeline) (ok : accepts p = true) (b : State cap)
+    (xs ys : List Byte) (filled : cap ≤ b.size + xs.length) (depth slots : Nat)
+    (first later : LengthField.Bytes) :
+    (run p (Bool.and_eq_true_iff.mp ok).2 b (xs ++ ys) depth later).bind
+      (fun r => FrameLimit.first depth slots r.fields) =
+    (run p (Bool.and_eq_true_iff.mp ok).2 b xs depth first).bind
+      (fun r => FrameLimit.first depth slots r.fields) := by
+  rw [rejected_suffix p ok b xs ys filled depth first later]
+
 structure Trials where
   clients : List Bool
   buffers : List BufferProgram.Program
@@ -118,7 +138,8 @@ open Lean
 run_cmd do
   for root in [``BufferedScanner.accepts, ``BufferedScanner.composition,
       ``BufferedScanner.fresh, ``BufferedScanner.rejected_suffix,
-      ``BufferedScanner.budget, ``BufferedScanner.fixedBudget] do
+      ``BufferedScanner.budget, ``BufferedScanner.fixedBudget,
+      ``BufferedScanner.firstBlocked, ``BufferedScanner.fixedLocation] do
     for ax in (← collectAxioms root) do
       if ax != ``propext then throwError "unexpected axiom {ax} in {root}"
 

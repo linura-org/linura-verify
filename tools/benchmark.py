@@ -244,10 +244,12 @@ def validate_run(record, *, live=True):
     cargo_offline.validate_records(cargo, cargo_offline.input_fingerprint(ROOT))
     from tools import owned_buffer
     owned_buffer.validate(observed)
-    from tools import owner_program
+    from tools import owner_move, owner_program
     owner_program.validate(observed)
-    from tools import guard_program
+    owner_move.validate(observed)
+    from tools import cleanup_adequacy, guard_program
     guard_program.validate(observed)
+    cleanup_adequacy.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
     from tools import buffer_adequacy
@@ -263,8 +265,9 @@ def validate_run(record, *, live=True):
     validate_parser(observed)
     from tools import slice_source
     slice_source.validate(observed)
-    from tools import sequence_frames
+    from tools import frame_limit, sequence_frames
     sequence_frames.validate(observed)
+    frame_limit.validate(observed)
     from tools import field_sequence
     field_sequence.validate(observed)
     from tools import result_patterns
@@ -317,8 +320,9 @@ def validate_run(record, *, live=True):
     proof_coverage.validate(observed)
     from tools import composition_coverage
     composition_coverage.validate(observed)
-    from tools import proof_nodes
+    from tools import proof_nodes, proof_scope
     proof_nodes.validate(observed)
+    proof_scope.validate(observed)
     validate_conformance(observed)
     from tools import i7
     i7.validate(observed)
@@ -335,6 +339,8 @@ def validate_run(record, *, live=True):
     require("a7.proofs" in observed and "a7.rust" in observed
             and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
+    from tools import a7
+    a7.validate(observed)
     from tools import fifo_cancellation
     fifo_cancellation.validate(observed)
     from tools import observed_cancellation
