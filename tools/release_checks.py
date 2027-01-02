@@ -2,7 +2,7 @@
 
 import json
 
-from examples.release_coverage import example
+from examples.release_coverage import example, synthetic_outputs
 from tools import evidence, native, release_coverage as coverage
 from tools.repository import require, unique_object
 
@@ -14,7 +14,8 @@ def cases():
     rows = data["rows"]
 
     def trial(items):
-        return coverage.project(controls, labels, dict(data, rows=items), data["plan"])
+        observations = dict(data, rows=items)
+        return coverage.bind_outputs(controls, labels, observations, synthetic_outputs(observations), data["plan"])
 
     yield "full", trial(rows[::-1]), True
     yield "empty", trial([]), False
