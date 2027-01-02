@@ -111,6 +111,30 @@ def compare(expected, actual):
         raise ValueError(f"G2 launch disagreement at byte {i - 3*SCALARS}")
 
 
+def mutations(source):
+    """Fixed, independently effective faults in the caller, outside mix."""
+    for name, old, new in (("rotate", b"index - local", b"0"),
+                           ("padding", b"unwrap_or(pad)", b"unwrap_or(0)"),
+                           ("flag", b"out[flag] = 0", b"out[flag] = 1"),
+                           ("spare", b"[3, 0, 0]", b"[0, 0, 0]")):
+        require(source.count(old) == 1, "ambiguous G2 caller control")
+        yield name, source.replace(old, new)
+
+
+def caller_controls(run, work, source, data):
+    expected = data["rust"]
+    start = 3 * SCALARS
+    for name, changed in mutations(source):
+        path = work / name
+        path.mkdir()
+        (path / "tiles.bin").write_bytes(data["tiles"])
+        lines = changed.decode("ascii").split("\n")
+        slow, fast = a1.rust_outputs(run, path, lines, len(expected))
+        require(slow == fast and len(slow) == len(expected) and slow[:start] == expected[:start]
+                and slow[start:] != expected[start:] and (path / "tiles.bin").read_bytes() == data["tiles"]
+                and (path / "__driver.rs").read_bytes() == changed, f"ineffective G2 caller control: {name}")
+
+
 def exercise(compiler, root, work, run):
     work.mkdir()
     inputs = sources(root)
@@ -135,6 +159,7 @@ def exercise(compiler, root, work, run):
         slow, fast = a1.rust_outputs(run, work, lines, len(expected))
         compare(expected, slow)
         compare(expected, fast)
+        caller_controls(run, work, inputs[RUST], data)
         require(path.read_bytes() == data["tiles"] and (work / "__driver.rs").read_bytes() == inputs[RUST],
                 "changed G2 Rust inputs")
     require(inputs == sources(native.ROOT), "changed G2 inputs")
