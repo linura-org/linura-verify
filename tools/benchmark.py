@@ -265,6 +265,8 @@ def validate_run(record, *, live=True):
     validate_parser(observed)
     from tools import slice_source
     slice_source.validate(observed)
+    from tools import field_demand
+    field_demand.validate(observed)
     from tools import frame_limit, sequence_frames
     sequence_frames.validate(observed)
     frame_limit.validate(observed)
@@ -284,12 +286,16 @@ def validate_run(record, *, live=True):
     linked_scanner.validate(observed)
     from tools import buffered_scanner
     buffered_scanner.validate(observed)
+    from tools import whole_append
+    whole_append.validate(observed)
     from tools import helper_lifetime
     helper_lifetime.validate(observed)
     from tools import mutable_checks
     mutable_checks.validate(observed)
     from tools import pair_program
     pair_program.validate(observed)
+    from tools import span_copy
+    span_copy.validate(observed)
     from tools import mutable_lifetime
     mutable_lifetime.validate(observed)
     from tools import shared_views

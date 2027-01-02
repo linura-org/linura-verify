@@ -34,6 +34,13 @@ class Maintenance(unittest.TestCase):
         details, claims, controls = self.simulate(self.consume)
         h4.validate_trace(details, self.pins)
         self.assertEqual((len(claims), len(controls)), (11, 22))
+        for claim in claims:
+            for table, ranks in (("current", "after"), ("prior", "before")):
+                self.assertEqual([row["key"] for row in claim[table]], [key for key, _ in claim[ranks]])
+                depth = dict(claim[ranks])
+                for row in claim[table]:
+                    self.assertEqual(depth[row["key"]], max(
+                        (depth[p] + 1 for _, p in row["imports"]), default=0))
         rows = {r["case"]: r for r in details["history"]}
         self.assertEqual(len(rows), 12)
         full = ["model", "repair"]

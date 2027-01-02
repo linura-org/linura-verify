@@ -1,4 +1,4 @@
-import BufferKernel
+import WholeAppend
 import LinkedKernel
 import FrameLimit
 
@@ -126,6 +126,45 @@ theorem fixedLocation (p : Pipeline) (ok : accepts p = true) (b : State cap)
       (fun r => FrameLimit.first depth slots r.fields) := by
   rw [rejected_suffix p ok b xs ys filled depth first later]
 
+-- Whole-batch mode scans exactly the post-operation view. A refusal
+-- leaves the caller's prior storage and its entire scanner report intact.
+def appendAndScan (p : Pipeline) (checked : LinkedScanner.accepts p.parser = true)
+    (caller : WholeAppend.Caller) (b : State cap) (xs : List Byte)
+    (depth : Nat) (incoming : LengthField.Bytes) : Option (Bool × State cap × Report) := do
+  let receipt ← WholeAppend.applyBatch p.buffer caller b xs
+  let report ← run p checked receipt.2 [] depth incoming
+  return (receipt.1, receipt.2, report)
+
+theorem refusedBatch (p : Pipeline) (ok : accepts p = true)
+    (caller : WholeAppend.Caller) (approved : WholeAppend.accepts p.buffer caller = true)
+    (b : State cap) (xs : List Byte) (depth : Nat) (incoming : LengthField.Bytes)
+    (over : cap < b.size + xs.length) :
+    appendAndScan p (Bool.and_eq_true_iff.mp ok).2 caller b xs depth incoming =
+      some (false, b, parse depth (visible b)) := by
+  rw [appendAndScan, WholeAppend.refused _ _ approved _ _ over]
+  change ((run p _ b [] depth incoming).bind fun r => some (false, b, r)) = _
+  rw [(composition p ok b [] depth incoming).1]
+  rfl
+
+theorem completeBatch (p : Pipeline) (ok : accepts p = true)
+    (caller : WholeAppend.Caller) (approved : WholeAppend.accepts p.buffer caller = true)
+    (b : State cap) (xs : List Byte) (depth : Nat) (incoming : LengthField.Bytes)
+    (fits : b.size + xs.length ≤ cap) :
+    let after := (extend b xs).1
+    let report := parse depth (visible after)
+    appendAndScan p (Bool.and_eq_true_iff.mp ok).2 caller b xs depth incoming =
+      some (true, after, report) ∧ after.size = b.size + xs.length ∧
+    Correct depth 0 (visible after) report ∧ (∀ f ∈ report.fields, Genuine (visible after) f) ∧
+    (extend b xs).2 + report.work ≤ 3 * xs.length + (after.size * 8 + 1) := by
+  obtain ⟨step, size, _⟩ := WholeAppend.commit _ _ approved _ _ fits
+  obtain ⟨_, _, grammar, views, cost⟩ := composition p ok b xs depth incoming
+  refine ⟨?_, size, grammar, views, cost⟩
+  rw [appendAndScan, step]
+  change ((run p _ (extend b xs).1 [] depth incoming).bind fun r =>
+    some (true, (extend b xs).1, r)) = _
+  rw [(composition p ok (extend b xs).1 [] depth incoming).1]
+  rfl
+
 structure Trials where
   clients : List Bool
   buffers : List BufferProgram.Program
@@ -139,7 +178,8 @@ run_cmd do
   for root in [``BufferedScanner.accepts, ``BufferedScanner.composition,
       ``BufferedScanner.fresh, ``BufferedScanner.rejected_suffix,
       ``BufferedScanner.budget, ``BufferedScanner.fixedBudget,
-      ``BufferedScanner.firstBlocked, ``BufferedScanner.fixedLocation] do
+      ``BufferedScanner.firstBlocked, ``BufferedScanner.fixedLocation,
+      ``BufferedScanner.refusedBatch, ``BufferedScanner.completeBatch] do
     for ax in (← collectAxioms root) do
       if ax != ``propext then throwError "unexpected axiom {ax} in {root}"
 

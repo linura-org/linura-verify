@@ -60,7 +60,7 @@ The [J15 experiment](docs/decisions/0075-trust-refinement.md) treats the propose
 
 For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the active policy directory, operator-selected identities and clock separately from stored evidence. Keep the checkout and toolchain stable during evaluation. Only the consumer may activate policy. Never restore trust from a candidate bundle. Loss or rollback of the trusted host requires independent recovery.
 
-Treat [J17 historical trust paths](docs/decisions/0068-trust-paths.md) as diagnostic. Matching plan and checker references cannot authenticate a supplied policy or establish that its validity window is current. The Q14 byte-bound replacement runs only on disposable clients. It leaves the approved registry and public replay requirements intact.
+Treat [J17 historical trust paths](docs/decisions/0068-trust-paths.md) as diagnostic. Matching plan and checker references cannot authenticate a supplied policy or establish that its validity window is current. The Q14 byte-bound replacement runs only on disposable clients. [J18 depth checks](docs/decisions/0164-replay-depth.md) include all submitted declarations, even those unreachable from edits. Retain the Python cycle check and review extraction separately. It leaves the approved registry and public replay requirements intact.
 
 The [I13 invalidation experiment](docs/decisions/0092-incremental-invalidation.md) reads pinned Git objects as data. Use a trusted installation, local object database and private state directory. The worker compiles source under resource limits without loading candidate bytecode. A disagreement quarantines this diagnostic and cannot override full verification.
 
@@ -76,7 +76,7 @@ The [B2 buffer checks](docs/decisions/0041-fixed-buffer.md) run only the reviewe
 
 The [B6 and B7 foreign-call experiment](docs/decisions/0078-buffer-abi.md) relies on a unique unmangled symbol and matching by-value C and Rust declarations. Build only the reviewed pair in fresh directories. The [B7 callback](docs/decisions/0158-buffer-callback.md) requires its own unique symbol and a null or live, exactly typed function pointer from the closed C caller. It must return normally on the calling thread, retain no pointer and reenter only the original read operation. Never link or execute bad layouts or incompatible callback declarations. Trust the bundled compiler and linker, GNU host startup objects, runtime libraries and loader for this diagnostic.
 
-The [A8 and A13 binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.
+The [A8 and A13 binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. The [prefix caller](docs/decisions/0162-field-demand.md) requires unchanged earlier bytes. Recompute the field after a buffer change. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.
 
 The [D6 continuation diagnostic](docs/decisions/0081-sequence-frames.md) counts suspended suffixes. A sufficient budget can still return a parse fault. A smaller budget can mask that fault. Treat capacity exhaustion separately and never infer physical memory limits from the count. The [bounded receiver](docs/decisions/0159-bounded-receiver.md) reports that exhaustion before checking packet validity. Derive payload views only from the current traversal and require an exact packet match before publication. [Check exact record length](docs/decisions/0165-decoder-work.md) against that traversal before allocating decoded packet descriptors. A matching length alone gives no authority.
 
@@ -84,9 +84,11 @@ The [A14 sequence parser](docs/decisions/0055-field-sequences.md) confines each 
 
 The [A11 scoped reborrow model](docs/decisions/0082-span-reborrow.md) assumes a single path created through checked transitions. Never substitute owner bounds for the current parent bounds or use flat release to bypass child-first returns.
 
+For the [B2 whole-batch caller](docs/decisions/0163-whole-append.md), check the remaining-space guard and order of writes. A false result alone cannot establish that the buffer is unchanged. Check the subsequent scanner view and retry. The claim assumes exclusive access and normal return.
+
 The [A9 shared view experiment](docs/decisions/0044-shared-views.md) executes two reviewed Rust units and compiles local lifetime controls. Review the owner identity and non-reuse assumptions separately from the native compiler diagnostics. Loan serials have no authorization role.
 
-Use only guarded acquisition for [A10 mutable leases](docs/decisions/0084-mutable-references.md). Direct shared acquisition permits overlap. Keep the in-process issued handles within one history. Neither the state digest nor a matching serial can authenticate a handle or authorize an external operation.
+Use only guarded acquisition for [A10 mutable leases](docs/decisions/0084-mutable-references.md). Direct shared acquisition permits overlap. Keep the in-process issued handles within one history. The [copy caller](docs/decisions/0160-span-copy.md) assumes the sole current owner, both exact grants and normal completion. Partial grants cannot authorize a write. Neither the state digest nor a matching serial can authenticate a handle or authorize an external operation.
 
 The [D5 allocation harness](docs/decisions/0060-buffer-allocation.md) uses an unsafe Rust allocator wrapper only in its diagnostic process. Review delegation to the system allocator, the caller unwind and the safe control edits before running it. Keep third-party code out of the process. A zero count cannot establish safety, allocation freedom on other builds or admission.
 
@@ -184,7 +186,7 @@ For S4.2, keep qualification cases Q01â€“Q21 distinct from validation gates V1â€
 
 ### Platform and device assumptions
 
-The [G2 byte stencil](docs/decisions/0080-gather-numerics.md) assumes a completed G1 gather. A wrapping result can hide either checked overflow. Keep the fault stage, active slot and launch verdict distinct. The Rust fixture observes CPU arithmetic only.
+The [G2 byte stencil](docs/decisions/0080-gather-numerics.md) assumes a completed G1 gather. A wrapping result can hide either checked overflow. Keep the fault stage, active slot and launch verdict distinct. The Rust fixture observes CPU arithmetic only. Review [F9 caller selection](docs/decisions/0161-tiled-gather.md), tile rotation and padding independently of scalar arithmetic. Withhold the entire observation if a reached leaf becomes unavailable.
 
 The [G1 workgroup model](docs/decisions/0054-workgroup.md) runs only synthetic launch schedules on the CPU. Keep the memory model, disjoint storage and launch limits explicit. A successful schedule gives no authority to load code, allocate device memory or dispatch a hardware kernel.
 
