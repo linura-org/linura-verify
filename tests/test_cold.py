@@ -19,6 +19,9 @@ from tools import artifact_equivalence, benchmark, cold, evidence, native, stora
 
 
 def details(name):
+    if name == "j12.cold":
+        from tools import cold_selection
+        return cold_selection.scope("a" * 64, cold_selection.contract(cold_selection.inputs(native.ROOT)))
     if name == "i4.matrix":
         return dict(entries=5)
     if name == "i5.history":
@@ -183,7 +186,7 @@ class Consumers(unittest.TestCase):
 
         first = exercise(1, False, self.root / "serial")
         self.assertEqual([r[0] for r in first], [
-            "m0.cold", "r0.cold", *cold.PREPARE, *cold.JOBS["recovery"], "i4.matrix", "i5.history",
+            "m0.cold", "j12.cold", "r0.cold", *cold.PREPARE, *cold.JOBS["recovery"], "i4.matrix", "i5.history",
             "r0.qualification", "r0.invalidation", "r0.refutation"])
         self.assertEqual(len(set(r[0] for r in first)), len(first))
         for busy in (False, "memory", "io"):
@@ -230,7 +233,7 @@ class Consumers(unittest.TestCase):
             wrong[names.index(name)]["details"]["plan"] = "0" * 64
             with self.assertRaises(ValueError):
                 cold.validate(wrong)
-        for name in ("s0.transport", "s0.compare", "s4.reproduction", "i4.matrix", "i5.history"):
+        for name in ("s0.transport", "s0.compare", "s4.reproduction", "i4.matrix", "i5.history", "j12.cold"):
             for key in details(name):
                 wrong = [measurement(label) for label in names]
                 wrong[names.index(name)]["details"][key] = True

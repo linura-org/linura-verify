@@ -84,6 +84,16 @@ def probes(records):
             yield f"{kind}-{label}", dict(role=role, raw=list(raw)), expected
 
 
+def request_intent(request):
+    """Only the consumer's variable fields. Lean supplies the fixed v1 literals."""
+    result = dict(entry=request["entry"], profile=request["profile"])
+    for field in ("contract", "model", "policy", "semantics", "trust", "source", "mapping"):
+        result[field] = literal(request[field]) if field in request else None
+    result["targets"] = [dict(target=t["target"], configuration=literal(t["configuration"]))
+                         for t in request["targets"]]
+    return result
+
+
 def literal(ref):
     return dict(ref, sha256=list(ref["sha256"].encode("ascii")))
 

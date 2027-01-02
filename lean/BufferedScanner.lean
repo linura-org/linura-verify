@@ -165,6 +165,84 @@ theorem completeBatch (p : Pipeline) (ok : accepts p = true)
   rw [(composition p ok (extend b xs).1 [] depth incoming).1]
   rfl
 
+-- J12 constructs this ordered set on the consumer side. Replaying a
+-- structurally sound parser with just a weaker subset must still fail.
+inductive Goal where
+  | storage | decoder | nested | filled | continuations
+  deriving Lean.FromJson, DecidableEq
+
+def requiredGoals : List Goal := [.storage, .decoder, .nested, .filled, .continuations]
+
+structure Selection where
+  buffer : BufferProgram.Program
+  decoder : SliceProgram.Program
+  scanner : SequenceProgram.Program
+  published : Bool
+  goals : List Goal
+  deriving Lean.FromJson
+
+def Selection.program (s : Selection) : Pipeline :=
+  ⟨s.buffer, ⟨s.decoder, s.scanner⟩, s.published⟩
+
+def selected (s : Selection) : Bool :=
+  decide (s.goals = requiredGoals) && accepts s.program
+
+theorem exactSelection (s : Selection) :
+    selected s = true ↔ s.goals = requiredGoals ∧ accepts s.program = true := by
+  simp [selected]
+
+-- Bind the selected names to their actual propositions. The parser sees
+-- the state after all attempted pushes. Errors retain the entire report.
+def obligation (p : Pipeline) (checked : LinkedScanner.accepts p.parser = true) : Goal → Prop
+  | .storage => ∀ {n : Nat} (b : State n) (i : Nat) (x : Byte),
+      create n p.buffer = some (empty n (0 : Byte)) ∧
+      prefixAt b (position b p.buffer.stop) = some (visible b) ∧
+      inspect p.buffer b i = some (get b i).value ∧
+      attempt p.buffer b x = some ((push b x).buffer, (push b x).rejected)
+  | .decoder => ∀ (input : LengthField.Bytes),
+      LinkedScanner.decoder p.parser.provider (Bool.and_eq_true_iff.mp checked).1 input =
+        LengthField.parse input
+  | .nested => ∀ {n : Nat} (b : State n) (xs : List Byte) (depth : Nat) (incoming : LengthField.Bytes),
+      let view := visible (extend b xs).1
+      let report := parse depth view
+      run p checked b xs depth incoming = some report ∧
+      view.size = min n (b.size + xs.length) ∧
+      Correct depth 0 view report ∧
+      (∀ f ∈ report.fields, Genuine view f) ∧
+      (extend b xs).2 + report.work ≤ 3 * xs.length + (view.size * 8 + 1)
+  | .filled => ∀ {n : Nat} (b : State n) (xs ys : List Byte), n ≤ b.size + xs.length →
+      ∀ (depth : Nat) (first later : LengthField.Bytes),
+      run p checked b (xs ++ ys) depth later = run p checked b xs depth first
+  | .continuations => ∀ {n : Nat} (b : State n) (xs : List Byte) (depth slots : Nat)
+        (incoming : LengthField.Bytes),
+      let view := visible (extend b xs).1
+      let report := parse depth view
+      let result := run p checked b xs depth incoming
+      let required := peak depth report.fields
+      (limited slots depth result = some report ↔
+        Bounded slots depth 0 view report.fields report.cursor report.fault) ∧
+      (limited slots depth result = none ↔ slots < required) ∧
+      required ≤ min depth (min n (b.size + xs.length) / 2)
+
+theorem discharge (s : Selection) (ok : selected s = true) :
+    let p := s.program
+    ∃ checked : LinkedScanner.accepts p.parser = true,
+      s.goals = requiredGoals ∧ ∀ g, obligation p checked g := by
+  obtain ⟨goals, valid⟩ := (exactSelection s).mp ok
+  have hp := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).2
+  have hc := (Bool.and_eq_true_iff.mp valid).2
+  refine ⟨hc, goals, ?_⟩
+  intro g
+  cases g with
+  | storage =>
+    intro n b i x
+    obtain ⟨new, view, read⟩ := access _ hp b i
+    exact ⟨new, view, read, transition _ hp b x⟩
+  | decoder => exact LinkedScanner.decoder_correct _ (Bool.and_eq_true_iff.mp hc).1
+  | nested => exact fun b xs depth input => composition _ valid b xs depth input
+  | filled => exact fun b xs ys h depth a z => rejected_suffix _ valid b xs ys h depth a z
+  | continuations => exact fun b xs depth slots input => budget _ valid b xs depth slots input
+
 structure Trials where
   clients : List Bool
   buffers : List BufferProgram.Program
@@ -179,11 +257,18 @@ run_cmd do
       ``BufferedScanner.fresh, ``BufferedScanner.rejected_suffix,
       ``BufferedScanner.budget, ``BufferedScanner.fixedBudget,
       ``BufferedScanner.firstBlocked, ``BufferedScanner.fixedLocation,
-      ``BufferedScanner.refusedBatch, ``BufferedScanner.completeBatch] do
+      ``BufferedScanner.refusedBatch, ``BufferedScanner.completeBatch,
+      ``BufferedScanner.exactSelection, ``BufferedScanner.discharge] do
     for ax in (← collectAxioms root) do
       if ax != ``propext then throwError "unexpected axiom {ax} in {root}"
 
-def main : IO Unit := do
+def main (args : List String) : IO Unit := do
+  if args == ["selection"] then
+    let data ← IO.FS.readFile "selection.json"
+    let items ← IO.ofExcept (Json.parse data >>= (fromJson? (α := List BufferedScanner.Selection)))
+    IO.println (toJson (items.map BufferedScanner.selected)).compress
+    return
+  unless args.isEmpty do throw (IO.userError "unexpected scanner arguments")
   let data ← IO.FS.readFile "pipeline.json"
   let trials ← IO.ofExcept (Json.parse data >>= (fromJson? (α := BufferedScanner.Trials)))
   let matrix := trials.clients.map fun published =>

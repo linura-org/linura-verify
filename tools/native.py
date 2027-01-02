@@ -39,6 +39,23 @@ SOURCE_INPUTS = (*SOURCE_CHECKER, "contracts/claims.json", *(f"contracts/{name}"
                  *(f"lean/{m}.lean" for m in SOURCE_MODULES),
                  *(f"crates/{PACKAGE}/src/{entry}.rs" for entry in ENTRIES))
 CONSUMER_INPUTS = (*DRIVER_INPUTS, *SOURCE_INPUTS, *(f"lean/{m}.lean" for m in CONSUMER))
+# J12 has its own cold consumer boundary. The assurance coordinator and
+# producer-side comparison code are never staged in this tree.
+J12_LEAN_MODULES = ("Admission", "Reference", "RecordBinding", "RequestBinding",
+                    "RecordIdentity", "ObjectResolution", "ObjectClosure", "ObjectReader",
+                    "StatementBinding", "StatementConstruction", "StatementConstructionTests")
+J12_SCANNER = ("SliceBounds", "LengthField", "FixedBuffer", "BufferKernel", "WholeAppend",
+               "FieldSequence", "SequenceFrames", "FrameLimit", "SliceKernel", "SequenceKernel",
+               "LinkedKernel", "BufferedScanner")
+J12_RUST = ("profiles/parser/field.rs", "profiles/parser/sequence.rs",
+            "profiles/buffer/fixed.rs", "profiles/buffered/input.rs")
+J12_CONSUMER_INPUTS = (
+    "lean-toolchain", "tools/lean-linux.sha256", "rust-toolchain.toml",
+    *J12_RUST,
+    *(f"lean/{m}.lean" for m in (*J12_LEAN_MODULES, *J12_SCANNER)),
+    *(f"contracts/{name}" for name in SOURCE_CONTRACTS),
+    *(f"crates/{PACKAGE}/src/{entry}.rs" for entry in ENTRIES),
+)
 PACKET = ROOT / "target" / "m0-proof-terms.json"
 
 
@@ -442,8 +459,8 @@ def lean_tools(compiler, source, work):
         run_tool([sys.executable, "-I", "-B", ROOT / "tools/isolate.py", compiler, module],
                  env=env, cwd=work, limit=65536, capture_errors=True, timeout=timeout)
 
-    def execute(module, *, cwd=source, limit=None):
-        return run_tool([*flags, "--run", module], env=env, cwd=cwd, limit=limit)
+    def execute(module, *, cwd=source, limit=None, args=()):
+        return run_tool([*flags, "--run", module, *args], env=env, cwd=cwd, limit=limit)
 
     return stage, build, isolated, execute
 

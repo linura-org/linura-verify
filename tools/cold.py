@@ -24,6 +24,7 @@ from tools.repository import require
 # store. The other workers have no writable directory or compiler in common.
 JOBS = {
     "model": ("m0.cold",),
+    "j12": ("j12.cold",),
     "source": ("r0.cold",),
     "recovery": ("r0.stored", "s0.compare", "s4.reproduction", "r0.migrate", "r0.evaluate",
                  "r0.deny.plan_mismatch", "r0.deny.invalid_input_or_evidence", "r0.deny.stale_receipt",
@@ -35,7 +36,7 @@ JOBS = {
     "refutation": ("r0.refutation",),
 }
 PREPARE = ("r0.standalone_plan", "r0.plan", "r0.direct_store", "s0.transport")
-SECONDS = dict(model=20, source=26, recovery=80, matrix=24, history=80, qualification=27, invalidation=27, refutation=26)
+SECONDS = dict(model=20, j12=30, source=26, recovery=80, matrix=24, history=80, qualification=27, invalidation=27, refutation=26)
 # Per simultaneous extraction, include the pinned runtime and scratch.
 # A sealed archive occupies memory only until tar exits. A shortfall never removes a job or changes its checks.
 EXTRACTION = 2816 << 20
@@ -225,7 +226,29 @@ def refute(root, env, plans):
         raise ValueError("wrong required result passed source replay")
 
 
+def j12_consumer(root, plans, expected):
+    """Run the same cold comparison in the worker and the independent command."""
+    from tools import cold_selection
+
+    require(not root.exists() and not root.is_symlink(), "existing J12 consumer directory")
+    # Reject oversized inputs before creating a partial consumer tree.
+    files = cold_selection.inputs(native.ROOT)
+    root.mkdir()
+    for name, data in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    require(all(not (root / name).exists() for name in ABSENT), "unexpected J12 producer input")
+    return cold_selection.consume(root, plans, expected)
+
+
 def run_job(name, root, trial):
+    if name == "j12":
+        from tools import cold_selection
+        with phase("j12.cold") as details:
+            expected = evidence.canonical(cold_selection.plan(native.ROOT, trial.plans))
+            details.update(j12_consumer(root, trial.plans, expected))
+        return
     if name != "recovery":
         inputs(root, model=name == "model")
     env = environment(root, model=name == "model")
@@ -303,7 +326,11 @@ def io_busy():
 
 
 def ordered(measured):
-    order = ("model", "source", "prepare", *tuple(JOBS)[2:])
+    order = []
+    for name in JOBS:
+        order.append(name)
+        if name == "source":
+            order.append("prepare")
     return [row for name in order if name in measured for row in measured[name]]
 
 
@@ -322,6 +349,12 @@ def validate(rows):
     linked(scope, ("m0.cold", *reports), digests=("packet",), counts=("proof_bytes",))
     linked(scope, ("r0.direct_store", "r0.stored"), counts=("manifest_bytes",))
     linked(scope, ("r0.plan", *reports), counts=("entries", "goals"))
+    from tools import cold_selection
+    linked(scope, ("r0.plan", "j12.cold"), digests=("plan",), counts=("entries",))
+    scanner = cold_selection.contract(cold_selection.inputs(native.ROOT))
+    expected_j12 = cold_selection.scope(scope["r0.plan"]["plan"], scanner)
+    require(benchmark.comparable(scope["j12.cold"]) == benchmark.comparable(expected_j12),
+            "incomplete cold construction evidence")
     portable_checks.validate(scope)
     linked(scope, ("r0.direct_store", "s4.reproduction"), digests=("plan", "packet"), counts=("entries",))
     require(benchmark.comparable(scope["i4.matrix"]) == benchmark.comparable(dict(entries=5))
@@ -453,7 +486,25 @@ def compare():
                     diagnostic_only=True, os_cache="uncontrolled")
 
 
+def command(args):
+    from tools import cold_selection
+
+    if args == ["--compare"]:
+        print("Cold comparison " + json.dumps(compare(), sort_keys=True))
+    elif args == ["--j12-plan"]:
+        plans = verification.plan()["plans"]
+        sys.stdout.buffer.write(evidence.canonical(cold_selection.plan(native.ROOT, plans)))
+    elif len(args) == 2 and args[0] == "--j12-replay":
+        path = Path(args[1])
+        selection = cold_selection.inspect(path)
+        plans = verification.plan()["plans"]
+        with TemporaryDirectory(prefix="linura-j12-") as work:
+            result = j12_consumer(Path(work).resolve() / "consumer", plans, selection)
+        require(cold_selection.inspect(path) == selection, "changed J12 selection")
+        sys.stdout.buffer.write(evidence.canonical(dict(diagnostic_only=True, **result)))
+    else:
+        sys.exit("Usage: python3 -IB tools/cold.py --compare | --j12-plan | --j12-replay FILE")
+
+
 if __name__ == "__main__":
-    if sys.argv[1:] != ["--compare"]:
-        sys.exit("Usage: python3 -I -B tools/cold.py --compare")
-    print("Cold comparison " + json.dumps(compare(), sort_keys=True))
+    command(sys.argv[1:])

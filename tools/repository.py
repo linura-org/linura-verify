@@ -259,6 +259,7 @@ def doctor(*, replay_only=False):
                  "tools/linked_scanner.py", "tests/test_linked_scanner.py",
                  "profiles/ingest/feed.rs", "profiles/ingest/replay.rs", "lean/Ingest.lean",
                  "tools/ingest.py", "tests/test_ingest.py",
+                 "tools/cold_selection.py", "tests/test_cold_selection.py",
                  "lean/BufferKernel.lean", "lean/LinkedKernel.lean", "lean/BufferedScanner.lean",
                  "tools/buffered_scanner.py", "tests/test_buffered_scanner.py",
                  "profiles/buffered/input.rs", "profiles/buffered/replay.rs",

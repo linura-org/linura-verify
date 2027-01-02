@@ -17,7 +17,7 @@ source of structured timing data. Repository checks precede the native sample.
 | 5 | Compiler lowering and composition | Keep embedded F1–F3 with their original source checks. F4 waits for the A1 chain, then F5 can use the same files. |
 | 6 | Admission, policy and trust verification | I4 runs independently. Release coverage waits for J1 in the assurance workspace. |
 | 7 | Parser, buffer, concurrency and persistence experiments | Separate jobs for each independent profile, including queue, FIFO, grid, meter and prefix log. |
-| 8 | Independent replay, recovery and integration checks | Join all workers before H1 and Q14. Release the entire build before [eight independent cold jobs](decisions/0101-cold-consumers.md). Keep the original-store recovery chain together. |
+| 8 | Independent replay, recovery and integration checks | Join all workers before H1 and Q14. Release the entire build before [eight original cold jobs](decisions/0101-cold-consumers.md) and [J12 cold selection](decisions/0168-cold-selection.md). Keep the original-store recovery chain together. |
 
 The [three meter jobs](decisions/0149-meter-isolation.md) read the same
 staged arithmetic. Each writes its Rust inputs only in its own compiler
