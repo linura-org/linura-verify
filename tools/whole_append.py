@@ -199,6 +199,8 @@ def exercise(files, pipeline, matrix, builds, base, work, stage, execute, run):
                     "changed whole-append fixture")
         check()
         require(materials() == inputs and pipe.current() == base, "changed whole-append scope")
+    from tools import frame_transfer
+    frame_transfer.exercise(scope, work, stage, execute, run)
 
 
 def current():
@@ -212,3 +214,4 @@ def validate(observed):
     scope, base = current()
     require(canonical(observed.get(PHASE)) == canonical(scope)
             and canonical(observed.get(pipe.PHASE)) == canonical(base), "stale whole-append evidence")
+    return scope

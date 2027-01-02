@@ -261,6 +261,8 @@ def doctor(*, replay_only=False):
                  "profiles/whole_append/append.rs", "profiles/whole_append/scan.rs",
                  "lean/WholeAppend.lean", "lean/WholeAppendTests.lean",
                  "tools/whole_append.py", "tests/test_whole_append.py",
+                 "profiles/frame_transfer/transfer.rs", "profiles/frame_transfer/driver.rs",
+                 "lean/FrameTransfer.lean", "tools/frame_transfer.py", "tests/test_frame_transfer.py",
                  "lean/SequenceProgram.lean", "tools/sequence_program.py", "tests/test_sequence_program.py",
                  "profiles/parser/sequence.rs", "profiles/parser/repeated.rs", "tests/test_field_sequence.py",
                  "lean/ResultPatterns.lean", "tools/result_patterns.py", "tests/test_result_patterns.py",
