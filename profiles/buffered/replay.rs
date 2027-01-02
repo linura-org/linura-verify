@@ -35,6 +35,17 @@ fn scan<const N: usize>(depth: u8, bytes: &[u8], out: &mut Vec<u8>) {
     if exact.peak != 0 {
         assert_eq!(bounded::parse(input, depth, exact.peak - 1), None);
     }
+    for slots in 0..exact.peak {
+        let point = bounded::diagnose(input, depth, slots).unwrap_err();
+        let first = report
+            .fields
+            .iter()
+            .find(|f| f.depth != 0 && usize::from(depth - f.depth) == slots)
+            .unwrap();
+        assert_eq!(point.offset, first.offset);
+        assert_eq!(point.depth, first.depth);
+        assert_eq!(point.required, slots + 1);
+    }
     assert_eq!(report.fields.len(), exact.fields.len());
     for (f, recorded) in report.fields.into_iter().zip(exact.fields) {
         assert_eq!((f.offset, f.payload.len(), f.depth), recorded);

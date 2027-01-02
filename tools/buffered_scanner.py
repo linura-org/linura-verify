@@ -119,7 +119,7 @@ def prepare(files, packet, decisions, links):
     builds = {"published": (codes[0], selector), "attempted": (codes[0], other),
               "spare": (codes[5], selector), "overwrite": (overwrite, selector)}
     inputs = {path: (native.ROOT / path).read_bytes() for path in
-              ("lean/BufferedScanner.lean", "tools/buffered_scanner.py")}
+              ("lean/BufferedScanner.lean", "lean/FrameLimit.lean", "tools/buffered_scanner.py")}
     frames = sequence_frames.sources(native.ROOT)
     require(files["field.rs"] == frames["field.rs"], "detached frame decoder")
     inputs.update(frames=canonical(replay.identity(frames)), request=request, expected=expected, cases=data, buffer=canonical(projection),
@@ -139,10 +139,12 @@ def exercise(files, packet, decisions, links, work, stage, build, execute, run):
         build("FixedBuffer")
         build("BufferKernel")
         build("SequenceFrames")
+        build("FrameLimit")
         path = work / "pipeline.json"
         path.write_bytes(request)
         module = stage("BufferedScanner")
-        for unit in (module, "FixedBuffer.lean", "BufferKernel.lean", "LinkedKernel.lean", "SequenceFrames.lean"):
+        for unit in (module, "FixedBuffer.lean", "BufferKernel.lean", "LinkedKernel.lean",
+                     "SequenceFrames.lean", "FrameLimit.lean"):
             require((work / unit).read_bytes() == (native.ROOT / "lean" / unit).read_bytes(),
                     "changed buffered scanner proof")
         result = execute(module, cwd=work, limit=len(expected))
