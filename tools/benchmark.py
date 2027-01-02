@@ -288,7 +288,9 @@ def validate_run(record, *, live=True):
     from tools import buffered_scanner
     buffered_scanner.validate(observed)
     from tools import whole_append
-    whole_append.validate(observed)
+    from tools import frame_transfer
+    whole = whole_append.validate(observed)
+    frame_transfer.validate(observed, whole)
     from tools import helper_lifetime
     helper_lifetime.validate(observed)
     from tools import mutable_checks
