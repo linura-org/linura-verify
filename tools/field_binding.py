@@ -4,13 +4,13 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools import a1, a4, field_sequence as scan, native, replay
+from tools import a1, a4, field_sequence as scan, limited_binding, native, replay
 from tools.benchmark import phase
 from tools.evidence import canonical
 from tools.repository import require
 
 PHASE = "sequence.payloads"
-APPROVED = "b741b06d5fb84b779d7f95b36bdb943e4a5bd2c42795cb15f898ba370e76a44f"
+APPROVED = "d3f08fd2810f7e32febfee718dd96f2fcd1cfd40a8bf3a4076fcae36caf3f5da"
 GUARDS = {
     "count": b"observed.fields.len() == report.fields.len()",
     "depth": b"got.depth == view.depth",
@@ -98,9 +98,15 @@ def corpus():
     return bytes(transcript), bytes(packed), bytes(lean), list(map(bytes, outputs)), counts
 
 
-def prepare(files, reports, data, transcript):
+def crate_sources():
     crate = a4.read_crate(native.ROOT / "profiles/field_wire")
-    require(crate.keys() == {"receiver.rs", "packet.rs", "binding.rs", "borrow.rs"}, "changed wire crate")
+    require(crate.keys() == {"receiver.rs", "packet.rs", "binding.rs", "borrow.rs", "limited.rs", "within.rs"},
+            "changed wire crate")
+    return crate
+
+
+def prepare(files, reports, data, transcript):
+    crate = crate_sources()
     variants = programs(crate["binding.rs"])
     requested = canonical([project(code) for code in variants])
     original, packet, lean, outputs, counts = corpus()
@@ -114,7 +120,12 @@ def prepare(files, reports, data, transcript):
     for index, (code, answer) in enumerate(zip(variants, outputs, strict=True)):
         units[f"checker-{index}"] = code
         units[f"answer-{index}"] = answer
-    scope = dict(subject=reports["subject"], reports=reports["projection"],
+    limited, budget = limited_binding.prepare(crate, sources, probes)
+    require(not limited.keys() & units.keys(), "duplicate payload identity")
+    units.update(limited)
+    units["expected"] += limited["decisions"]
+    require(len(units["expected"]) <= native.MAX_PACKET, "oversize bounded payload model")
+    scope = dict(subject=reports["subject"], reports=reports["projection"], limited=budget,
                  projection=replay.identity(units), **counts)
     return scope, units, sources, variants, outputs
 
@@ -130,6 +141,8 @@ def exercise(files, reports, data, transcript, work, stage, execute, run):
         require(execute(module, cwd=work, limit=len(expected)) == expected, "Lean payload disagreement")
         staged.update({"sequences.bin": data, module: units["lean/" + module],
                        "FieldWireKernel.lean": units["lean/FieldWireKernel.lean"]})
+        for name in ("FrameLimit.lean", "SequenceFrames.lean"):
+            staged[name] = units["lean/" + name]
         require(all((work / name).read_bytes() == raw for name, raw in staged.items()), "changed payload replay")
         with TemporaryDirectory(dir=work) as directory:
             rust = Path(directory)
@@ -147,6 +160,7 @@ def exercise(files, reports, data, transcript, work, stage, execute, run):
                 staged_rust = dict(sources, **{"binding.rs": code, "__driver.rs": units["driver"]})
                 require(all((rust / name).read_bytes() == raw for name, raw in staged_rust.items()),
                         "changed payload checker inputs")
+        limited_binding.exercise(scope, units, sources, work, run)
         require(prepare(files, reports, data, transcript)[0] == scope, "changed payload subject")
         details.update(scope)
     print("Current payload binding", scope, flush=True)

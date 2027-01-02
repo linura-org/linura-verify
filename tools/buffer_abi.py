@@ -4,14 +4,20 @@ from collections import Counter
 from hashlib import sha256
 import subprocess
 
-from tools import fixed_buffer, native, replay, storage, trust
+from tools import buffer_source_map, fixed_buffer, native, replay, storage
 from tools.benchmark import comparable, phase
 from tools.evidence import canonical
 from tools.repository import require
 
-MODEL = (*fixed_buffer.MODEL[:-1], "BufferAbi", "BufferAbiTests")
+MODEL = (*fixed_buffer.MODEL[:-1], "BufferAbi", "BufferCallback", "BufferAbiTests")
 PHASES = ("abi.model", "abi.calls", "abi.controls")
 FILES = ("caller.c", "export.rs", "contract.rs")
+GUARD_FAULTS = ("duplicate", "spare", "permissive")
+REVIEWED = {
+    "caller.c": "65e86d93f55585328a1c8e2e5e550272a0560b89589942d80c6592a000c4b751",
+    "contract.rs": "17c4521d655c38e5007d0c958aa4c35f5c7481cd477379d563952d3f91428aca",
+    "export.rs": "8fe60543032ccb4229fb1af81ced1bf4b734f0ffd0ce17a9bca8bb16b6e3f857",
+}
 LEVELS = ("0", "3")
 # Both tools ship in the exact verified Linux Lean distribution.
 PINS = {"clang": "081aec8397d784a522f97e2a962df1c80f1599c6834f7addaa5e0df61fe1e47a",
@@ -66,6 +72,74 @@ def corpus():
     return data, outputs, dict(calls=len(calls), outcomes=[statuses[i] for i in range(6)], **counts)
 
 
+def guarded_requests():
+    for x in range(256):
+        y = (x + 17) % 256
+        for frame in ((0, y, 99), (1, x, y), (1, 0, y), (2, x, y), (x, 201, 202)):
+            for present in (0, 1):
+                yield bytes((*frame, x ^ 165, present))
+
+
+def guarded_reply(request, variant="normal"):
+    """Return the committed reply, then the actual callback and nested read."""
+    n, a, b, x, present = request
+    require(present in (0, 1) and variant in ("normal", "discarded", *GUARD_FAULTS), "unknown callback")
+    push = request[:3] + bytes((1, x))
+    if n >= 2:
+        return reply(push, discard=variant == "discarded") + bytes(11)
+    visible = bytes((n, a if n else 0, 0))
+    if not present:
+        return bytes((6, x)) + visible + bytes(11)
+    offered = request[:3] if variant == "spare" else visible
+    nested = reply(offered + bytes(2))
+    decision = nested[1] if nested[0] == 0 else x
+    allow = decision == 0 or (variant == "permissive" and decision != 1)
+    result = reply(push) if allow else bytes((7, x)) + visible
+    count = 2 if variant == "duplicate" else 1
+    return result + bytes((count,)) + offered + bytes((x,)) + nested + bytes((decision,))
+
+
+def guarded_corpus():
+    calls = list(guarded_requests())
+    correct = [guarded_reply(row) for row in calls]
+    outputs = {"normal": b"".join(row + result for row, result in zip(calls, correct, strict=True))}
+    controls = {}
+    for label in (*GUARD_FAULTS, "discarded"):
+        changed = [guarded_reply(row, label) for row in calls]
+        affected = [i for i, out in enumerate(changed) if out != correct[i]]
+        require(affected and all((correct[i][:5] != changed[i][:5]) == (label in ("permissive", "discarded"))
+                                 for i in affected), "ineffective callback control")
+        controls[label] = dict(changed=len(affected), first=affected[0])
+        outputs[label] = b"".join(row + result for row, result in zip(calls, changed, strict=True))
+    statuses = Counter(row[0] for row in correct)
+    observed = [row for row in correct if row[5]]
+    require(len(calls) == 2560 and set(statuses) == {2, 3, 4, 6, 7}
+            and {row[-1] for row in observed} == set(range(256))
+            and all(len(row) == len(calls) * 21 <= native.MAX_PACKET for row in outputs.values()),
+            "incomplete callback campaign")
+    return b"".join(calls), outputs, dict(
+        inputs=len(calls), nested=len(observed), statuses=[statuses[i] for i in range(8)], controls=controls)
+
+
+def reviewed(inputs):
+    # The closed callback symbol and layout are reviewed jointly. Never
+    # discover a mismatched declaration by calling through the pointer.
+    require({k: sha256(inputs[k]).hexdigest() for k in FILES} == REVIEWED, "unreviewed foreign pair")
+    return buffer_source_map.map_source(buffer_source_map.PROFILE, inputs["fixed.rs"])
+
+
+def guard_mutations(files):
+    source = files["contract.rs"]
+    site = b"if allow(visible, operand) != 0 {"
+    changes = {
+        "duplicate": b"allow(visible, operand);\n    " + site,
+        "spare": b"if allow(frame, operand) != 0 {",
+        "permissive": b"if allow(visible, operand) == 1 {",
+    }
+    require(tuple(changes) == GUARD_FAULTS, "missing callback control")
+    return {key: {"contract.rs": replace(source, site, replacement)} for key, replacement in changes.items()}
+
+
 def fixture(folder):
     require(folder.resolve() == folder and folder.is_dir()
             and {p.name for p in folder.iterdir()} == set(FILES), "unexpected ABI sources")
@@ -78,15 +152,19 @@ def sources(root):
     files = fixture(native.ROOT / "profiles/buffer_abi")
     files["fixed.rs"] = fixed_buffer.sources(native.ROOT / "profiles/buffer")["fixed.rs"]
     files.update({f"lean/{m}.lean": (root / f"lean/{m}.lean").read_bytes() for m in MODEL})
-    for path in ("tools/buffer_abi.py", "tools/fixed_buffer.py", "tools/native.py"):
+    for path in ("tools/buffer_abi.py", "tools/fixed_buffer.py", "tools/native.py",
+                 "tools/buffer_source_map.py", "tools/buffer_program.py", "tools/r0.py"):
         files[path] = (native.ROOT / path).read_bytes()
     return files
 
 
-def measurement(inputs, data, outputs, counts):
+def measurement(inputs, data, outputs, counts, guarded=None):
+    cases, transcripts, summary = guarded if guarded is not None else guarded_corpus()
+    callbacks = dict(summary, source=reviewed(inputs), corpus=sha256(cases).hexdigest(),
+                     expected=replay.identity(transcripts))
     flags = canonical([CFLAGS, RUSTFLAGS, LIBS, LEVELS, PINS, native.lean_pin(), native.rust_pin()])
     return dict(subject=replay.identity(dict(inputs, flags=flags)), corpus=sha256(data).hexdigest(),
-                expected=replay.identity(outputs), **counts)
+                expected=replay.identity(outputs), callbacks=callbacks, **counts)
 
 
 def validate(observed):
@@ -117,7 +195,7 @@ def mutations(files):
         layout={"caller.c": replace(files["caller.c"], b"Byte status, value;", b"Byte value, status;")})
 
 
-def reject_layout(clang, work, source):
+def reject_layout(clang, work, source, *, signature=False):
     """Do not link or execute mismatched declarations."""
     (work / "layout.c").write_bytes(source)
     env = dict(PATH="/usr/bin:/bin", HOME=str(work), TMPDIR=str(work), LANG="C.UTF-8")
@@ -126,22 +204,26 @@ def reject_layout(clang, work, source):
                         limit=4096, capture_errors=True)
     except subprocess.CalledProcessError as exc:
         errors = [line for line in exc.output.splitlines() if b"error:" in line]
-        require(exc.returncode == 1 and len(errors) == 2 and
-                all(b"static assertion failed" in line and label in line
-                    for line, label in zip(errors, (b"reply status", b"reply value"), strict=True)),
+        if signature:
+            expected = ((b"pointer type mismatch", b"Guard", b"unsigned int"),
+                        (b"passing 'void *'", b"Guard", b"function pointer"))
+        else:
+            expected = ((b"static assertion failed", b"reply status"), (b"static assertion failed", b"reply value"))
+        require(exc.returncode == 1 and len(errors) == len(expected) and
+                all(all(label in line for label in labels) for line, labels in zip(errors, expected, strict=True)),
                 "wrong ABI layout rejection")
         return
     raise ValueError("accepted changed ABI layout")
 
 
-def compare(expected, actual):
+def compare(expected, actual, *, stride=10):
     require(len(actual) == len(expected), "incomplete ABI observations")
     if actual != expected:
         first = next(i for i, (x, y) in enumerate(zip(expected, actual, strict=True)) if x != y)
-        raise ValueError(f"ABI mismatch in call {first // 10}, byte {first % 10}")
+        raise ValueError(f"ABI mismatch in call {first // stride}, byte {first % stride}")
 
 
-def check(run, folder, compiler, inputs, expected):
+def check(run, folder, compiler, inputs, expected, callbacks):
     clang, linker = tools(compiler)
     files = {name: inputs[name] for name in (*FILES, "fixed.rs")}
     for level in LEVELS:
@@ -155,7 +237,10 @@ def check(run, folder, compiler, inputs, expected):
             *LIBS, "-o", "trial", cwd=work)
         require(all(storage.read_regular(work / name, 1, name) for name in ("caller.o", "libabi.a", "trial")),
                 "empty ABI build output")
-        compare(expected, run(work / "trial", cwd=work, limit=len(expected)))
+        require(len(expected) + len(callbacks) <= native.MAX_PACKET, "oversize ABI transcript")
+        trial = run(work / "trial", cwd=work, limit=len(expected) + len(callbacks))
+        compare(expected, trial[:len(expected)])
+        compare(callbacks, trial[len(expected):], stride=21)
         require(all(storage.read_regular(work / k, len(v), k) == v for k, v in files.items()),
                 "changed ABI inputs")
 
@@ -164,7 +249,9 @@ def exercise(compiler, root, work, run):
     work.mkdir()
     data, outputs, counts = corpus()
     inputs = sources(root)
-    scope = measurement(inputs, data, outputs, counts)
+    guarded = guarded_corpus()
+    cases, callbacks, summary = guarded
+    scope = measurement(inputs, data, outputs, counts, guarded)
     stage, build, _, execute = native.lean_tools(compiler, root / "lean", work)
     with phase(PHASES[0], **scope):
         for name in MODEL[:-1]:
@@ -172,15 +259,26 @@ def exercise(compiler, root, work, run):
         path = work / "calls.bin"
         path.write_bytes(data)
         expected = outputs["normal"]
-        compare(expected, execute(stage(MODEL[-1]), cwd=work, limit=len(expected)))
+        second = work / "guarded.bin"
+        second.write_bytes(cases)
+        model = execute(stage(MODEL[-1]), cwd=work, limit=len(expected) + len(callbacks["normal"]))
+        compare(expected, model[:len(expected)])
+        compare(callbacks["normal"], model[len(expected):], stride=21)
+        require(second.read_bytes() == cases, "changed callback corpus")
         require(path.read_bytes() == data and all((work / f"{m}.lean").read_bytes() == inputs[f"lean/{m}.lean"]
                                                   for m in MODEL), "ABI model drift")
     with phase(PHASES[1], **scope):
-        check(run, work / "normal", compiler, inputs, outputs["normal"])
+        check(run, work / "normal", compiler, inputs, outputs["normal"], callbacks["normal"])
     with phase(PHASES[2], **scope):
         variants = mutations(inputs)
         reject_layout(tools(compiler)[0], work, variants["layout"]["caller.c"])
+        wrong = replace(inputs["caller.c"], b"typedef Byte (*Guard)", b"typedef unsigned (*Guard)")
+        reject_layout(tools(compiler)[0], work, wrong, signature=True)
         for label in ("swapped", "discarded"):
-            check(run, work / label, compiler, inputs | variants[label], outputs[label])
+            guarded_output = callbacks["normal"] if label == "swapped" else callbacks[label]
+            check(run, work / label, compiler, inputs | variants[label], outputs[label], guarded_output)
+        for label, delta in guard_mutations(inputs).items():
+            check(run, work / label, compiler, inputs | delta, outputs["normal"], callbacks[label])
         require(inputs == sources(native.ROOT), "changed ABI checkout")
-    print(f"Buffer ABI matched {counts['calls']} by-value calls and both fault transcripts.", flush=True)
+    print(f"Buffer ABI matched {counts['calls']} by-value calls and "
+          f"{summary['inputs']} guarded calls with {summary['nested']} nested reads.", flush=True)

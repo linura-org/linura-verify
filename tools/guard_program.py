@@ -171,6 +171,7 @@ def exercise(source, subject, work, stage, execute, run, check, answer):
             for name, raw in common.items():
                 (rust / name).write_bytes(raw)
             driver = units["driver"].decode("ascii").split("\n")
+            observed = []
             for code, transcript in variants:
                 (rust / "guard.rs").write_bytes(code)
                 debug, optimized = a1.rust_outputs(run, rust, driver, len(transcript))
@@ -178,5 +179,8 @@ def exercise(source, subject, work, stage, execute, run, check, answer):
                 expected = common | {"guard.rs": code, "__driver.rs": units["driver"]}
                 require(all((rust / name).read_bytes() == raw for name, raw in expected.items()),
                         "changed guard trial inputs")
+                observed.append(debug)
+            from tools import cleanup_adequacy
+            cleanup_adequacy.exercise(source, details, units, observed, common, rust, work, stage, execute, run)
         require(all((work / name).read_bytes() == raw for name, raw in staged.items())
                 and prepare(files, subject)[-1] == details, "changed guard inputs")

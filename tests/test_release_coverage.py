@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from examples.release_coverage import example  # noqa: E402
+from examples.release_coverage import example, synthetic_outputs  # noqa: E402
 from tools import evidence, native, release_checks, release_coverage as coverage, trust  # noqa: E402
 from tools.evidence import canonical  # noqa: E402
 
@@ -20,13 +20,14 @@ class Coverage(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name).resolve()
         self.plan, self.data = example()
-        self.path, self.records = root / "plan.json", root / "observations.json"
+        self.path, self.records, self.evidence = root / "plan.json", root / "observations.json", root / "evidence.json"
         self.path.write_bytes(canonical(self.plan))
         self.pin = self.data["plan"]
 
     def inspect(self):
         self.records.write_bytes(canonical(self.data))
-        return coverage.inspect(self.path, self.records, expect_plan=self.pin)
+        self.evidence.write_bytes(canonical(synthetic_outputs(self.data)))
+        return coverage.inspect(self.path, self.records, self.evidence, expect_plan=self.pin)
 
     def test_exact_inventory_any_order_and_cli_never_approves(self):
         report = self.inspect()
@@ -39,10 +40,13 @@ class Coverage(unittest.TestCase):
         self.assertNotEqual(other["observations"], report["observations"])
         self.assertFalse(other["gaps"])
         cli = [sys.executable, "-I", "-B", native.ROOT / "tools/release_coverage.py",
-               self.path, self.records, "--expect-plan", self.pin]
+               self.path, self.records, self.evidence, "--expect-plan", self.pin]
         run = subprocess.run(cli, capture_output=True, timeout=15)
         self.assertEqual((run.returncode, run.stdout), (5, canonical(other)))
         self.assertNotIn(b"synthetic observation", run.stdout)
+        self.evidence.write_bytes(canonical(dict(format=coverage.EVIDENCE, plan=self.pin, rows=[])))
+        with self.assertRaises(ValueError):
+            coverage.inspect(self.path, self.records, self.evidence, expect_plan=self.pin)
         for args in (cli[:-2], cli + cli[-2:], cli[:-1] + ["0" * 64]):
             run = subprocess.run(args, capture_output=True, timeout=15)
             self.assertEqual((run.returncode, run.stdout), (2, b""))
@@ -62,10 +66,10 @@ class Coverage(unittest.TestCase):
 
     def test_consumer_pin_before_observations_and_inventory_drift(self):
         with patch.object(coverage, "inventory", side_effect=AssertionError), self.assertRaisesRegex(ValueError, "pin"):
-            coverage.inspect(self.path, self.records, expect_plan="0" * 64)
+            coverage.inspect(self.path, self.records, self.evidence, expect_plan="0" * 64)
         _, labels = coverage.inventory()
         with patch.object(coverage, "inventory", return_value=("1" * 64, labels)), self.assertRaises(ValueError):
-            coverage.inspect(self.path, self.records, expect_plan=self.pin)
+            coverage.inspect(self.path, self.records, self.evidence, expect_plan=self.pin)
         self.data["plan"] = "0" * 64
         with self.assertRaises(ValueError):
             self.inspect()
@@ -94,8 +98,15 @@ class Coverage(unittest.TestCase):
         self.assertEqual(len(self.inspect()["gaps"]), split)
         for duplicate in (rows[0], dict(rows[0], observation="contradiction")):
             self.data["rows"] = rows + [duplicate]
-            gap, = self.inspect()["gaps"]
+            current, labels = coverage.inventory()
+            expected = coverage.requirements(self.plan, current, labels)
+            gap, = coverage.compare(coverage.project(expected, labels, self.data, self.pin))
             self.assertEqual(gap["reason"], "duplicate")
+            if duplicate == rows[0]:
+                self.assertEqual(self.inspect()["gaps"], [gap])
+            else:
+                with self.assertRaisesRegex(ValueError, "unbound"):
+                    self.inspect()
 
     def test_procedure_input_result_and_scope_are_not_interchangeable(self):
         row = self.data["rows"][0]
@@ -104,7 +115,12 @@ class Coverage(unittest.TestCase):
             gap, = self.inspect()["gaps"]
             self.assertEqual(gap["changed"], ["result" if field == "observation" else field])
         self.data["rows"][0] = dict(row, scope=self.data["rows"][-1]["scope"])
-        self.assertEqual(sorted(g["reason"] for g in self.inspect()["gaps"]), ["duplicate", "missing"])
+        current, labels = coverage.inventory()
+        expected = coverage.requirements(self.plan, current, labels)
+        trial = coverage.project(expected, labels, self.data, self.pin)
+        self.assertEqual(sorted(g["reason"] for g in coverage.compare(trial)), ["duplicate", "missing"])
+        with self.assertRaisesRegex(ValueError, "unbound"):
+            self.inspect()
 
     def test_noncanonical_oversized_and_untrusted_fields(self):
         row = self.data["rows"][0]
@@ -119,7 +135,7 @@ class Coverage(unittest.TestCase):
         for data in (b'{"rows":[],"rows":[]}\n', b" " * (1 + evidence.MAX_RECORD), b"{}"):
             self.records.write_bytes(data)
             with self.assertRaises(ValueError):
-                coverage.inspect(self.path, self.records, expect_plan=self.pin)
+                coverage.inspect(self.path, self.records, self.evidence, expect_plan=self.pin)
 
     def test_build_comparison_rejects_missing_reordered_or_wrong_answers(self):
         cases = list(release_checks.cases())
@@ -137,3 +153,30 @@ class Coverage(unittest.TestCase):
         with self.assertRaises(ValueError):
             coverage.compare(trial)
         self.assertNotIn("tools/release_coverage.py", native.CONSUMER_INPUTS)
+
+    def test_evidence_has_exact_keys_outputs_and_plan(self):
+        report = self.inspect()
+        self.assertEqual(report["evidence"], trust.digest(self.evidence.read_bytes()))
+        data = synthetic_outputs(self.data)
+        rows = data["rows"]
+        row = rows[0]
+        self.evidence.write_bytes(canonical(dict(data, rows=rows[::-1])))
+        other = coverage.inspect(self.path, self.records, self.evidence, expect_plan=self.pin)
+        self.assertNotEqual(other["evidence"], report["evidence"])
+        self.assertEqual(other["gaps"], [])
+        for bad in [dict(data, plan="0"*64), dict(data, rows=rows[:-1]), dict(data, rows=rows+[row]),
+                    dict(data, rows=rows+[dict(row, scope="0"*64)]), dict(data, rows=[row]*449),
+                    *(dict(data, rows=[item]+rows[1:]) for item in
+                      (None, dict(row, output="other"), dict(row, label="Q22"), dict(row, extra=True),
+                       dict(row, output=""), dict(row, output="x"*513), dict(row, output="line\nbreak")))]:
+            self.evidence.write_bytes(canonical(bad))
+            with self.assertRaises(ValueError):
+                coverage.inspect(self.path, self.records, self.evidence, expect_plan=self.pin)
+        cli = [sys.executable, "-IB", native.ROOT / "tools/release_coverage.py",
+               self.path, self.records, self.evidence, "--expect-plan", self.pin]
+        run = subprocess.run(cli, capture_output=True, timeout=15)
+        self.assertEqual((run.returncode, run.stdout), (2, b""))
+
+
+if __name__ == "__main__":
+    unittest.main()

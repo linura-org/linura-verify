@@ -247,8 +247,9 @@ def validate_run(record, *, live=True):
     from tools import owner_move, owner_program
     owner_program.validate(observed)
     owner_move.validate(observed)
-    from tools import guard_program
+    from tools import cleanup_adequacy, guard_program
     guard_program.validate(observed)
+    cleanup_adequacy.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
     from tools import buffer_adequacy
@@ -275,6 +276,8 @@ def validate_run(record, *, live=True):
     terminal_wire.validate(observed)
     from tools import field_wire
     field_wire.validate(observed)
+    from tools import limited_binding
+    limited_binding.validate(observed)
     from tools import sequence_program
     sequence_program.validate(observed)
     from tools import linked_scanner
@@ -340,6 +343,8 @@ def validate_run(record, *, live=True):
     require("a7.proofs" in observed and "a7.rust" in observed
             and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
+    from tools import a7
+    a7.validate(observed)
     from tools import fifo_cancellation
     fifo_cancellation.validate(observed)
     from tools import observed_cancellation

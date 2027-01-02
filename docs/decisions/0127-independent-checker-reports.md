@@ -21,8 +21,9 @@ stays false even for matching reports. A common kernel remains a shared
 assumption. Distinct kernels are a gap in this same-kernel comparison.
 
 Two stale reports may agree with each other. Use `compare_pinned` for a
-specific request. Supply the ordered checker IDs, one expected kernel ID
-and the exact statement, inputs and proof bytes from the consumer. Each
+specific request. Supply the ordered checker IDs, the exact checker source
+bytes retained by the consumer, one expected kernel ID and the exact
+statement, inputs and proof bytes from the consumer. Each
 byte sequence must be nonempty and within the existing evidence object
 limit. These are raw SHA-256 digests, distinct from framed v1 evidence
 references. Keep every pin mismatch separate from differences between the
@@ -36,7 +37,10 @@ missing proof identity and duplicate reasons fail closed.
 
 `tools/checker_independence.py` validates report structure and compares
 reported identities. It does not execute a checker, authenticate a kernel, inspect a
-proof object, or establish that a statement is true. Its result is diagnostic
+proof object, or establish that a statement is true. The ordered
+`source_pins` retain the digests of the two supplied sources. This checks
+byte identity only. It cannot establish authorship, execution or checker
+independence. The result is diagnostic
 and always `INCONCLUSIVE`; it cannot qualify J1/J19, S4 or V7. A future
 consumer must retain the exact statement, inputs and proof bytes and replay
 both checkers independently.
@@ -44,6 +48,8 @@ both checkers independently.
 The tests cover matching independent reports, all scope/result drift,
 same-checker reuse and malformed reason/status/proof controls. They use
 [the J15 domain and certificate](0075-trust-refinement.md) with synthetic
-reports to exercise common staleness and swapped identities. This does
+reports and the actual Python disposition and Lean replay sources.
+They cover malformed pins before comparison, changed source bytes,
+common staleness and swapped identities. This does
 not certify a second J15 implementation. Run
 `python3 -I -B tests/test_checker_independence.py` and `make check`.
