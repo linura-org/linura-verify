@@ -28,10 +28,8 @@ def plan(revision):
     require(revision_id(revision), "invalid revision identity")
     images = {name: f6.lower(f6.leaf(name)) for name in f6.ENTRIES}
     contract = dict(abi=f6.ABI, entries=f6.ENTRIES, pairs=f6.PAIRS, lanes=LANES)
-    inputs = f6.checker_inputs(native.ROOT)
-    source = replay.identity(inputs)
     return dict(revision=revision, artifact=replay.identity(images),
-                workload=source, source=source,
+                workload=replay.identity(f6.checker_inputs(native.ROOT)),
                 contract=trust.digest(canonical(contract))), images
 
 
@@ -41,9 +39,9 @@ def _platform(record):
     return {key: record[key] for key in platform.FIELDS - {"format"}} | {"format": platform.FORMAT}
 
 
-def _read(supplied, *, campaign):
+def _metadata(supplied, *, campaign):
     """The consumer supplies all paths, record pins and collection classifications."""
-    path, pin, kind, site, stream = supplied
+    path, pin, kind, site, _ = supplied
     require(kind in ("physical", "simulation", "unverified") and trust.identity(site)
             and trust.identity(pin), "invalid collection context")
     record = trust.read_record(path, LIMIT, "F6 observation")
@@ -60,25 +58,29 @@ def _read(supplied, *, campaign):
             and re.fullmatch(r"[a-zA-Z0-9._+~-]{1,128}", record["runtime"]),
             "invalid F6 campaign observation" if campaign else "invalid F6 observation")
     if campaign:
-        expected, _ = plan(record["revision"])
-        require(record["source"] == expected["source"], "campaign source is not bound to checker inputs")
         require("0" * 64 not in [site, *(record[k] for k in digests)], "empty campaign identity")
         platform.validate(_platform(record))
         if "physical" in (kind, record["kind"]):
             require(not platform.names_simulator(record["runtime"]), "physical runtime names a simulator")
             platform.validate(_platform(record) | {"kind": "physical"})
+    return dict(record, pin=pin, reported_kind=kind, site=site)
+
+
+def _stream(record, stream):
     data = storage.read_regular(Path(stream).absolute(), SIZE, "F6 stream")
     require(len(data) == SIZE and trust.digest(data) == record["result"], "wrong F6 stream")
-    return dict(record, pin=pin, reported_kind=kind, site=site), data
+    return data
 
 
 def read(supplied):
-    return _read(supplied, campaign=False)
+    record = _metadata(supplied, campaign=False)
+    return record, _stream(record, supplied[4])
 
 
 def read_campaign(supplied):
     """Require a single pin over the shared F6 and G4 observation fields."""
-    return _read(supplied, campaign=True)
+    record = _metadata(supplied, campaign=True)
+    return record, _stream(record, supplied[4])
 
 
 def difference(left, right):
@@ -94,14 +96,33 @@ def difference(left, right):
                 first=left[offset], second=right[offset])
 
 
-def _compare(revision, first, repeat, *, campaign):
+def _source_reference(scope, source, site):
+    """Bind the independent collection identifiers to all four shared F6 pins."""
+    require(all(trust.identity(key) and key != "0" * 64 for key in (source, site)),
+            "invalid campaign source or site")
+    return trust.digest(canonical(dict(format="linura-verify.f6-source-reference/v1",
+                                       scope=scope, source=source, site=site)))
+
+
+def source_reference(revision, source, site):
+    """Use independently retained identifiers on the reviewed checkout before capture."""
+    return _source_reference(plan(revision)[0], source, site)
+
+
+def _compare(revision, first, repeat, *, campaign, references=None):
     scope, images = plan(revision)
-    reader = read_campaign if campaign else read
-    inputs = {"first": reader(first)}
+    sides = {"first": first}
+    if repeat is not None:
+        sides["repeat"] = repeat
+    records = {side: _metadata(args, campaign=campaign) for side, args in sides.items()}
+    if references is not None:
+        for record, pin in zip(records.values(), references, strict=True):
+            require(all(record[key] == value for key, value in scope.items())
+                    and _source_reference(scope, record["source"], record["site"]) == pin,
+                    "campaign source is not bound to current F6 scope")
     gaps, observations = [], {}
     if repeat is not None:
-        inputs["repeat"] = reader(repeat)
-        left, right = inputs["first"][0], inputs["repeat"][0]
+        left, right = records.values()
         for key in ("run", "target", "site", "host", "source") if campaign else ("run", "target", "site"):
             require(left[key] != right[key], "collection identities are not independent")
         if campaign:
@@ -112,7 +133,10 @@ def _compare(revision, first, repeat, *, campaign):
             gaps.extend(dict(field=gap["field"]) for gap in comparison["gaps"]
                         if gap["field"] in platform.DESCRIPTION)
     expected = f6.expected_stream(images, changed=False)
-    for side, (record, data) in inputs.items():
+    # Validate both sets of metadata and source bindings before opening either stream.
+    streams = {side: _stream(record, sides[side][4]) for side, record in records.items()}
+    for side, record in records.items():
+        data = streams[side]
         observations[side] = record
         for field, value in scope.items():
             if record[field] != value:
@@ -129,7 +153,7 @@ def _compare(revision, first, repeat, *, campaign):
     else:
         if observations["first"]["runtime"] != observations["repeat"]["runtime"]:
             gaps.append(dict(field="runtime"))
-        fault = difference(inputs["first"][1], inputs["repeat"][1])
+        fault = difference(streams["first"], streams["repeat"])
         if fault is not None:
             gaps.append(dict(field="result", difference=fault))
     require(plan(revision)[0] == scope, "F6 comparison scope changed")
@@ -149,6 +173,17 @@ def compare_campaign(revision, first, repeat):
     return _compare(revision, first, repeat, campaign=True)
 
 
+def compare_bound_campaign(revision, first, repeat, references):
+    """Require two separately supplied references. Never downgrade to legacy comparison."""
+    require(repeat is not None and type(references) is tuple and len(references) == 2
+            and all(trust.identity(pin) and pin != "0" * 64 for pin in references)
+            and references[0] != references[1], "invalid campaign source references")
+    report = _compare(revision, first, repeat, campaign=True, references=references)
+    report.update(format="linura-verify.f6-bound-comparison/v1",
+                  source_references=dict(first=references[0], repeat=references[1]))
+    return report
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = cli.add_subparsers(dest="action", required=True)
@@ -157,15 +192,27 @@ def main(argv=None):
     comparison.add_argument("revision")
     comparison.add_argument("first", nargs=5, metavar="INPUT")
     comparison.add_argument("repeat", nargs="*", metavar="REPEAT")
-    campaign = sub.add_parser("campaign")
-    campaign.add_argument("revision")
-    campaign.add_argument("first", nargs=5, metavar="INPUT")
-    campaign.add_argument("repeat", nargs=5, metavar="REPEAT")
+    reference = sub.add_parser("source-reference")
+    for field in ("revision", "source", "site"):
+        reference.add_argument(field)
+    for action in ("campaign", "campaign-bound"):
+        campaign = sub.add_parser(action)
+        campaign.add_argument("revision")
+        if action == "campaign-bound":
+            campaign.add_argument("references", nargs=2, metavar="REFERENCE")
+        campaign.add_argument("first", nargs=5, metavar="INPUT")
+        campaign.add_argument("repeat", nargs=5, metavar="REPEAT")
     args = cli.parse_args(argv)
     try:
         if args.action == "scope":
             report, _ = plan(args.revision)
             status = 0
+        elif args.action == "source-reference":
+            print(source_reference(args.revision, args.source, args.site))
+            return 0
+        elif args.action == "campaign-bound":
+            report = compare_bound_campaign(args.revision, args.first, args.repeat, tuple(args.references))
+            status = 5
         elif args.action == "compare":
             require(len(args.repeat) in (0, 5), "incomplete repeat arguments")
             report = compare(args.revision, args.first, args.repeat or None)

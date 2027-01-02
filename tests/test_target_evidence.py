@@ -160,7 +160,7 @@ class TargetEvidence(unittest.TestCase):
         stream.write_bytes(raw)
         record = dict(self.scope, format=target.CAMPAIGN_FORMAT, run=run * 64,
                       target=trust.digest(run.encode()), runtime="linux-test", host=host * 64, toolchain=toolchain,
-                      source=self.scope["source"], platform="x86_64", kind=kind,
+                      source=trust.digest(("source"+run).encode()), platform="x86_64", kind=kind,
                       configuration="lab-1", kernel="linux-test",
                       result=sha256(raw).hexdigest())
         path.write_bytes(canonical(record | changes))
@@ -192,13 +192,78 @@ class TargetEvidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid F6 campaign"):
             target.compare_campaign(REVISION, first, repeat)
 
+    def references(self):
+        return tuple(target.source_reference(REVISION, trust.digest(("source"+run).encode()),
+                                             trust.digest(("site"+run).encode())) for run in ("a", "b"))
+
     def test_campaign_source_must_match_the_checked_repository_inputs(self):
-        side = self.campaign_side("a", "a")
-        record = json.loads(side[0].read_bytes())
-        side[0].write_bytes(canonical(record | {"source": trust.digest(b"other source")}))
-        side[1] = trust.digest(side[0].read_bytes())
-        with self.assertRaisesRegex(ValueError, "not bound"):
-            target.read_campaign(side)
+        first, repeat = self.campaign_side("a", "c"), self.campaign_side("b", "d")
+        refs = self.references()
+        original = json.loads(repeat[0].read_bytes())
+        with patch.object(target, "_stream", side_effect=AssertionError("premature stream read")):
+            for field in ("source", "revision", "artifact", "workload", "contract"):
+                replacement = "7"*40 if field == "revision" else trust.digest(b"other source")
+                data = canonical(original | {field: replacement})
+                repeat[0].write_bytes(data)
+                repeat[1] = trust.digest(data)
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, "not bound"):
+                    target.compare_bound_campaign(REVISION, first, repeat, refs)
+            repeat = self.campaign_side("b", "d")
+            for bad in (None, (), refs[:1], refs*2, refs[::-1], refs[:1]*2, (refs[0], "0"*64),
+                        (refs[0], True), (refs[0], "X"*64), (refs[0], trust.digest(b"other"))):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    target.compare_bound_campaign(REVISION, first, repeat, bad)
+            repeat[3] = trust.digest(b"wrong site")
+            with self.assertRaisesRegex(ValueError, "not bound"):
+                target.compare_bound_campaign(REVISION, first, repeat, refs)
+
+    def test_bound_cli_preserves_legacy_scope_and_independent_capture_ids(self):
+        self.assertEqual(set(self.scope), {"revision", "workload", "artifact", "contract"})
+        first, repeat = self.campaign_side("a", "c"), self.campaign_side("b", "d")
+        refs = self.references()
+        for key, pin, side in zip(("a", "b"), refs, (first, repeat), strict=True):
+            source = trust.digest(("source"+key).encode())
+            result = self.cli("source-reference", REVISION, source, side[3])
+            expected = dict(format="linura-verify.f6-source-reference/v1", scope=self.scope,
+                            site=side[3], source=source)
+            self.assertEqual((result.returncode, result.stdout), (0, (pin+"\n").encode()))
+            self.assertEqual(pin, sha256(canonical(expected)).hexdigest())
+        result = self.cli("campaign-bound", REVISION, *refs, *first, *repeat)
+        self.assertEqual(result.returncode, 5)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["format"], "linura-verify.f6-bound-comparison/v1")
+        self.assertEqual(report["source_references"], dict(first=refs[0], repeat=refs[1]))
+        self.assertTrue(report["match"] and report["diagnostic_only"])
+        self.assertFalse(report["hardware_authenticated"] or report["portability_established"])
+        self.assertEqual(report["qualification"], "INCONCLUSIVE")
+        for pins in ((), refs[:1], refs[::-1]):
+            result = self.cli("campaign-bound", REVISION, *pins, *first, *repeat)
+            self.assertEqual((result.returncode, result.stdout), (2, b""))
+        raw = canonical(json.loads(repeat[0].read_bytes()) | {"source": trust.digest(b"unrelated")})
+        repeat[0].write_bytes(raw)
+        repeat[1] = trust.digest(raw)
+        self.assertTrue(target.compare_campaign(REVISION, first, repeat)["match"])
+        bad = self.cli("campaign-bound", REVISION, *refs, *first, *repeat)
+        self.assertEqual((bad.returncode, bad.stdout), (2, b""))
+
+    def test_bound_inputs_are_rechecked_and_the_oracle_remains_mandatory(self):
+        data = self.data[:-1] + b"\x00"
+        first = self.campaign_side("a", "c", data=data)
+        repeat = self.campaign_side("b", "d", kind="simulation", data=data, toolchain="5"*64)
+        refs = self.references()
+        report = target.compare_bound_campaign(REVISION, first, repeat, refs)
+        self.assertFalse(report["match"])
+        self.assertEqual([x["field"] for x in report["gaps"]],
+                         ["toolchain", "oracle", "physical_unconfirmed", "oracle"])
+        inputs = f6.checker_inputs(ROOT)
+        altered = inputs | {"lean/F6.lean": inputs["lean/F6.lean"] + b"\n"}
+        with patch.object(f6, "checker_inputs", return_value=altered), \
+                patch.object(target, "_stream", side_effect=AssertionError("premature read")), \
+                self.assertRaisesRegex(ValueError, "not bound"):
+            target.compare_bound_campaign(REVISION, first, repeat, refs)
+        with patch.object(f6, "checker_inputs", side_effect=[inputs, altered]), \
+                self.assertRaisesRegex(ValueError, "scope changed"):
+            target.compare_bound_campaign(REVISION, first, repeat, refs)
 
     def test_campaign_requires_nonzero_digests_and_detects_conflicting_labels(self):
         for field in ("run", "source", "target", "toolchain", "host", "result"):

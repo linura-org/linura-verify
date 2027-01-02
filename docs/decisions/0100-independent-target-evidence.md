@@ -28,10 +28,7 @@ python3 -I -B tools/target_evidence.py scope "$revision"
 
 The revision is supplied externally. It does not authenticate the checkout.
 The artifact and workload are the exact image and checker input identities
-used in [F6 replay](0071-native-leaves.md). Campaign `source` is now required
-to equal the same checked-input identity as `workload`; a nonzero
-self-reported source digest cannot substitute for the repository inputs.
-The contract digest covers the
+used in [F6 replay](0071-native-leaves.md). The contract digest covers the
 register convention, entry order, pair count and lane order.
 
 Retain a binary stream of 589,824 bytes. In order, use add, subtract and
@@ -87,3 +84,39 @@ Run the [offline regressions](../../tests/test_target_evidence.py) with
 They generate a separate arithmetic fixture over all 196,608 calls,
 reproduce a shared missed borrow and locate a final saved-byte clobber.
 The fixture labels exercise the reader and convey no physical evidence.
+
+## Later extension · Independently pinned campaign sources
+
+The [G4 campaign](0144-independent-target-campaign.md) has two different
+identities. The F6 checker input set determines the shared `workload`.
+Each collection has its own `source` identifier. Equal source identifiers
+would violate independence. Changing a source ID and recomputing the record
+pin alone used to pass the campaign's source check.
+
+Before capture, use the reviewed checkout, expected revision and separately
+retained source and site identifiers to prepare two references. Keep these
+references independently of the records. Never derive them from the candidate
+captures during replay.
+
+```sh
+FIRST_REF=$(python3 -IB tools/target_evidence.py source-reference "$revision" "$FIRST_SOURCE" "$FIRST_SITE")
+REPEAT_REF=$(python3 -IB tools/target_evidence.py source-reference "$revision" "$REPEAT_SOURCE" "$REPEAT_SITE")
+python3 -IB tools/target_evidence.py campaign-bound "$revision" "$FIRST_REF" "$REPEAT_REF" \
+  first.json "$FIRST_PIN" simulation "$FIRST_SITE" first.bin \
+  repeat.json "$REPEAT_PIN" unverified "$REPEAT_SITE" repeat.bin
+```
+
+Each reference is the lowercase SHA-256 of canonical JSON with
+`format` set to `linura-verify.f6-source-reference/v1`, the four-field
+`scope`, and the two identifiers `source` and `site`. The bound comparison
+checks both records against current scope and the ordered references before
+reading either stream. A missing, reused, swapped or stale reference stops
+with exit 2 and no diagnostic. The original observation and campaign
+formats and commands remain available for historical data. Neither
+establishes the additional binding.
+
+The bound comparison retains the full oracle, independent identities,
+toolchain and physical-classification checks. Its diagnostic format is
+`linura-verify.f6-bound-comparison/v1` with both `source_references`.
+A completed check exits 5 and stays inconclusive. The references bind
+expected metadata and cannot authenticate collectors or qualify hardware.
