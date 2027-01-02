@@ -287,7 +287,7 @@ Check that every permitted transition appears in the graph before using dominanc
 
 ### Reusing evidence across changes
 
-[J18](docs/decisions/0108-selective-impact-proof.md) checks which R0 roots a change reaches. Q14 still compares selective and full replay. [H4](docs/decisions/0153-guard-maintenance.md) checks that the source mapping follows the exact guard binding even when the proof packet and proposal stay fixed. The [I13 compilation experiment](docs/decisions/0092-incremental-invalidation.md) applies invalidation to Python artifacts and leaves mandatory verification intact.
+[J18](docs/decisions/0108-selective-impact-proof.md) checks which R0 roots a change reaches. [Per-generation depths](docs/decisions/0164-replay-depth.md) check acyclicity and the longest dependency path across edits. Q14 still compares selective and full replay. [H4](docs/decisions/0153-guard-maintenance.md) checks that the source mapping follows the exact guard binding even when the proof packet and proposal stay fixed. The [I13 compilation experiment](docs/decisions/0092-incremental-invalidation.md) applies invalidation to Python artifacts and leaves mandatory verification intact.
 
 [Selective compilation](docs/decisions/0092-incremental-invalidation.md) contracts cycles in the static import graph of a repository revision before computing its reverse dependencies. One generation of Python compilation artifacts remains private to a differential experiment. Neither those artifacts nor the diagnostic report enter the replay consumer.
 

@@ -17,6 +17,8 @@ structure Claim where
   roots : List Nat
   order : List Nat
   selected : List Nat
+  before : List (Nat × Nat)
+  after : List (Nat × Nat)
   deriving Lean.FromJson
 
 def seeds (c : Claim) : List Nat :=
@@ -229,17 +231,127 @@ theorem boundary (c : Claim) (ok : accepts c = true)
     rw [← eq]
     apply mapped Declaration.key
     exact List.mem_filter.mpr ⟨List.mem_append_right _ mem, decide_eq_true (Or.inl earlier)⟩
+
+-- The old reachability witness need not visit an unchanged cycle. Check
+-- each generation separately: their union need not itself be acyclic.
+abbrev Levels := List (Nat × Nat)
+
+def level (key : Nat) : Levels → Nat
+  | [] => 0
+  | (x,n) :: rest => if x = key then n else level key rest
+
+def layered (rows : List Declaration) (ranks : Levels) : Bool :=
+  decide (ranks.map Prod.fst = rows.map Declaration.key) &&
+    allOf rows fun d =>
+      decide (level d.key ranks < rows.length) &&
+      (allOf d.imports fun dep => decide (level dep.2 ranks < level d.key ranks)) &&
+      (decide (level d.key ranks = 0) ||
+        anyOf d.imports fun dep => decide (level d.key ranks = level dep.2 ranks + 1))
+
+def certified (c : Claim) : Bool :=
+  accepts c && layered c.prior c.before && layered c.current c.after
+
+inductive Path (rows : List Declaration) : Nat → Nat → Nat → Prop
+  | stop (x) : Path rows x x 0
+  | step {d : Declaration} {role next last n} : d ∈ rows → (role,next) ∈ d.imports →
+      Path rows next last n → Path rows d.key last (n+1)
+
+variable {rows : List Declaration} {ranks : Levels} {x y n : Nat}
+
+theorem pathBound (ok : layered rows ranks = true) (path : Path rows x y n) :
+    level y ranks + n ≤ level x ranks := by
+  induction path with
+  | stop => exact Nat.le_refl _
+  | step mem edge _ ih =>
+    have valid := allFound (Bool.and_eq_true_iff.mp ok).2 mem
+    have edges := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).2
+    exact Nat.lt_of_le_of_lt ih (of_decide_eq_true (allFound edges edge))
+
+theorem acyclic (ok : layered rows ranks = true) (closed : Path rows x x n) : n = 0 := by
+  have bound := pathBound ok closed
+  cases n with
+  | zero => rfl
+  | succ n => exact False.elim ((Nat.not_lt_of_ge (Nat.le_add_right _ _)) bound)
+
+-- The reported number is attained, not merely an upper bound or a
+-- topological position. Every positive value has a predecessor witness.
+theorem attained (domainOk : table rows = true) (ok : layered rows ranks = true)
+    (d : Declaration) (mem : d ∈ rows) : ∃ last, Path rows d.key last (level d.key ranks) := by
+  generalize eq : level d.key ranks = k
+  induction k generalizing d with
+  | zero => exact ⟨_, .stop d.key⟩
+  | succ k ih =>
+    have valid := allFound (Bool.and_eq_true_iff.mp ok).2 mem
+    rcases splitOr (Bool.and_eq_true_iff.mp valid).2 with zero | support
+    · exact False.elim ((Nat.succ_ne_zero k) (eq.symm.trans (of_decide_eq_true zero)))
+    obtain ⟨⟨role, key⟩, dep, atDepth⟩ := anyFound support
+    have height : level d.key ranks = level key ranks + 1 := of_decide_eq_true atDepth
+    have deps := (Bool.and_eq_true_iff.mp (allFound (Bool.and_eq_true_iff.mp domainOk).2 mem)).2
+    have present : key ∈ rows.map Declaration.key := (found _ _).mp (allFound deps dep)
+    obtain ⟨next, member, same⟩ := origin Declaration.key rows key present
+    have rank : level next.key ranks = k := by
+      rw [same]
+      exact Nat.succ.inj (height.symm.trans eq)
+    obtain ⟨last, path⟩ := ih next member rank
+    rw [same] at path
+    exact ⟨last, .step mem dep path⟩
+
+-- Use only unselected paths in the two-generation edit relation. A
+-- revocation trace alone cannot compare the two sets of declarations.
+private theorem transfer (c : Claim) (edit : c.revoked = [])
+    (fromRows toRows : List Declaration)
+    (both : ∀ d ∈ fromRows, d ∈ c.prior ++ c.current)
+    (side : ∀ d, d ∉ toRows → d ∉ c.prior ∨ d ∉ c.current)
+    (path : Path fromRows x y n) (clear : ¬ Reached c x) : Path toRows x y n := by
+  induction path with
+  | stop => exact .stop _
+  | @step d role dep last count mem used _ ih =>
+    have source := both d mem
+    have target : d ∈ toRows := by
+      by_cases existsHere : d ∈ toRows
+      · exact existsHere
+      apply False.elim
+      apply clear
+      apply Reached.seed
+      simp only [seeds, edit, List.isEmpty_nil, ite_true]
+      exact mapped Declaration.key (List.mem_filter.mpr ⟨source, decide_eq_true (side d existsHere)⟩)
+    have edge : (dep,d.key) ∈ edges c := by
+      simp only [edges, edit, List.isEmpty_nil, ite_true]
+      exact through _ source (mapped (fun pair => (pair.2, d.key)) used)
+    exact .step target used (ih fun hit => clear (.step edge hit))
+
+-- Even if unrelated edits change the graph's longest chain, every
+-- declaration used by an unselected mandatory root keeps its depth.
+theorem stableDepth (c : Claim) (ok : certified c = true) (edit : c.revoked = [])
+    {root key} (mandatory : root ∈ c.roots) (skip : root ∉ c.selected)
+    (path : Uses c root key) : level key c.before = level key c.after := by
+  obtain ⟨left, after⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨accepted, before⟩ := Bool.and_eq_true_iff.mp left
+  obtain ⟨d, mem, eq, _, prior⟩ := boundary c accepted mandatory skip path
+  have clear := untouched c accepted mandatory skip path
+  have shape := (Bool.and_eq_true_iff.mp accepted).1
+  simp only [domain, Bool.and_eq_true] at shape
+  obtain ⟨a, earlier⟩ := attained shape.1.1.1.1.1.1 before d (prior edit)
+  obtain ⟨b, later⟩ := attained shape.1.1.1.1.1.2 after d mem
+  rw [eq] at earlier later
+  have toCurrent := transfer c edit c.prior c.current
+    (fun _ h => List.mem_append_left _ h) (fun _ h => .inr h) earlier clear
+  have toPrior := transfer c edit c.current c.prior
+    (fun _ h => List.mem_append_right _ h) (fun _ h => .inl h) later clear
+  exact Nat.le_antisymm (Nat.le_trans (Nat.le_add_left _ _) (pathBound after toCurrent))
+    (Nat.le_trans (Nat.le_add_left _ _) (pathBound before toPrior))
 end Impact
 
 open Lean
 run_cmd do
   for root in [``Impact.seeds, ``Impact.edges, ``Impact.check, ``Impact.sound, ``Impact.complete,
                ``Impact.exactSelection, ``Impact.accepts, ``Impact.untouched, ``Impact.present,
-               ``Impact.boundary] do
+               ``Impact.boundary, ``Impact.certified, ``Impact.pathBound, ``Impact.acyclic,
+               ``Impact.attained, ``Impact.stableDepth] do
     for ax in (← collectAxioms root) do
       if ax != ``propext then throwError "unexpected axiom {ax} in {root}"
 
 def main : IO Unit := do
   let input ← IO.FS.readFile "impact.json"
   let trials ← IO.ofExcept (Json.parse input >>= (fromJson? (α := List Impact.Claim)))
-  IO.println (toJson (trials.map fun c => (Impact.check c, Impact.accepts c))).compress
+  IO.println (toJson (trials.map fun c => [Impact.check c, Impact.accepts c, Impact.certified c])).compress
