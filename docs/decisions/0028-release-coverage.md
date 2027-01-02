@@ -13,20 +13,21 @@ pin=$(python3 -I -B examples/release_coverage.py ./release-example)
 python3 -I -B tools/release_coverage.py ./release-example/plan.json ./release-example/observations.json ./release-example/evidence.json --expect-plan "$pin"
 ```
 
-Expect 56 required rows, 56 supplied rows, an empty `gaps` array and exit **5**. To see the effect of losing the first row, run the following command and repeat the comparison with the same pin.
+Expect 56 required rows, 56 supplied rows, an empty `gaps` array and exit **5**. To see the effect of losing the first observation and its evidence, run the following command and repeat the comparison with the same pin.
 
 ```sh
 python3 -I -B - <<'PY'
 import json
 from pathlib import Path
-path = Path("release-example/observations.json")
-data = json.loads(path.read_bytes())
-data["rows"].pop(0)
-path.write_text(json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n", encoding="ascii")
+for name in ("observations", "evidence"):
+    path = Path("release-example") / (name + ".json")
+    data = json.loads(path.read_bytes())
+    data["rows"].pop(0)
+    path.write_text(json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n", encoding="ascii")
 PY
 ```
 
-The report now identifies one missing scope and label, even though the other scope still has that label. Each well-formed comparison returns `qualification: INCONCLUSIVE` with exit 5. Invalid input, a stale plan or a changed inventory yields exit 2 without a report. Discard partial output on interruption. The [library](../../tools/release_coverage.py) exposes the same report through `inspect(plan_path, observations_path, expect_plan=pin)`.
+The report now identifies one missing scope and label, even though the other scope still has that label. Each well-formed comparison returns `qualification: INCONCLUSIVE` with exit 5. Invalid input, a stale plan or a changed inventory yields exit 2 without a report. Discard partial output on interruption. The [library](../../tools/release_coverage.py) exposes the same report through `inspect(plan_path, observations_path, evidence_path, expect_plan=pin)`.
 
 For the Q01 case, use the [R0 comparison](0043-reproduction.md) alongside independent host records. An empty comparison alone cannot close this case.
 
@@ -43,4 +44,9 @@ Use [canonical JSON](../evidence-format.md) via `tools.evidence.canonical` and r
 
 The [Lean model](../../lean/ReleaseCoverage.lean) aligns ordered rows with the product of nonempty, duplicate-free scope and label lists. `exactCoverage` proves both directions of exact agreement with every expected row. `sameScope` and `withheld` prove that a covered pair has a matching observation in its own scope and omitting that pair prevents completion. The native `s4.coverage` phase [audits dependencies](../../lean/ReleaseCoverageTests.lean) under the existing `propext` allowance and [compares](../../tools/release_checks.py) the Lean implementation with Python, including complementary scopes, duplicate observations, changed bindings and every single omission in the example.
 
-These theorems concern typed rows. They assume the selected scope, reviewed expectations and projection of the two files. The Python decoder, ordering, inventory construction, digest computation, Lean toolchain and host remain trusted for the experiment. The CLI runs Python only. It cannot authenticate who ran the procedure, establish freshness or prove the retained output occurred. A fabricated pair can still match, but an observation cannot silently diverge from its separately retained evidence record. Independently validate the artifacts and replay the proofs. The existing `qualify` command still requires fresh replay and lists all pending gates. Coverage grants no approval or policy authority.
+These theorems concern typed rows. They assume the selected scope, reviewed expectations and projection of typed observations after the separate Python check of retained evidence. The Python decoder, ordering, inventory construction, digest computation, Lean toolchain and host remain trusted for the experiment. The CLI runs Python only. It cannot authenticate who ran the procedure, establish freshness or prove the retained output occurred. A fabricated pair can still match, but an observation cannot silently diverge from its separately retained evidence record. Independently validate the artifacts and replay the proofs. The existing `qualify` command still requires fresh replay and lists all pending gates. Coverage grants no approval or policy authority.
+
+
+## Retained output migration
+
+The original coverage comparison only took observations and the plan. The typed projection and Lean comparison retain that historical meaning. Current CLI and snapshot checks also require a canonical evidence file. Supply one output per distinct observed key, up to 448. Omission, unrelated evidence, duplicate evidence or contradictory observations invalidate the input. Matching duplicates still produce coverage gaps. Never derive retained evidence from observation rows in real use. The example uses synthetic copies solely to test wiring.

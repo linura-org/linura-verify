@@ -54,13 +54,15 @@ def requirements(plan, current, labels):
     return expected
 
 
-def evidence_rows(data, pin):
-    require(set(data) == {"format", "plan", "rows"} and data["format"] == EVIDENCE
-            and data["plan"] == pin and type(data["rows"]) is list, "wrong release evidence")
+def evidence_rows(data, pin, labels):
+    require(type(data) is dict and set(data) == {"format", "plan", "rows"} and data["format"] == EVIDENCE
+            and data["plan"] == pin and type(data["rows"]) is list
+            and len(data["rows"]) <= len(labels) * MAX_SCOPES, "wrong release evidence")
     found = {}
     for row in data["rows"]:
         require(type(row) is dict and set(row) == {"scope", "label", "output"}
                 and trust.identity(row["scope"]) and type(row["label"]) is str
+                and row["label"] in labels
                 and type(row["output"]) is str and 0 < len(row["output"]) <= 512
                 and row["output"].isascii() and row["output"].isprintable() and row["output"].strip(),
                 "invalid release evidence row")
@@ -70,7 +72,7 @@ def evidence_rows(data, pin):
     return found
 
 
-def project(expected, labels, observations, evidence_map, pin):
+def project(expected, labels, observations, pin):
     """Normalize order only. Keep the scope on each individual observation."""
     require(set(observations) == {"format", "plan", "rows"} and observations["format"] == OBSERVATIONS
             and observations["plan"] == pin and type(observations["rows"]) is list
@@ -82,8 +84,7 @@ def project(expected, labels, observations, evidence_map, pin):
                 and type(row["label"]) is str and row["label"] in labels, "invalid observation binding")
         value = row["observation"]
         require(type(value) is str and 0 < len(value) <= 512 and value.isascii() and value.isprintable()
-                and value.strip() and evidence_map.get((row["scope"], row["label"])) == value,
-                "observation is not bound to retained evidence")
+                and value.strip(), "empty or invalid observation")
         seen.append(dict(scope=row["scope"], label=row["label"], input=row["input"], procedure=row["procedure"],
                          result=trust.digest(value.encode("ascii"))))
     scopes = sorted(expected)
@@ -126,6 +127,16 @@ def compare(trial):
     return gaps
 
 
+def bind_outputs(expected, labels, data, retained, pin):
+    """Check exact outputs before any coverage decision, including for duplicate observations."""
+    trial = project(expected, labels, data, pin)
+    outputs = evidence_rows(retained, pin, labels)
+    for row in data["rows"]:
+        require(outputs.get(key(row)) == row["observation"], "unbound release observation")
+    require(set(outputs) == {key(row) for row in data["rows"]}, "unexpected release evidence")
+    return trial
+
+
 def inspect(plan_path, observations_path, evidence_path, *, expect_plan):
     """Use only the consumer's independently retained pin and the current inventory."""
     plan = trust.read_record(plan_path, evidence.MAX_RECORD, "release plan")
@@ -134,8 +145,7 @@ def inspect(plan_path, observations_path, evidence_path, *, expect_plan):
     expected = requirements(plan, current, labels)
     data = trust.read_record(observations_path, evidence.MAX_RECORD, "release observations")
     evidence_data = trust.read_record(evidence_path, evidence.MAX_RECORD, "release evidence")
-    evidence_map = evidence_rows(evidence_data, expect_plan)
-    trial = project(expected, labels, data, evidence_map, expect_plan)
+    trial = bind_outputs(expected, labels, data, evidence_data, expect_plan)
     gaps = compare(trial)
     return dict(format=REPORT, diagnostic_only=True, qualification="INCONCLUSIVE", inventory=current,
                 plan=expect_plan, observations=trust.digest(canonical(data)), scopes=trial["scopes"],
@@ -156,7 +166,7 @@ def main(argv):
         require(len(args.expect_plan) == 1, "one consumer pin required")
         report = inspect(args.plan, args.observations, args.evidence, expect_plan=args.expect_plan[0])
     except (OSError, ValueError):
-        parser.exit(2, "Invalid release plan, inventory or observations. No report issued.\n")
+        parser.exit(2, "Invalid release plan, inventory, observations or evidence. No report issued.\n")
     sys.stdout.buffer.write(canonical(report))
     return 5  # Even complete coverage leaves qualification open.
 

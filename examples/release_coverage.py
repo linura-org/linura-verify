@@ -30,14 +30,19 @@ def example():
     return plan, dict(format=coverage.OBSERVATIONS, plan=pin, rows=observations)
 
 
+def synthetic_outputs(observations):
+    """Test fixture only. Never derive real retained evidence from observations."""
+    rows = {}
+    for row in observations["rows"]:
+        rows.setdefault(coverage.key(row), dict(scope=row["scope"], label=row["label"], output=row["observation"]))
+    return dict(format=coverage.EVIDENCE, plan=observations["plan"], rows=list(rows.values()))
+
+
 if __name__ == "__main__":
     directory = Path(sys.argv[1])
     directory.mkdir(mode=0o700)
     plan, observations = example()
     (directory / "plan.json").write_bytes(canonical(plan))
     (directory / "observations.json").write_bytes(canonical(observations))
-    evidence = dict(format=coverage.EVIDENCE, plan=observations["plan"],
-                    rows=[dict(scope=row["scope"], label=row["label"], output=row["observation"])
-                          for row in observations["rows"]])
-    (directory / "evidence.json").write_bytes(canonical(evidence))
+    (directory / "evidence.json").write_bytes(canonical(synthetic_outputs(observations)))
     print(observations["plan"])
