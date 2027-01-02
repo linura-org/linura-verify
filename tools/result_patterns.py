@@ -246,7 +246,7 @@ def exercise(files, subject, work, stage, build, execute, run, data, transcript)
         require(prepare(files, subject)[-1] == details, "changed pattern scope")
     from tools import terminal_wire
     build("TerminalKernel")
-    terminal_wire.exercise(files, details, packet, expected, work, stage, execute, run, data, transcript)
+    terminal_wire.exercise(files, details, packet, expected, work, stage, build, execute, run, data, transcript)
     print("Result pattern controls", details["mismatches"], flush=True)
 
 
