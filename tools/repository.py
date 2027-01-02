@@ -225,6 +225,8 @@ def doctor(*, replay_only=False):
                  "lean/OwnedBuffer.lean", "lean/OwnedBufferTests.lean", "tools/owned_buffer.py",
                  "tests/test_owned_buffer.py", "profiles/ownership/owned.rs", "profiles/ownership/corpus.rs",
                  "lean/OwnerProgram.lean", "tools/owner_program.py", "tests/test_owner_program.py",
+                 "lean/OwnerMove.lean", "lean/OwnerMoveTests.lean", "tools/owner_move.py", "tests/test_owner_move.py",
+                 "profiles/transfer/movement.rs", "profiles/transfer/replay.rs",
                  "lean/FixedBuffer.lean", "lean/FixedBufferTests.lean", "tools/fixed_buffer.py",
                  "lean/BufferProgram.lean", "tools/buffer_program.py", "tests/test_buffer_program.py",
                  "lean/BufferReads.lean", "tools/buffer_source_map.py", "tests/test_buffer_source_map.py",

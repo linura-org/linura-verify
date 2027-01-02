@@ -237,7 +237,7 @@ No producer may mark an obligation inapplicable. A theorem may depend on approve
 
 For the first source profile, L1 supplies byte semantics and the source mapping. L4 supplies the saturation and subtraction contracts. The grammar excludes references, unsafe code, concurrency and persistent effects. The checker must establish those exclusions for this input. The result assumes adequate execution resources and makes no L6 bound or L8–L10 execution claim. Adding a foreign call puts the function outside this profile even if sample outputs stay the same.
 
-The [owned buffer](docs/decisions/0049-owned-buffer.md) tracks an individual owner in each occupied slot. Push and pop transfer ownership. On a normal return, the buffer drops only the elements it still holds. The proof accounts separately for values returned to the caller, including a rejected push at capacity zero.
+The [owned buffer](docs/decisions/0049-owned-buffer.md) tracks an individual owner in each occupied slot. Push and pop transfer ownership. On a normal return, the buffer drops only the elements it still holds. The proof accounts separately for values returned to the caller, including a rejected push at capacity zero. [Two-buffer transfers](docs/decisions/0155-owner-transfer.md) carry a returned owner into a second store or restore its original position on rejection.
 
 The [B3 partial construction model](docs/decisions/0069-partial-buffer.md) distinguishes a pending local, owners transferred into slots and constructors that never ran. Return and modeled unwind release the local before draining the buffer. Abort leaves all live obligations outstanding. An unknown exit withholds the cleanup claim.
 
