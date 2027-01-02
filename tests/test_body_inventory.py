@@ -186,6 +186,8 @@ fn disconnected() -> Option<()> { loop { break; } None? }
         changed_report = inventory.bind(inventory.inventory({"fixture.rs": changed}, ("main",)),
                                         {"fixture.rs": changed})
         self.assertNotEqual(report["source_manifest_sha256"], changed_report["source_manifest_sha256"])
+        with self.assertRaisesRegex(ValueError, "source"):
+            inventory.bind(report, {"fixture.rs": changed})
         with self.assertRaisesRegex(ValueError, "digest"):
             inventory.validate(report | {"source_manifest_sha256": "0" * 64})
 

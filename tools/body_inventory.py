@@ -222,6 +222,9 @@ def _canonical(value):
 def bind(report, files):
     """Bind a validated lexical report to the source bytes it inspected."""
     validate(report)
+    require(tuple(sorted({body["path"] for body in report["bodies"]})) == tuple(sorted(files)),
+            "source files do not match report")
+    require(inventory(files, report["roots"]) == report, "source bytes do not match report")
     manifest = source_manifest(files)
     bound = dict(report, source_manifest=manifest,
                  source_manifest_sha256=sha256(_canonical(manifest)).hexdigest())
