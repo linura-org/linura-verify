@@ -169,14 +169,16 @@ class ReleaseGuard(SourceFixture, unittest.TestCase):
             self.inspect()
 
     def test_changed_procedure_outputs_during_composition(self):
-        compare = reproduction.compare
+        # The stable plan binding follows coverage and precedes the final
+        # input recheck for both single-host and retained-output snapshots.
+        bind = guard.bind
 
         def changed(*args, **kwargs):
-            report = compare(*args, **kwargs)
+            report = bind(*args, **kwargs)
             self.outputs.write_bytes(b"{}\n")
             return report
 
-        with patch.object(reproduction, "compare", side_effect=changed), self.assertRaisesRegex(
+        with patch.object(guard, "bind", side_effect=changed), self.assertRaisesRegex(
                 ValueError, "changed release input"):
             self.inspect()
         bad = self.command()
