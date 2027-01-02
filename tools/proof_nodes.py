@@ -46,17 +46,25 @@ def graph(term):
     return edges, parents
 
 
-def project(packet):
+def terms(packet):
     require(0 < len(packet) <= native.MAX_PACKET, "proof packet size")
     body = json.loads(packet, object_pairs_hook=unique_object)
     require(type(body) is dict and set(body) == {"format", "terms"} and body["format"] == "m0-proof-terms/1"
             and type(body["terms"]) is list and len(body["terms"]) == len(ROOTS), "proof graph roots")
-    return [[root, *graph(term)] for root, term in zip(ROOTS, body["terms"], strict=True)]
+    return body["terms"]
+
+
+def project(packet):
+    return projection(terms(packet))
+
+
+def projection(parsed):
+    return [[root, *graph(term)] for root, term in zip(ROOTS, parsed, strict=True)]
 
 
 def subject():
     names = ("lean/ProofData.lean", "lean/ProofReplay.lean", "lean/ProofNodes.lean",
-             "lean/ProofNodesReplay.lean", "tools/proof_nodes.py")
+             "lean/ProofScope.lean", "lean/ProofNodesReplay.lean", "tools/proof_nodes.py", "tools/proof_scope.py")
     return replay.identity({name: (native.ROOT / name).read_bytes() for name in names})
 
 
@@ -68,15 +76,21 @@ def measure(packet, report):
 
 
 def exercise(stage, build, checked, work, packet):
-    expected = project(packet)
+    from tools import proof_scope
+    parsed = terms(packet)
+    expected = projection(parsed)
     details = measure(packet, expected)
     with phase(PHASE, **details):
         build("ProofNodes")
-        stage("ProofNodesReplay")
-        checked("ProofNodesReplay")
-        raw = storage.read_regular(work / "inventory.json", native.MAX_PACKET, "proof graph")
-        require(raw == canonical(expected), "proof graph disagreement")
-        for module in ("ProofData", "ProofReplay", "ProofNodes", "ProofNodesReplay"):
+        with phase(proof_scope.PHASE) as scope:
+            tables, roots = proof_scope.project(parsed, expected)
+            build("ProofScope")
+            stage("ProofNodesReplay")
+            checked("ProofNodesReplay")
+            raw = storage.read_regular(work / "inventory.json", native.MAX_PACKET, "proof graph")
+            require(raw == canonical([expected, tables]), "proof graph or scope disagreement")
+            scope.update(proof_scope.measure(details, tables, roots))
+        for module in ("ProofData", "ProofReplay", "ProofNodes", "ProofScope", "ProofNodesReplay"):
             name = module + ".lean"
             require((work / name).read_bytes() == (native.ROOT / "lean" / name).read_bytes(),
                     "changed proof graph checker")
