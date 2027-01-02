@@ -152,7 +152,7 @@ Treat contract edits separately from proof repairs. Flag narrowed preconditions,
 
 ### Testing specification adequacy
 
-The [X5 arithmetic and parser experiment](docs/decisions/0065-specification-mutations.md) tests fixed candidates before and after restoring a missing clause. The [buffer comparison](docs/decisions/0123-buffer-adequacy.md) separates state preservation from rejected-value correctness. It compares each failed push with the state immediately before that attempt.
+The [X5 arithmetic and parser experiment](docs/decisions/0065-specification-mutations.md) tests fixed candidates before and after restoring a missing clause. The [buffer comparison](docs/decisions/0123-buffer-adequacy.md) separates state preservation from rejected-value correctness. It compares each failed push with the state immediately before that attempt. The [cleanup study](docs/decisions/0157-cleanup-adequacy.md) tests whether matching event counts can hide reordered cleanup or abort obligations.
 
 Derive positive and negative cases from the reviewed requirement wherever possible. For progress properties, specify the required reasoning about complete executions. Where feasible, check that the assumptions admit the example, the clause can apply and the contract excludes the forbidden observation. Include errors, effects and progress when required. An unreachable antecedent can hide a missing guarantee even on a nonempty domain.
 
