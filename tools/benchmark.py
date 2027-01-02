@@ -264,8 +264,9 @@ def validate_run(record, *, live=True):
     validate_parser(observed)
     from tools import slice_source
     slice_source.validate(observed)
-    from tools import sequence_frames
+    from tools import frame_limit, sequence_frames
     sequence_frames.validate(observed)
+    frame_limit.validate(observed)
     from tools import field_sequence
     field_sequence.validate(observed)
     from tools import result_patterns
@@ -403,8 +404,9 @@ def validate_run(record, *, live=True):
     h1.validate(observed)
     from tools import h2
     h2.validate(observed)
-    from tools import h3
+    from tools import h3, h4
     h3.validate(observed)
+    h4.validate(observed)
     from tools import measurement_scope
     measurement_scope.validate(observed)
     validate_calibration(record, live=live)

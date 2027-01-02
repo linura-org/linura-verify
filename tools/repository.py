@@ -244,6 +244,8 @@ def doctor(*, replay_only=False):
                  "profiles/parser/field.rs", "profiles/parser/corpus.rs",
                  "profiles/frames/bounded.rs", "profiles/frames/replay.rs", "lean/SequenceFrames.lean",
                  "lean/SequenceFramesTests.lean", "tools/sequence_frames.py", "tests/test_sequence_frames.py",
+                 "profiles/frames/refusals.rs", "lean/FrameLimit.lean", "lean/FrameLimitTests.lean",
+                 "tools/frame_limit.py", "tests/test_frame_limit.py",
                  "lean/FieldSequence.lean", "lean/FieldSequenceTests.lean", "tools/field_sequence.py",
                  "lean/SliceKernel.lean", "lean/SequenceKernel.lean", "lean/LinkedScanner.lean",
                  "tools/linked_scanner.py", "tests/test_linked_scanner.py",
@@ -295,6 +297,7 @@ def doctor(*, replay_only=False):
                  "lean/H1Export.lean", "tools/h1.py", "tests/test_h1.py",
                  "lean/H2.lean", "lean/H2Export.lean", "lean/H2Replay.lean", "tools/h2.py", "tests/test_h2.py",
                  "lean/H3.lean", "lean/H3Export.lean", "lean/H3Replay.lean", "tools/h3.py", "tools/h3.rs", "tests/test_h3.py",
+                 "tools/h4.py", "tests/test_h4.py",
                  "lean/ProofData.lean", "lean/ProofExport.lean", "lean/ProofReplay.lean",
                  "lean/R0.lean", "lean/SourceClaims.lean", "lean/SourceUnits.lean", "lean/SourceReplay.lean", "tools/r0.py",
                  "lean/ReplayTests.lean", "lean/CheckPacket.lean", "tools/isolate.py", "tools/replay.py", "LICENSE"):
