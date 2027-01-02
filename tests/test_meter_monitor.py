@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools import meter_monitor as monitor, native  # noqa: E402
+from tools import meter, meter_monitor as monitor, meter_transport, native  # noqa: E402
 from tools.meter_monitor import observations, restart, send  # noqa: E402
 
 
@@ -52,23 +52,34 @@ class MeterMonitorTests(unittest.TestCase):
 
     def test_both_polarities_required(self):
         result, refuted = (dict(root=root, axioms=["propext"]) for root in ("Replay.monitor", "Replay.stale"))
-        monitor.audit([result, refuted])
+        linked, failed = (dict(root=root, axioms=["propext"]) for root in ("Replay.fenced", "Replay.retained"))
+        monitor.audit([result, refuted, linked, failed])
+        for bad in ([], [linked], [failed, linked], [linked, linked],
+                    [linked, dict(failed, axioms=["Quot.sound"])]):
+            with self.assertRaises(ValueError):
+                monitor.audit([result, refuted, *bad])
         for bad in ([result], [refuted, result], [result, result], [dict(result, safe=True), refuted],
                     [result, dict(refuted, axioms=["Classical.choice"])]):
             with self.assertRaises(ValueError):
-                monitor.audit(bad)
+                monitor.audit([*bad, linked, failed])
 
     def test_measurement_requires_shared_device_and_proof_packet(self):
-        rows = {"e1.traces": dict(packet="a" * 64), "e1.rust": dict(device="b" * 64),
-                "e3.monitor": dict(packet="a" * 64, checker="c" * 64, controls=1),
-                "e3.rust": dict(device="b" * 64, program="d" * 64, expected="e" * 64, stale="f" * 64,
+        inputs, _, _, _, scope = meter_transport.prepare(native.ROOT)
+        device = meter.device_id(inputs)
+        rows = {"e1.traces": dict(packet="a" * 64), "e1.rust": dict(device=device),
+                "e3.monitor": dict(packet="a" * 64, checker=monitor.checker(native.ROOT / "lean"),
+                                   controls=2, roots=list(monitor.ROOTS)),
+                "e3.rust": dict(device=device, program=scope["monitor"], fragments=scope,
+                                expected="e" * 64, stale="f" * 64,
                                 input="0" * 64, cases=2750, attempts=11253)}
         monitor.validate(rows)
         for phase in rows:
             with self.assertRaises(ValueError):
                 monitor.validate({k: v for k, v in rows.items() if k != phase})
         for phase, key, value in (("e3.monitor", "packet", "c" * 64), ("e3.monitor", "controls", True),
-                                  ("e3.rust", "device", "a" * 64), ("e3.rust", "attempts", 11252),
+                                  ("e3.monitor", "checker", "e" * 64), ("e3.monitor", "controls", 1),
+                                  ("e3.monitor", "roots", list(monitor.ROOTS[:2])),
+                                  ("e3.rust", "fragments", None), ("e3.rust", "device", "a" * 64), ("e3.rust", "attempts", 11252),
                                   ("e3.rust", "stale", "e" * 64)):
             with self.assertRaises(ValueError):
                 monitor.validate({**rows, phase: {**rows[phase], key: value}})

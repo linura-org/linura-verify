@@ -282,8 +282,9 @@ def validate_run(record, *, live=True):
     limited_binding.validate(observed)
     from tools import sequence_program
     sequence_program.validate(observed)
-    from tools import linked_scanner
+    from tools import linked_scanner, ingest
     linked_scanner.validate(observed)
+    ingest.validate(observed)
     from tools import buffered_scanner
     buffered_scanner.validate(observed)
     from tools import whole_append

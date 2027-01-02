@@ -31,6 +31,7 @@ Neither checker validates the correctness of the supplied digest function. The t
 Run `make design` for the [adapter tests](../../tests/test_assurance.py) and `make check` with the pinned tools for Lean proofs, the axiom audit and both executable comparisons.
 
 - [Planner comparison](../../tools/construction_checks.py) runs the actual R0 planner on the reviewed files with simulated build, checker and subject identifiers. Lean receives the typed inputs and a digest answer indexed by the exact frame. Compare the contract and all six canonical statement byte strings independently for each entry. Vary witness and case bytes, size, order, duplicate pairs, profile and digest availability.
+- **Later extension.** [ADR 0168](0168-cold-selection.md) adds a separate invocation against the real plan and a typed selection for the buffered scanner.
 - [Snapshot comparison](../../tools/object_checks.py) recomputes downstream records for two simulated targets. The graph and typed witness can agree on a reversed bridge, weaker field, wrong claim, changed premise or assumption list, swapped target or stale request. J10 passes those snapshots. J11 and J12 reject the changed rows. With a well-formed stale contract and otherwise matching statements, J11 passes and J12 refuses.
 
 The snapshots use simulated findings. These comparisons do not run a new source proof, add a target, authorize a request or qualify a release.

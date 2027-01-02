@@ -7,7 +7,17 @@ use crate::bounded::{self, Blocked};
 use crate::packet::receive;
 use crate::sequence::{Failure, Report, View};
 
+fn fits(fields: usize, bytes: usize) -> bool {
+    fields.checked_mul(8).and_then(|n| n.checked_add(6)) == Some(bytes)
+}
+
 fn bind<'a>(input: &'a [u8], raw: bounded::Report, packet: &[u8]) -> Option<Report<'a>> {
+    // A report has one eight-byte record per scanned field and one
+    // six-byte terminal. Refuse impossible lengths before allocating
+    // any decoded descriptors, even when the packet is not well formed.
+    if !fits(raw.fields.len(), packet.len()) {
+        return None;
+    }
     let (observed, []) = receive(packet)? else {
         return None;
     };
@@ -45,4 +55,19 @@ pub fn checked<'a>(
         Err(blocked) => return Err(blocked),
     };
     Ok(bind(input, raw, packet))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fits;
+
+    #[test]
+    fn exact_representable_lengths_only() {
+        let last = (usize::MAX - 6) / 8;
+        assert!(fits(0, 6));
+        assert!(fits(last, usize::MAX - 1));
+        assert!(!fits(last, usize::MAX));
+        assert!(!fits(last + 1, 6));
+        assert!(!fits(usize::MAX, usize::MAX - 1));
+    }
 }

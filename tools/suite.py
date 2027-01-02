@@ -271,7 +271,7 @@ def _exercise(name, compiler, root, out, env):
         "abi": lambda: buffer_abi.exercise(compiler, root, out / "buffer-abi", run),
         "parser": lambda: length_field.exercise(compiler, root, out / "parser", run),
         "frames": lambda: sequence_frames.exercise(compiler, root, out / "sequence-frames", run),
-        "sequences": lambda: field_sequence.exercise(compiler, root, out / "sequences", run),
+        "sequences": lambda: field_sequence.exercise(compiler, root, out / "sequences", run, env),
         "lifetime": lambda: helper_lifetime.exercise(compiler, root, out / "lifetime", run),
         "mutable": lambda: mutable_checks.exercise(compiler, root, out / "mutable-views", run, env),
         "borrow": lambda: shared_views.exercise(compiler, root, out / "borrow", run, env),

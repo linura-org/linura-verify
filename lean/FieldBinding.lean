@@ -125,6 +125,46 @@ end FieldBinding
 namespace BoundedBinding
 open FieldBinding SequenceFrames
 
+private theorem witness {α β : Type} {x : Option α} {f : α → β} {y : β}
+    (h : x.map f = some y) : ∃ a, f a = y := by
+  cases x with
+  | none => contradiction
+  | some a => exact ⟨a, Option.some.inj h⟩
+
+-- The decoder reads exactly one record and may leave an arbitrary suffix.
+theorem width {acc fields : List Field} {packet rest : TerminalWire.Packet}
+    {terminal : Option Fault × Nat}
+    (read : FieldWire.read acc packet = some (fields, terminal, rest)) :
+    8 * acc.length + packet.length = 8 * fields.length + 6 + rest.length := by
+  have shift (x y n : Nat) : x + (y + n) = x + n + y := by
+    rw [Nat.add_comm y n, Nat.add_assoc]
+  fun_induction FieldWire.read acc packet
+  all_goals try contradiction
+  all_goals first
+    | (obtain ⟨_, eq⟩ := witness read
+       cases eq
+       simp only [List.length_cons, List.length_reverse]
+       exact shift _ _ 6)
+    | (rename_i ih
+       have h := ih read
+       simp only [List.length_cons] at h ⊢
+       rw [← h, Nat.mul_succ]
+       exact shift _ _ 8)
+
+theorem headers {d base s fs pos fault} (h : Parsed d base s fs pos fault) :
+    2 * fs.length ≤ s.size := by
+  induction h with
+  | empty _ | error _ _ => exact Nat.zero_le _
+  | leaf c _ tail =>
+    rw [List.length_cons, Nat.mul_succ, ← (progress c).1]
+    exact Nat.add_le_add_right (Nat.le_trans tail (Nat.le_add_left _ _)) _
+  | innerError c _ child =>
+    rw [List.length_cons, Nat.mul_succ, ← (progress c).1]
+    exact Nat.add_le_add_right (Nat.le_trans child (Nat.le_add_right _ _)) _
+  | nested c _ _ child tail =>
+    rw [List.length_cons, Nat.mul_succ, List.length_append, Nat.mul_add, ← (progress c).1]
+    exact Nat.add_le_add_right (Nat.add_le_add child tail) _
+
 inductive Decision where
   | blocked (field : Field)
   | mismatch
@@ -191,6 +231,59 @@ run_cmd do
     for ax in (← collectAxioms root) do
       if ax != ``propext then throwError "unexpected axiom {ax} in {root}"
 
+def preflight (r : Report) (d slots : Nat) (packet : TerminalWire.Packet) : Decision × Bool :=
+  match FrameLimit.first d slots r.fields with
+  | some f => (.blocked f, false)
+  | none =>
+    if packet.length = 8 * r.fields.length + 6 then
+      (if check required r packet then .matched else .mismatch, true)
+    else (.mismatch, false)
+
+theorem preserves (r : Report) (d n : Nat) (packet : TerminalWire.Packet) :
+    (preflight r d n packet).1 = inspect r d n packet := by
+  unfold preflight inspect
+  cases FrameLimit.first d n r.fields with
+  | some => rfl
+  | none =>
+    by_cases h : check required r packet = true
+    · have eq := width ((exactReport required rfl _ _).mp h)
+      simp only [List.length_nil, Nat.mul_zero, Nat.zero_add, Nat.add_zero] at eq
+      simp [eq]
+    · simp [h]
+      split <;> rfl
+
+theorem called (r : Report) (d n : Nat) (packet : TerminalWire.Packet) :
+    (preflight r d n packet).2 = true ↔
+      peak d r.fields ≤ n ∧ packet.length = 8 * r.fields.length + 6 := by
+  rw [← FrameLimit.fits]
+  unfold preflight
+  cases FrameLimit.first d n r.fields with
+  | some => simp
+  | none => by_cases h : packet.length = 8 * r.fields.length + 6 <;> simp [h]
+
+-- Even malformed packets cannot supply more complete eight-byte steps
+-- than the current scan. A terminal or a partial step adds no descriptor.
+theorem decoderBound (d n : Nat) (s : LengthField.Bytes) (packet : TerminalWire.Packet)
+    (gate : (preflight (parse d s) d n packet).2 = true) :
+    packet.length ≤ 4 * s.size + 6 ∧
+    ∀ count, 8 * count ≤ packet.length → count ≤ (parse d s).fields.length := by
+  have eq := ((called _ _ _ _).mp gate).2
+  constructor
+  · rw [eq, show 8 = 4 * 2 from rfl, Nat.mul_assoc]
+    exact Nat.add_le_add_right (Nat.mul_le_mul_left _ (headers (total d s).1)) _
+  · intro count h
+    rw [eq] at h
+    apply Nat.le_of_not_gt
+    intro larger
+    have wrong := Nat.le_trans (Nat.mul_le_mul_left 8 larger) h
+    rw [Nat.mul_succ] at wrong
+    exact Nat.not_le_of_lt (Nat.add_lt_add_left (by decide : 6 < 8) _) wrong
+
+run_cmd do
+  for root in [``width, ``headers, ``preserves, ``called, ``decoderBound] do
+    for ax in (← collectAxioms root) do
+      if ax != ``propext then throwError "unexpected axiom {ax} in {root}"
+
 def record (out : ByteArray) (d : Nat) (result : Decision) : ByteArray := Id.run do
   match result with
   | .mismatch => return out.push 0
@@ -211,6 +304,9 @@ def main : IO Unit := do
   let trials ← IO.FS.readBinFile "bindings.bin"
   unless cases.size ≤ 1048576 && trials.size ≤ 1048576 && checks.size == 6 do
     throw (IO.userError "bad campaign")
+  let mut route := ByteArray.empty
+  let mut bit := 0
+  let mut flags := 0
   let mut limited := ByteArray.empty
   let mut out := ByteArray.empty
   for p in checks do
@@ -241,8 +337,14 @@ def main : IO Unit := do
       for p in checks do
         out := out.push (if check p report packet then 1 else 0)
       for slots in [:(SequenceFrames.peak depth report.fields + 1)] do
-        let decision := BoundedBinding.inspect report depth slots packet
+        let (decision, called) := BoundedBinding.preflight report depth slots packet
         limited := BoundedBinding.record limited depth decision
+        if called then flags := flags + 2^bit
+        bit := bit + 1
+        if bit == 8 then
+          route := route.push (UInt8.ofNat flags)
+          bit := 0
+          flags := 0
       if j == 0 then
         for f in report.fields do
           if h : f.offset + 2 + f.size ≤ s.size then
@@ -253,5 +355,6 @@ def main : IO Unit := do
               out := out.push (UInt8.ofNat b.val)
           else throw (IO.userError "payload outside source")
   unless atTrial == trials.size do throw (IO.userError "trailing packets")
-  unless out.size + limited.size ≤ 1048576 do throw (IO.userError "oversize receiver output")
-  (← IO.getStdout).write (out ++ limited)
+  if bit != 0 then route := route.push (UInt8.ofNat flags)
+  unless out.size + limited.size + route.size ≤ 1048576 do throw (IO.userError "oversize receiver output")
+  (← IO.getStdout).write (out ++ limited ++ route)
