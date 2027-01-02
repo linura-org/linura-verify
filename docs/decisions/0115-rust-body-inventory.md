@@ -53,3 +53,31 @@ python3 -I -B -m unittest discover -s tests -p 'test_body_inventory.py'
 
 This is diagnostic evidence. It does not qualify the Rust compiler, native
 execution, unsafe code or a release profile.
+
+## Later extension · Replay against exact source bytes
+
+The original graph remains a lexical diagnostic. Different comments can
+produce identical bodies, edges and byte spans. The repository command now
+adds a `linura-verify.rust-source-manifest/v1` manifest. It lists each
+relative path, byte count and lowercase SHA-256 of the raw source, sorted
+by path. Hash the [canonical JSON](../../tools/evidence.py) of the manifest,
+including its terminating line feed, for `source_manifest_sha256`.
+
+Save the command output and replay it against the current checkout.
+
+```sh
+python3 -I -B tools/body_inventory.py > body-report.json
+python3 -I -B tools/body_inventory.py --check body-report.json
+```
+
+Both commands accept an optional final checkout path. Replay reads the
+same bounded lifetime profile with the fixed root `main`, rebuilds the
+inventory and compares the complete saved output byte for byte. It reads
+at most one byte beyond the expected size. A change to a comment, a
+reordered or incomplete manifest, a substituted body or a stale digest
+fails replay. The report cannot select files or roots.
+
+A bare graph can be checked for consistency or bound to any supplied source
+that reproduces it. It cannot establish which bytes were used historically.
+Bound validation requires current source bytes. This check grants no
+admission, semantic Rust correspondence or release credit.

@@ -1,5 +1,6 @@
 """Adversarial body inventory and disconnected-call controls."""
 
+from hashlib import sha256
 import json
 import subprocess
 import sys
@@ -81,7 +82,7 @@ fn disconnected() -> Option<()> { loop { break; } None? }
                             for s in report["unresolved_sites"]))
         for change in (dict(disconnected=("main",)), dict(edges={}), dict(unresolved=())):
             with self.assertRaises(ValueError):
-                inventory.validate(report | change)
+                inventory.validate(report | change, {inventory.PROFILE: source})
         for site in report["unresolved_sites"]:
             self.assertEqual(site["path"], inventory.PROFILE)
             self.assertTrue(source[site["offset"]:].startswith(site["name"].encode() + b"("))
@@ -174,6 +175,117 @@ fn disconnected() -> Option<()> { loop { break; } None? }
             profile.write_bytes(maximum + b" ")
             with self.assertRaises(ValueError):
                 inventory.repository_inventory(tmp)
+
+    def test_source_manifest_binds_real_bytes_and_rejects_stale_digest(self):
+        source = self.SOURCE
+        report = inventory.bind(inventory.inventory({"fixture.rs": source}, ("main",)),
+                                {"fixture.rs": source})
+        self.assertEqual(report["source_manifest"]["files"][0]["path"], "fixture.rs")
+        self.assertEqual(report["source_manifest"]["bytes"], len(source))
+        changed = source.replace(b"helper();", b"disconnected();")
+        changed_report = inventory.bind(inventory.inventory({"fixture.rs": changed}, ("main",)),
+                                        {"fixture.rs": changed})
+        self.assertNotEqual(report["source_manifest_sha256"], changed_report["source_manifest_sha256"])
+        files = {"fixture.rs": source}
+        bare = inventory.inventory(files, ("main",))
+        self.assertEqual(inventory.bind(report, files), report)
+        inventory.validate(bare)
+        inventory.validate(report, files)
+        with self.assertRaisesRegex(ValueError, "source"):
+            inventory.bind(report, {"fixture.rs": changed})
+        with self.assertRaisesRegex(ValueError, "source bytes"):
+            inventory.bind(bare, {"fixture.rs": changed})
+        with self.assertRaisesRegex(ValueError, "digest"):
+            inventory.validate(report | {"source_manifest_sha256": "0" * 64}, files)
+
+    def test_same_graph_different_bytes_are_distinct(self):
+        path = inventory.PROFILE
+        source = (Path(__file__).resolve().parents[1] / path).read_bytes()
+        files = {path: source + b"// A\n"}
+        other = {path: source + b"// B\n"}
+        graph = inventory.inventory(files, ("main",))
+        self.assertEqual(inventory.inventory(other, ("main",)), graph)
+        report = inventory.bind(graph, files)
+        self.assertNotEqual(report["source_manifest_sha256"],
+                            inventory.bind(graph, other)["source_manifest_sha256"])
+        with self.assertRaises(ValueError):
+            inventory.bind(report, other)
+        with self.assertRaises(ValueError):
+            inventory.validate(report, other)
+        with self.assertRaises(ValueError):
+            inventory.validate(graph, files)
+        with self.assertRaises(ValueError):
+            inventory.validate(report)
+
+    def test_replay_rejects_rehashed_manifest_substitutions(self):
+        files = {"z.rs": b"fn leaf(){}", "src/a.rs": b"fn main(){leaf();}"}
+        bare = inventory.inventory(files, ("main",))
+        report = inventory.bind(bare, files)
+        self.assertEqual(report, inventory.bind(bare, dict(reversed(list(files.items())))))
+        manifest = report["source_manifest"]
+        a, b = manifest["files"]
+        self.assertEqual((a["path"], b["path"]), ("src/a.rs", "z.rs"))
+        for rows in ((), (a,), (b, a), (a, a), (a, b, b), (a, None), (a, {}),
+                     (a, b | {"sha256": "x"*64}), (a, b | {"sha256": b["sha256"].upper()}),
+                     (a, b | {"bytes": str(b["bytes"])}), (a, b | {"bytes": float(b["bytes"])}),
+                     (a, b | {"path": "other.rs"}), (a, b | {"extra": 0})):
+            candidate = manifest | {"files": rows}
+            digest = sha256(inventory.canonical(candidate)).hexdigest()
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                inventory.validate(report | {"source_manifest": candidate,
+                                              "source_manifest_sha256": digest}, files)
+        for key in ("source_manifest", "source_manifest_sha256"):
+            broken = {k: v for k, v in report.items() if k != key}
+            with self.assertRaises(ValueError):
+                inventory.validate(broken)
+            with self.assertRaises(ValueError):
+                inventory.bind(broken, files)
+        for path in ("/a.rs", "a/../b.rs", "./a.rs", "a//b.rs", "a\\b.rs"):
+            with self.assertRaises(ValueError):
+                inventory.source_manifest({path: self.SOURCE})
+        with self.assertRaises(ValueError):
+            inventory.source_manifest({"f.rs": b" " * (inventory.r0.MAX_SOURCE + 1)})
+
+    def test_cli_replays_the_complete_saved_report(self):
+        root = Path(__file__).resolve().parents[1]
+        cli = [sys.executable, "-I", "-B", str(root / "tools/body_inventory.py")]
+        with TemporaryDirectory() as work:
+            checkout = Path(work)
+            source = checkout / inventory.PROFILE
+            source.parent.mkdir(parents=True)
+            source.write_bytes((root / inventory.PROFILE).read_bytes())
+            saved = checkout / "report.json"
+            original = subprocess.check_output([*cli, work], timeout=15)
+            saved.write_bytes(original)
+            replay = [*cli, "--check", str(saved), work]
+            self.assertEqual(subprocess.check_output(replay, timeout=15), original)
+            forged = json.loads(original)
+            forged["bodies"][0]["end"] -= 1
+            for data in (original + b"x", original[:-1], json.dumps(forged, sort_keys=True).encode() + b"\n"):
+                saved.write_bytes(data)
+                result = subprocess.run(replay, capture_output=True, timeout=15)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b"differs", result.stderr)
+            saved.write_bytes(original)
+            source.write_bytes(source.read_bytes() + b"\n")
+            result = subprocess.run(replay, capture_output=True, timeout=15)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"differs", result.stderr)
+
+    def test_repository_cli_emits_the_bound_lifetime_source(self):
+        root = Path(__file__).resolve().parents[1]
+        result = subprocess.run([sys.executable, "-I", "-B", str(root / "tools/body_inventory.py")],
+                                check=True, stdout=subprocess.PIPE, cwd=root, timeout=15)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["source_manifest"]["format"],
+                         "linura-verify.rust-source-manifest/v1")
+        self.assertEqual(report["source_manifest"]["files"][0]["path"], inventory.PROFILE)
+        self.assertEqual(len(report["source_manifest_sha256"]), 64)
+        source = (root / inventory.PROFILE).read_bytes()
+        self.assertEqual(report["source_manifest"]["files"], [
+            dict(path=inventory.PROFILE, bytes=len(source), sha256=sha256(source).hexdigest())])
+        text = json.dumps(report["source_manifest"], sort_keys=True, separators=(",", ":")) + "\n"
+        self.assertEqual(report["source_manifest_sha256"], sha256(text.encode("ascii")).hexdigest())
 
 
 if __name__ == "__main__":
