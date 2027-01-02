@@ -169,8 +169,9 @@ def exercise(compiler, source, out, baseline, run_rust):
                        proof_bytes=len(packet)) as observation:
                 require(not draft.exists() and check(packet, SECONDS) == "checked", "H1 offline replay failed")
                 observation.update(reason="checked")
-        from tools import h3
+        from tools import h3, h4
         h3.exercise(compiler, source, work, baseline, run_rust)
+        h4.exercise(compiler, source, work, human, scripted)
 
 
 def validate(observed):
