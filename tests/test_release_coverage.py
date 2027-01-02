@@ -20,13 +20,15 @@ class Coverage(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name).resolve()
         self.plan, self.data = example()
-        self.path, self.records = root / "plan.json", root / "observations.json"
+        self.path, self.records, self.evidence = root / "plan.json", root / "observations.json", root / "evidence.json"
         self.path.write_bytes(canonical(self.plan))
         self.pin = self.data["plan"]
 
     def inspect(self):
         self.records.write_bytes(canonical(self.data))
-        return coverage.inspect(self.path, self.records, expect_plan=self.pin)
+        rows = [dict(scope=row["scope"], label=row["label"], output=row["observation"]) for row in self.data["rows"]]
+        self.evidence.write_bytes(canonical(dict(format=coverage.EVIDENCE, plan=self.pin, rows=rows)))
+        return coverage.inspect(self.path, self.records, self.evidence, self.evidence, expect_plan=self.pin)
 
     def test_exact_inventory_any_order_and_cli_never_approves(self):
         report = self.inspect()
@@ -39,10 +41,13 @@ class Coverage(unittest.TestCase):
         self.assertNotEqual(other["observations"], report["observations"])
         self.assertFalse(other["gaps"])
         cli = [sys.executable, "-I", "-B", native.ROOT / "tools/release_coverage.py",
-               self.path, self.records, "--expect-plan", self.pin]
+               self.path, self.records, self.evidence, "--expect-plan", self.pin]
         run = subprocess.run(cli, capture_output=True, timeout=15)
         self.assertEqual((run.returncode, run.stdout), (5, canonical(other)))
         self.assertNotIn(b"synthetic observation", run.stdout)
+        self.evidence.write_bytes(canonical(dict(format=coverage.EVIDENCE, plan=self.pin, rows=[])))
+        with self.assertRaises(ValueError):
+            coverage.inspect(self.path, self.records, self.evidence, expect_plan=self.pin)
         for args in (cli[:-2], cli + cli[-2:], cli[:-1] + ["0" * 64]):
             run = subprocess.run(args, capture_output=True, timeout=15)
             self.assertEqual((run.returncode, run.stdout), (2, b""))
