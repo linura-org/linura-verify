@@ -103,6 +103,21 @@ class Maintenance(unittest.TestCase):
             rejected = subprocess.CalledProcessError(1, ["lean"], output=b"error: kernel rejected proof")
             with self.assertRaises(incremental.Refusal):
                 h4.reject_binding(rejected, work, raw, hint, proof)
+            message = b"H3Replay.lean:6:0: error: kernel rejected proof"
+            warning = (str(h4.ROOT / "tools/isolate.py").encode()
+                       + b":75: DeprecationWarning: Due to '_pack_', the 'Rule' Structure will use MSVC layout.\n"
+                       + b"  class Rule(c.Structure):\n")
+            with self.assertRaises(incremental.Refusal):
+                h4.reject_binding(subprocess.CalledProcessError(1, ["lean"], output=warning + message),
+                                  work, raw, hint, proof)
+            for status, output in ((-9, message), (-9, warning + message),
+                                   (1, warning + b"error: unrelated\n" + message),
+                                   (1, warning.replace(b"DeprecationWarning", b"Error") + message), (2, message), (1, message + b" for another theorem"),
+                                   (1, message + b"\nerror: unrelated worker failure"),
+                                   (1, message.replace(b"H3Replay", b"Other"))):
+                failure = subprocess.CalledProcessError(status, ["lean"], output=output)
+                with self.subTest(status=status, output=output), self.assertRaises(ValueError):
+                    h4.reject_binding(failure, work, raw, hint, proof)
             for path, data in files.items():
                 (work / path).write_bytes(data + b"x")
                 with self.subTest(path=path), self.assertRaises(ValueError):

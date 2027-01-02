@@ -1,5 +1,6 @@
 """H4 differential maintenance on the producer-free H3 repair history."""
 
+import re
 import subprocess
 from time import monotonic
 
@@ -169,8 +170,19 @@ def exercise(compiler, source, work, human, scripted):
 
 
 def reject_binding(exc, work, raw, hint, packet):
+    # Python 3.14 emits a ctypes warning before executing the isolated Lean process.
+    output = exc.output or b""
+    prefix = str(ROOT / "tools/isolate.py").encode() + b":"
+    if output.startswith(prefix):
+        warning, _, output = output.partition(b"\n")
+        require(re.fullmatch(rb"[0-9]+: DeprecationWarning: Due to '_pack_', the 'Rule' Structure [^\r\n]+",
+                             warning[len(prefix):]) and output.startswith(b"  class Rule(c.Structure):\n"),
+                "unexpected H4 worker output")
+        output = output.removeprefix(b"  class Rule(c.Structure):\n")
     require(raw == h3.candidate(ROOT, 1).replace(b"room", b"left") and h3.parse(hint) == 1
-            and b"error: kernel rejected proof" in (exc.output or b"")
+            and exc.returncode == 1
+            and re.fullmatch(rb"(?:H3Replay\.lean:[0-9]+:[0-9]+: )?error: kernel rejected proof\n?",
+                             output)
             and (work / "candidate.rs").read_bytes() == raw and (work / "hint.json").read_bytes() == hint
             and (work / "proofs.json").read_bytes() == packet
             and all((work / name).read_bytes() == b"" for name in ("checked.json", "inventory.json")),
