@@ -265,6 +265,8 @@ def validate_run(record, *, live=True):
     validate_parser(observed)
     from tools import slice_source
     slice_source.validate(observed)
+    from tools import field_demand
+    field_demand.validate(observed)
     from tools import frame_limit, sequence_frames
     sequence_frames.validate(observed)
     frame_limit.validate(observed)

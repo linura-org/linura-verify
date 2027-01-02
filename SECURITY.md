@@ -76,7 +76,7 @@ The [B2 buffer checks](docs/decisions/0041-fixed-buffer.md) run only the reviewe
 
 The [B6 and B7 foreign-call experiment](docs/decisions/0078-buffer-abi.md) relies on a unique unmangled symbol and matching by-value C and Rust declarations. Build only the reviewed pair in fresh directories. Never execute the bad-layout control. Trust the bundled compiler and linker, GNU host startup objects, runtime libraries and loader for this diagnostic.
 
-The [A8 and A13 binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.
+The [A8 and A13 binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. The [prefix caller](docs/decisions/0162-field-demand.md) requires unchanged earlier bytes. Recompute the field after a buffer change. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.
 
 The [D6 continuation diagnostic](docs/decisions/0081-sequence-frames.md) counts suspended suffixes. A sufficient budget can still return a parse fault. A smaller budget can mask that fault. Treat capacity exhaustion separately and never infer physical memory limits from the count.
 
