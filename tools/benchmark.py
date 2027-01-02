@@ -247,8 +247,9 @@ def validate_run(record, *, live=True):
     from tools import owner_move, owner_program
     owner_program.validate(observed)
     owner_move.validate(observed)
-    from tools import guard_program
+    from tools import cleanup_adequacy, guard_program
     guard_program.validate(observed)
+    cleanup_adequacy.validate(observed)
     from tools import fixed_buffer
     fixed_buffer.validate(observed)
     from tools import buffer_adequacy
@@ -321,8 +322,9 @@ def validate_run(record, *, live=True):
     proof_coverage.validate(observed)
     from tools import composition_coverage
     composition_coverage.validate(observed)
-    from tools import proof_nodes
+    from tools import proof_nodes, proof_scope
     proof_nodes.validate(observed)
+    proof_scope.validate(observed)
     validate_conformance(observed)
     from tools import i7
     i7.validate(observed)
@@ -339,6 +341,8 @@ def validate_run(record, *, live=True):
     require("a7.proofs" in observed and "a7.rust" in observed
             and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
+    from tools import a7
+    a7.validate(observed)
     from tools import fifo_cancellation
     fifo_cancellation.validate(observed)
     from tools import observed_cancellation

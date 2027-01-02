@@ -23,3 +23,30 @@ For a byte, scanning all 256 states discharges the premises of the generic theor
 Run `make check`. The [corpus](../../lean/A7Corpus.lean) audits transitive axioms of the certificates and negative controls. The [driver](../../tools/a7.py) checks 1,024 examples against mathematical endpoints, each with the source model, lowered blocks and debug and optimized [Rust loops](../../profiles/a7/lib.rs). The two extra settings, stride 13 and limit 255, test reuse. States above the admitted fill limit are differential observations only. Python diagnostics exercise separate witnesses and cannot prove a loop.
 
 This tests reviewed Rust fixtures with positive strides. No arbitrary Rust loop extraction, mutable aliasing, general assignment, nested control, target-level loop compilation or execution-time guarantee is implied. The model definitions, checker, compiler, host and fixture translation remain trusted. A6 extraction and public R0 replay remain unchanged.
+
+## Later source correspondence experiment
+
+The original campaign checks endpoints. Replacing the decrement by
+one when `x > stride` still drains every byte to zero. The same final
+bytes therefore cannot establish which loop ran.
+
+The [A7 driver](../../tools/a7.py) now checks the full two-function
+grammar before the loop campaign. Consume all tokens, including the
+positive-stride assertion, comparisons, updates, return values and
+item boundaries. Keep the driver and parameter order fixed. A second
+loop, extra statement, changed operand or text hidden inside a comment
+cannot satisfy a required operation.
+
+The [Lean consumer](../../lean/A7Corpus.lean) interprets the projected
+guard, decrement and increment. For an accepted projection it proves
+equality to the existing model at every byte parameter and inherits
+the certificates for stride seven and limit 240. It rejects each
+single-operand control. The Rust worker runs the unit decrement as a
+negative control at both optimization levels and requires it to match
+all endpoints. Both I1 rows bind the exact source, reviewed driver,
+projection, controls, checker and parent identity.
+
+Run `python3 -IB tests/test_a7.py` and `make check`. The grammar,
+tokenization and translation from Rust into projection fields remain
+trusted. The result adds no general loop extraction, compiler
+correspondence or public replay authority.

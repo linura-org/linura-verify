@@ -97,7 +97,7 @@ The [R0 trust inspection](docs/decisions/0068-trust-paths.md) follows every reco
 
 ### Auditing proof coverage
 
-For J16, reconcile the [layer inventory](#layer-coverage) with the replay graph in both directions. From each required behavior, find its exact proposition and evidence. From each claimed proof, identify which requirement it discharges and where its guarantee ends. Mentioning a function in a hypothesis proves nothing about its result.
+For J16, reconcile the [layer inventory](#layer-coverage) with the replay graph in both directions. From each required behavior, find its exact proposition and evidence. From each claimed proof, identify which requirement it discharges and where its guarantee ends. Mentioning a function in a hypothesis proves nothing about its result. Within each M0 term, [scope coverage](docs/decisions/0156-proof-scope.md) requires every use of a bound variable to have enough enclosing binders.
 
 | View | Compare for each entry and configuration |
 | --- | --- |
@@ -152,7 +152,7 @@ Treat contract edits separately from proof repairs. Flag narrowed preconditions,
 
 ### Testing specification adequacy
 
-The [X5 arithmetic and parser experiment](docs/decisions/0065-specification-mutations.md) tests fixed candidates before and after restoring a missing clause. The [buffer comparison](docs/decisions/0123-buffer-adequacy.md) separates state preservation from rejected-value correctness. It compares each failed push with the state immediately before that attempt.
+The [X5 arithmetic and parser experiment](docs/decisions/0065-specification-mutations.md) tests fixed candidates before and after restoring a missing clause. The [buffer comparison](docs/decisions/0123-buffer-adequacy.md) separates state preservation from rejected-value correctness. It compares each failed push with the state immediately before that attempt. The [cleanup study](docs/decisions/0157-cleanup-adequacy.md) tests whether matching event counts can hide reordered cleanup or abort obligations.
 
 Derive positive and negative cases from the reviewed requirement wherever possible. For progress properties, specify the required reasoning about complete executions. Where feasible, check that the assumptions admit the example, the clause can apply and the contract excludes the forbidden observation. Include errors, effects and progress when required. An unreachable antecedent can hide a missing guarantee even on a nonempty domain.
 
@@ -243,7 +243,7 @@ The [B3 partial construction model](docs/decisions/0069-partial-buffer.md) disti
 
 The [B2 fixed-capacity buffer](docs/decisions/0041-fixed-buffer.md) separates initialized backing storage from the prefix visible to readers. A successful push publishes one new slot. Failure preserves the entire buffer, including the previous values and length. The model proves per-operation and sequence work bounds. The safe Rust fixture tests the same contract without extending the public source grammar.
 
-The [B7 by-value ABI experiment](docs/decisions/0078-buffer-abi.md) proves field-level results for read and push and checks one C caller against a Rust export. All bytes have valid representations. Status and length are checked as data. The general correspondence from the model to a linked image remains open.
+The [B7 by-value ABI experiment](docs/decisions/0078-buffer-abi.md) proves field-level results for read and push and checks one C caller against a Rust export. All bytes have valid representations. Status and length are checked as data. The [guarded push](docs/decisions/0158-buffer-callback.md) records callback dispatch, the offered prefix, a nested read and the decision before publication. A correct reply can conceal duplicate calls or leaked spare bytes. The general correspondence from the model to a linked image remains open.
 
 The [A8 binary parser experiment](docs/decisions/0030-length-field.md) addresses L2 indexing, L4 results and L6 work over immutable slices. A view carries an offset and a length with a proof that its end lies inside the supplied slice. Reading a view preserves the corresponding original bytes. Rust allocation identity, borrow lifetimes and drop behavior remain separate obligations.
 
