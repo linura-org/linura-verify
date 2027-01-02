@@ -335,6 +335,8 @@ def validate_run(record, *, live=True):
     require("a7.proofs" in observed and "a7.rust" in observed
             and comparable(observed["a7.proofs"]) == comparable(observed["a7.rust"])
             and observed["a7.proofs"].get("cases") == 1024, "incomplete A7 checks")
+    from tools import a7
+    a7.validate(observed)
     from tools import fifo_cancellation
     fifo_cancellation.validate(observed)
     from tools import observed_cancellation

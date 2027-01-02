@@ -1,8 +1,9 @@
 """Model loop certificates and independently tested Rust fixtures."""
 
 from hashlib import sha256
+import re
 
-from tools import a1, a4, body_inventory, native, replay
+from tools import a1, a4, body_inventory, buffer_program, native, replay, trust
 from tools.evidence import canonical
 from tools.benchmark import phase
 from tools.repository import require
@@ -36,20 +37,67 @@ def violation(pre, invariant, post, rank, transition):
     return None
 
 
+class LoopParser(buffer_program.Parser):
+    """The two signatures, effects and operand positions of the reviewed A7 profile."""
+    token = re.compile(buffer_program.TOKEN.pattern + rb"|-")
+
+    def project(self):
+        sites = {}
+
+        def operand(key, good, other):
+            word, start, end = self.take()
+            require(word in (good, other), "unsupported A7 loop operand")
+            sites[key] = (start, end, other.encode("ascii"))
+            return word == good
+
+        self.words("""
+            # ! [ forbid ( unsafe_code ) ]
+            pub fn drain ( mut x : u8 , stride : u8 ) -> u8 {
+              assert ! ( stride > 0 ) ; while x >
+        """)
+        above = operand("aboveZero", "0", "1")
+        self.words("{ x = if x > stride { x -")
+        stride = operand("useStride", "stride", "1")
+        self.words("""
+              } else { 0 } ; } x }
+            pub fn fill ( mut x : u8 , limit : u8 ) -> u8 {
+              while limit > x { x +=
+        """)
+        increment = operand("plusOne", "1", "2")
+        self.words("; } x }")
+        require(not self.word, "extra A7 loop item")
+        return dict(aboveZero=above, useStride=stride, plusOne=increment), sites
+
+
+def project(source):
+    try:
+        # Keep the bounded lexical inventory and consume every token, including
+        # the order and multiplicity that an inventory of control kinds omits.
+        bodies = body_inventory.scan("lib.rs", source)
+        require(tuple(b.name for b in bodies) == ("drain", "fill"), "wrong bodies")
+        return LoopParser(a4.uncomment(source)).project()
+    except ValueError as exc:
+        raise ValueError(f"A7 loop source outside the reviewed profile: {exc}") from exc
+
+
 def source_shape(source):
-    """Check the reviewed Rust loop shape before the compiled campaign runs."""
-    bodies = body_inventory.scan("lib.rs", source)
-    require(tuple(body.name for body in bodies) == ("drain", "fill"), "wrong A7 loop bodies")
-    require(all(body.controls.count("while") == 1 for body in bodies), "A7 loop guard missing")
-    fragments = {body.name: source[body.start:body.end].decode("ascii") for body in bodies}
-    require("x = if" in fragments["drain"] and "x += 1" in fragments["fill"],
-            "A7 loop update shape changed")
-    require(all("return" not in body.exits and "break" not in body.exits for body in bodies),
-            "A7 loop exit is not modeled")
-    return dict(format="linura-verify.a7-loop-shape/v1",
-                bodies=tuple(body.name for body in bodies),
-                guards=tuple(body.name for body in bodies),
-                updates=("drain:x=if", "fill:x+="))
+    fields, _ = project(source)
+    require(all(fields.values()), "A7 loop guard or update changed")
+    return dict(format="linura-verify.a7-loop-shape/v1", bodies=("drain", "fill"), fields=fields)
+
+
+def projections(source):
+    shape = source_shape(source)
+    _, sites = project(source)
+    programs = {"original": source}
+    rows = [shape["fields"]]
+    for key, (start, end, replacement) in sites.items():
+        code = source[:start] + replacement + source[end:]
+        fields, _ = project(code)
+        require([k for k, v in fields.items() if not v] == [key], "wrong A7 loop control")
+        rows.append(fields)
+        programs[key] = code
+    return shape, programs, canonical(rows)
 
 
 def controls():
@@ -81,33 +129,63 @@ def fixture(root):
     return {"profiles/a7/" + key: data for key, data in files.items()}
 
 
-def exercise(work, stage, build, execute, run, parent):
-    folder = work / "a7"
-    folder.mkdir()
+def prepare(parent):
+    require(trust.identity(parent), "invalid A7 parent")
     inputs = fixture(native.ROOT)
-    shape = source_shape(inputs[RUST[0]])
-    inputs["tools/a7.py"] = (native.ROOT / "tools/a7.py").read_bytes()
-    for name in MODEL:
-        inputs[f"lean/{name}.lean"] = (work / stage(name)).read_bytes()
-    subject = replay.identity(dict(inputs, loop_shape=canonical(shape), parent=parent.encode("ascii")))
-    # These are mathematical endpoint specifications, independent of the update code.
+    require(sha256(inputs[RUST[1]]).hexdigest() ==
+            "f90d95fd1ce26c31028e2ffb86a11b34146e9732b366c2932e47823101205439",
+            "changed A7 driver or parameter order")
+    shape, programs, packet = projections(inputs[RUST[0]])
+    for name in ("a7", "a1", "a4", "body_inventory", "buffer_program", "r0"):
+        key = f"tools/{name}.py"
+        inputs[key] = (native.ROOT / key).read_bytes()
+    for module in MODEL:
+        key = f"lean/{module}.lean"
+        inputs[key] = (native.ROOT / key).read_bytes()
+    subject = replay.identity(dict(inputs, loop_shape=canonical(shape), packet=packet,
+                                   parent=parent.encode("ascii"), **programs))
+    # Independent mathematical endpoints, including the two extra settings.
     expected = bytes(0 if limit is None else max(i, limit)
                      for limit in (None, 240, None, 255) for i in range(256))
-    scope = dict(subject=subject, cases=len(expected), expected=sha256(expected).hexdigest())
+    scope = dict(subject=subject, parent=parent, cases=len(expected), expected=sha256(expected).hexdigest(),
+                 projection=sha256(packet).hexdigest(), controls=len(programs) - 1)
+    return inputs, programs, packet, expected, scope
+
+
+def validate(observed):
+    row = observed.get("a7.proofs")
+    require(type(row) is dict, "missing A7 loop proofs")
+    expected = prepare(row.get("parent"))[-1]
+    require(all(canonical(observed.get(key)) == canonical(expected) for key in ("a7.proofs", "a7.rust")),
+            "stale A7 loop evidence")
+
+
+def exercise(work, stage, build, execute, run, parent):
+    inputs, programs, packet, expected, scope = prepare(parent)
+    folder = work / "a7"
+    folder.mkdir()
     with phase("a7.proofs", **scope):
         controls()
         for module in MODEL[:-1]:
             build(module)
-        data = execute("A7Corpus.lean", cwd=work, limit=2 * len(expected))
+        path = work / "a7-loops.json"
+        path.write_bytes(packet)
+        data = execute(stage("A7Corpus"), cwd=work, limit=2 * len(expected))
         require(data[::2] == data[1::2] == expected, "A7 guard or lowering disagreement")
+        require(path.read_bytes() == packet and all((work / f"{m}.lean").read_bytes() == inputs[f"lean/{m}.lean"]
+                                                    for m in MODEL), "changed A7 loop inputs")
     with phase("a7.rust", **scope):
         unit = folder / "loops.rs"
-        unit.write_bytes(inputs[RUST[0]])
-        lines = inputs[RUST[1]].decode("ascii").splitlines()
-        debug, optimized = a1.rust_outputs(run, folder, lines, len(expected))
-        require(debug == optimized == expected, "A7 loop mismatch")
-        require(fixture(native.ROOT) == {name: inputs[name] for name in RUST} and
-                unit.read_bytes() == inputs[RUST[0]] and
+        lines = inputs[RUST[1]].decode("ascii").split("\n")
+        # A unit decrement still drains every byte to zero. This rejected
+        # projection witnesses why endpoint agreement alone is insufficient.
+        for key in ("useStride", "original"):
+            unit.write_bytes(programs[key])
+            debug, optimized = a1.rust_outputs(run, folder, lines, len(expected))
+            require(debug == optimized == expected, "A7 loop mismatch")
+            require(unit.read_bytes() == programs[key] and
+                    (folder / "__driver.rs").read_bytes() == inputs[RUST[1]], "changed A7 driver inputs")
+        require(prepare(parent)[-1] == scope and
                 all((native.ROOT / key).read_bytes() == value for key, value in inputs.items()),
                 "A7 inputs changed")
-    return subject
+    return scope["subject"]

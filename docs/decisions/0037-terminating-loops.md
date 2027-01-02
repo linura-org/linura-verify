@@ -16,19 +16,37 @@ The rule works over arbitrary state types, a precondition, invariant, postcondit
 
 Induction on available updates proves normal termination for every budget at least the initial rank. At zero updates a final guard still runs. Insufficient fuel produces a separate missing result. A second theorem transports every run, including faults and insufficient fuel, through the F3 guard and body blocks. Loop control remains in the model.
 
-For a byte, scanning all 256 states discharges the premises of the generic theorem. Before compiling the reviewed campaign, the A7 caller now checks a bounded
-source-shape record for the two actual Rust bodies. It requires one `while`
-guard in each body, the modeled conditional decrement in `drain`, the
-increment in `fill`, and no unmodeled return or break. Removing a loop or
-redirecting an update is rejected even if a replacement happens to preserve
-the observed bytes. The shape record is included in the replay subject
-identity. This is source correspondence for the reviewed loop subset, not a
-general Rust parser or compiler theorem.
-
-The [certificates](../../lean/A7Cases.lean) use kernel reduction. Draining by seven admits every byte and reaches zero. Filling by one admits 0 through 240 and reaches exactly 240. Its rank is 240 minus the current state. The exit proof does not extend to an initial state above 240.
+For a byte, scanning all 256 states discharges the premises of the generic theorem. The [certificates](../../lean/A7Cases.lean) use kernel reduction. Draining by seven admits every byte and reaches zero. Filling by one admits 0 through 240 and reaches exactly 240. Its rank is 240 minus the current state. The exit proof does not extend to an initial state above 240.
 
 ## Reproduce
 
 Run `make check`. The [corpus](../../lean/A7Corpus.lean) audits transitive axioms of the certificates and negative controls. The [driver](../../tools/a7.py) checks 1,024 examples against mathematical endpoints, each with the source model, lowered blocks and debug and optimized [Rust loops](../../profiles/a7/lib.rs). The two extra settings, stride 13 and limit 255, test reuse. States above the admitted fill limit are differential observations only. Python diagnostics exercise separate witnesses and cannot prove a loop.
 
 This tests reviewed Rust fixtures with positive strides. No arbitrary Rust loop extraction, mutable aliasing, general assignment, nested control, target-level loop compilation or execution-time guarantee is implied. The model definitions, checker, compiler, host and fixture translation remain trusted. A6 extraction and public R0 replay remain unchanged.
+
+## Later source correspondence experiment
+
+The original campaign checks endpoints. Replacing the decrement by
+one when `x > stride` still drains every byte to zero. The same final
+bytes therefore cannot establish which loop ran.
+
+The [A7 driver](../../tools/a7.py) now checks the full two-function
+grammar before the loop campaign. Consume all tokens, including the
+positive-stride assertion, comparisons, updates, return values and
+item boundaries. Keep the driver and parameter order fixed. A second
+loop, extra statement, changed operand or text hidden inside a comment
+cannot satisfy a required operation.
+
+The [Lean consumer](../../lean/A7Corpus.lean) interprets the projected
+guard, decrement and increment. For an accepted projection it proves
+equality to the existing model at every byte parameter and inherits
+the certificates for stride seven and limit 240. It rejects each
+single-operand control. The Rust worker runs the unit decrement as a
+negative control at both optimization levels and requires it to match
+all endpoints. Both I1 rows bind the exact source, reviewed driver,
+projection, controls, checker and parent identity.
+
+Run `python3 -IB tests/test_a7.py` and `make check`. The grammar,
+tokenization and translation from Rust into projection fields remain
+trusted. The result adds no general loop extraction, compiler
+correspondence or public replay authority.
