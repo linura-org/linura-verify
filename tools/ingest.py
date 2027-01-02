@@ -286,11 +286,12 @@ pub fn check() {
     let (report, rest) = feed::feed(&mut buffer, &input, 2);
 """
 LOANS = {
-    "valid": BASE + """    drop(report);
+    "keep_tail": BASE + """    drop(report);
     let _ = buffer.push(0);
     assert_eq!(rest, &[42]);
 }
-pub fn independent() {
+""",
+    "keep_report": """pub fn independent() {
     let mut buffer = fixed::Buffer::<4>::new();
     let input = vec![0u8, 0, 1, 0, 42];
     let (report, _) = feed::feed(&mut buffer, &input, 2);
@@ -306,12 +307,25 @@ pub fn independent() {
 }
 
 
+def loan_cases():
+    # Keep both legal borrow orders in one crate. Capture the precise
+    # compiler inputs once so scope generation and execution agree.
+    require(type(LOANS) is dict, "invalid ingestion loan controls")
+    parts = LOANS.copy()
+    require(tuple(parts) == ("keep_tail", "keep_report", "E0499", "E0505")
+            and all(type(code) is str and code.strip() for code in parts.values())
+            and len(set(parts.values())) == 4, "incomplete ingestion loan controls")
+    return {"valid": parts["keep_tail"] + parts["keep_report"],
+            "E0499": parts["E0499"], "E0505": parts["E0505"]}
+
+
 def rejection(status, raw, label):
     require(status == 1 and label in ("E0499", "E0505"), "unexpected ingestion control failure")
     shared_views.check_diagnostic(raw, label, 10)
 
 
 def prepare(files, packet, decisions, links):
+    loans = loan_cases()
     fixture = fixed_buffer.FIXTURE
     buffers = fixed_buffer.fixture_sources(fixture, ())
     owner = fixed_buffer.subject(fixed_buffer.fixture_inputs(fixture, native.ROOT), buffers)
@@ -335,15 +349,15 @@ def prepare(files, packet, decisions, links):
                "tools/buffered_scanner.py", "tools/linked_scanner.py", "tools/suite.py",
                "tools/sequence_frames.py")}
     inputs.update(crate, **proofs, **actual, request=request, expected=expected,
-                  loans=canonical(LOANS), bindings=canonical(uses),
+                  loans=canonical(loans), bindings=canonical(uses),
                   links=canonical(links), buffer=canonical(storage))
     inputs.update({"code/" + k: v for k, v in codes.items()})
     inputs.update({"answer/" + k: v for k, v in answers.items()})
     scope = dict(subject=replay.identity(inputs), links=links["subject"], buffer=storage["projection"],
                  counts=counts, changed=changes, programs=len(flat), matched=sum(flat),
                  bindings=len(uses["feed"]), references=sum(len(v) - 1 for v in uses["feed"].values()),
-                 loan_controls=list(LOANS))
-    return request, expected, proofs, crate, actual["replay.rs"], codes, answers, scope
+                 loan_controls=list(loans))
+    return request, expected, proofs, crate, actual["replay.rs"], codes, answers, loans, scope
 
 
 def selected():
@@ -382,7 +396,7 @@ def check_proofs(work, proofs):
 def exercise(files, packet, decisions, links, work, stage, execute, run, env):
     with phase(PHASE) as details:
         check_link(files, packet, decisions, links)
-        request, expected, proofs, crate, driver, codes, answers, scope = prepare(files, packet, decisions, links)
+        request, expected, proofs, crate, driver, codes, answers, loans, scope = prepare(files, packet, decisions, links)
         details.update(scope)
         path = work / "ingest.json"
         path.write_bytes(request)
@@ -406,7 +420,7 @@ def exercise(files, packet, decisions, links, work, stage, execute, run, env):
                 debug, optimized = a1.rust_outputs(run, rust, lines, len(answer))
                 require(debug == optimized == answer, f"wrong ingestion transcript for {name}")
                 if name == "feed":
-                    shared_views.compile_cases(rust, env, LOANS, rejection)
+                    shared_views.compile_cases(rust, env, loans, rejection)
             require((rust / "feed.rs").read_bytes() == source
                     and (rust / "__driver.rs").read_bytes() == "\n".join(lines).encode("ascii")
                     and all((rust / key).read_bytes() == raw for key, raw in crate.items()),

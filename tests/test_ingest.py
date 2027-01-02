@@ -136,8 +136,29 @@ class Replay(unittest.TestCase):
     def setUpClass(cls):
         files, _, subject = field_sequence.subject_inputs(native.ROOT)
         packet, decisions, _, _, links = linked_scanner.prepare(files, subject)
-        cls.request, cls.matrix, cls.proofs, _, _, _, cls.answers, cls.scope = ingest.prepare(
+        cls.request, cls.matrix, cls.proofs, _, _, _, cls.answers, cls.loans, cls.scope = ingest.prepare(
             files, packet, decisions, links)
+
+    def test_loan_checks_cannot_disappear_during_regeneration(self):
+        parts = ingest.LOANS.copy()
+        variants = [{}, dict(reversed(list(parts.items()))), parts | {"extra": "fn extra() {}"}]
+        for name in parts:
+            variants.append({key: code for key, code in parts.items() if key != name})
+            variants.append(parts | {name: ""})
+        variants.append(parts | {"E0499": parts["E0505"]})
+        for i, controls in enumerate(variants):
+            with self.subTest(case=i), patch.object(ingest, "LOANS", controls):
+                with self.assertRaisesRegex(ValueError, "loan controls"):
+                    ingest.current()
+
+    def test_captured_compiler_inputs_cover_both_legal_orders(self):
+        self.assertEqual(list(self.loans), ["valid", "E0499", "E0505"])
+        self.assertEqual(self.scope["loan_controls"], list(self.loans))
+        with patch.dict(ingest.LOANS, {}, clear=True):
+            self.assertIn("drop(report);", self.loans["valid"])
+            self.assertIn("drop(input);", self.loans["valid"])
+            self.assertEqual(self.loans["valid"].count("feed::feed("), 2)
+            self.assertNotEqual(self.loans["E0499"], self.loans["E0505"])
 
     def test_cross_product(self):
         self.assertEqual(json.loads(self.matrix), [
