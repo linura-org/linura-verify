@@ -97,3 +97,73 @@ class BufferAbi(unittest.TestCase):
                 abi.validate(dict.fromkeys(abi.PHASES, dict(scope, **{field: None})))
         self.assertTrue({"tools/buffer_abi.py", "lean/BufferAbi.lean", "lean/BufferAbiTests.lean",
                          *("profiles/buffer_abi/" + name for name in abi.FILES)}.isdisjoint(native.CONSUMER_INPUTS))
+
+    def test_denial_preserves_prefix_and_operand_without_an_extra_call(self):
+        for x in range(256):
+            for present in (0, 1):
+                for n, result in ((2, [3, x, 2, 42, 99]), (3, [4, 0, 0, 0, 0]), (255, [4, 0, 0, 0, 0])):
+                    self.assertEqual(abi.guarded_reply(bytes([n, 42, 99, x, present])), bytes(result) + bytes(11))
+            self.assertEqual(abi.guarded_reply(bytes([1, 42, 99, x, 0])), bytes([6, x, 1, 42, 0]) + bytes(11))
+            request = bytes([1, x, 55, 19, 1])
+            expected = bytes([7, 19, 1, x, 0] if x else [2, 0, 2, 0, 19])
+            self.assertEqual(abi.guarded_reply(request), expected + bytes([1, 1, x, 0, 19, 0, x, 1, x, 0, x]))
+            with self.assertRaisesRegex(ValueError, "unknown callback"):
+                abi.guarded_reply(bytes([1, x, 55, 19, 2]))
+
+    def test_callback_observations_catch_invisible_effects(self):
+        first = bytes([0, 42, 99, 255, 1])
+        same = bytes([0, 0, 0, 255, 1])
+        normal = abi.guarded_reply(first)
+        self.assertEqual(normal, abi.guarded_reply(same))
+        self.assertEqual(normal, bytes([7, 255, 0, 0, 0, 1, 0, 0, 0, 255, 1, 0, 0, 0, 0, 255]))
+        for fault in ("duplicate", "spare"):
+            changed = abi.guarded_reply(first, fault)
+            self.assertEqual(changed[:5], normal[:5])
+            self.assertNotEqual(changed[5:], normal[5:])
+        self.assertEqual(abi.guarded_reply(first, "permissive")[:5], bytes([2, 0, 1, 255, 0]))
+        self.assertEqual(abi.guarded_reply(bytes([0, 42, 99, 0, 1]))[:5], bytes([2, 0, 1, 0, 0]))
+
+    def test_guarded_transcripts_pin_every_fault_and_row(self):
+        data, outputs, counts = abi.guarded_corpus()
+        self.assertEqual(counts, dict(inputs=2560, nested=770, statuses=[0, 0, 258, 514, 506, 0, 770, 512],
+                                      controls=dict(duplicate=dict(changed=770, first=1),
+                                                    spare=dict(changed=768, first=1),
+                                                    permissive=dict(changed=510, first=1),
+                                                    discarded=dict(changed=512, first=6))))
+        good = outputs.pop("normal")
+        for changed in outputs.values():
+            self.assertEqual(b"".join(changed[i:i+5] for i in range(0, len(changed), 21)), data)
+            with self.assertRaisesRegex(ValueError, "ABI mismatch"):
+                abi.compare(good, changed, stride=21)
+        for actual in (good[:-1], good + b"x", good[21:] + good[:21]):
+            with self.assertRaises(ValueError):
+                abi.compare(good, actual, stride=21)
+        with patch.object(native, "MAX_PACKET", len(good) - 1), self.assertRaisesRegex(ValueError, "incomplete"):
+            abi.guarded_corpus()
+
+    def test_changed_callback_signature_or_body_stops_before_linking(self):
+        files = abi.sources(native.ROOT)
+        for name in abi.FILES:
+            with self.assertRaisesRegex(ValueError, "unreviewed foreign pair"):
+                abi.reviewed(files | {name: files[name] + b" "})
+        for delta in abi.guard_mutations(files).values():
+            with self.assertRaisesRegex(ValueError, "unreviewed foreign pair"):
+                abi.reviewed(files | delta)
+        for bad in abi.buffer_source_map.controls(files["fixed.rs"]):
+            with self.assertRaises(ValueError):
+                abi.reviewed(files | {"fixed.rs": bad})
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            wrong = subprocess.CalledProcessError(1, [], output=b"error: static assertion failed: reply status\n"
+                                                  b"error: static assertion failed: reply value\n")
+            with patch.object(native, "run_tool", side_effect=wrong), self.assertRaisesRegex(ValueError, "wrong ABI"):
+                abi.reject_layout(path / "clang", path, b"example", signature=True)
+
+    def test_nested_measurements_are_part_of_each_existing_phase(self):
+        scope = abi.measurement(abi.sources(native.ROOT), *abi.corpus())
+        callbacks = scope["callbacks"]
+        for field in callbacks:
+            changed = {**scope, "callbacks": {**callbacks, field: None}}
+            with self.assertRaisesRegex(ValueError, "changed ABI measurement"):
+                abi.validate(dict.fromkeys(abi.PHASES, changed))
+        self.assertNotIn("lean/BufferCallback.lean", native.CONSUMER_INPUTS)

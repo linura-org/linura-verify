@@ -243,7 +243,7 @@ The [B3 partial construction model](docs/decisions/0069-partial-buffer.md) disti
 
 The [B2 fixed-capacity buffer](docs/decisions/0041-fixed-buffer.md) separates initialized backing storage from the prefix visible to readers. A successful push publishes one new slot. Failure preserves the entire buffer, including the previous values and length. The model proves per-operation and sequence work bounds. The safe Rust fixture tests the same contract without extending the public source grammar.
 
-The [B7 by-value ABI experiment](docs/decisions/0078-buffer-abi.md) proves field-level results for read and push and checks one C caller against a Rust export. All bytes have valid representations. Status and length are checked as data. The general correspondence from the model to a linked image remains open.
+The [B7 by-value ABI experiment](docs/decisions/0078-buffer-abi.md) proves field-level results for read and push and checks one C caller against a Rust export. All bytes have valid representations. Status and length are checked as data. The [guarded push](docs/decisions/0158-buffer-callback.md) records callback dispatch, the offered prefix, a nested read and the decision before publication. A correct reply can conceal duplicate calls or leaked spare bytes. The general correspondence from the model to a linked image remains open.
 
 The [A8 binary parser experiment](docs/decisions/0030-length-field.md) addresses L2 indexing, L4 results and L6 work over immutable slices. A view carries an offset and a length with a proof that its end lies inside the supplied slice. Reading a view preserves the corresponding original bytes. Rust allocation identity, borrow lifetimes and drop behavior remain separate obligations.
 
