@@ -97,7 +97,7 @@ The [R0 trust inspection](docs/decisions/0068-trust-paths.md) follows every reco
 
 ### Auditing proof coverage
 
-For J16, reconcile the [layer inventory](#layer-coverage) with the replay graph in both directions. From each required behavior, find its exact proposition and evidence. From each claimed proof, identify which requirement it discharges and where its guarantee ends. Mentioning a function in a hypothesis proves nothing about its result.
+For J16, reconcile the [layer inventory](#layer-coverage) with the replay graph in both directions. From each required behavior, find its exact proposition and evidence. From each claimed proof, identify which requirement it discharges and where its guarantee ends. Mentioning a function in a hypothesis proves nothing about its result. Within each M0 term, [scope coverage](docs/decisions/0156-proof-scope.md) requires every use of a bound variable to have enough enclosing binders.
 
 | View | Compare for each entry and configuration |
 | --- | --- |
@@ -237,7 +237,7 @@ No producer may mark an obligation inapplicable. A theorem may depend on approve
 
 For the first source profile, L1 supplies byte semantics and the source mapping. L4 supplies the saturation and subtraction contracts. The grammar excludes references, unsafe code, concurrency and persistent effects. The checker must establish those exclusions for this input. The result assumes adequate execution resources and makes no L6 bound or L8–L10 execution claim. Adding a foreign call puts the function outside this profile even if sample outputs stay the same.
 
-The [owned buffer](docs/decisions/0049-owned-buffer.md) tracks an individual owner in each occupied slot. Push and pop transfer ownership. On a normal return, the buffer drops only the elements it still holds. The proof accounts separately for values returned to the caller, including a rejected push at capacity zero.
+The [owned buffer](docs/decisions/0049-owned-buffer.md) tracks an individual owner in each occupied slot. Push and pop transfer ownership. On a normal return, the buffer drops only the elements it still holds. The proof accounts separately for values returned to the caller, including a rejected push at capacity zero. [Two-buffer transfers](docs/decisions/0155-owner-transfer.md) carry a returned owner into a second store or restore its original position on rejection.
 
 The [B3 partial construction model](docs/decisions/0069-partial-buffer.md) distinguishes a pending local, owners transferred into slots and constructors that never ran. Return and modeled unwind release the local before draining the buffer. Abort leaves all live obligations outstanding. An unknown exit withholds the cleanup claim.
 
@@ -247,7 +247,7 @@ The [B7 by-value ABI experiment](docs/decisions/0078-buffer-abi.md) proves field
 
 The [A8 binary parser experiment](docs/decisions/0030-length-field.md) addresses L2 indexing, L4 results and L6 work over immutable slices. A view carries an offset and a length with a proof that its end lies inside the supplied slice. Reading a view preserves the corresponding original bytes. Rust allocation identity, borrow lifetimes and drop behavior remain separate obligations.
 
-[A14 field sequences](docs/decisions/0055-field-sequences.md) reuse those views to parse an entire input and each nested payload. The model proves progress even on empty fields, maps every header to the original bytes and reports the first failing field before examining later siblings. Its work measure counts end checks and single-field trace events. [Projected scanner effects](docs/decisions/0112-nested-sequence-effects.md) preserve this report at every fuel setting under the single-field decoder premise. The source mapping and library behavior remain trusted. The [A14 checked receiver](docs/decisions/0152-bound-payloads.md) decodes one complete packet and rescans the current slice. Only an exact match returns current borrowed views. Matching metadata alone cannot identify earlier payload contents. The [D6 continuation bound](docs/decisions/0081-sequence-frames.md) separately counts saved parent suffixes and restores each slot before a sibling begins.
+[A14 field sequences](docs/decisions/0055-field-sequences.md) reuse those views to parse an entire input and each nested payload. The model proves progress even on empty fields, maps every header to the original bytes and reports the first failing field before examining later siblings. Its work measure counts end checks and single-field trace events. [Projected scanner effects](docs/decisions/0112-nested-sequence-effects.md) preserve this report at every fuel setting under the single-field decoder premise. The source mapping and library behavior remain trusted. The [A14 checked receiver](docs/decisions/0152-bound-payloads.md) decodes one complete packet and rescans the current slice. Only an exact match returns current borrowed views. Matching metadata alone cannot identify earlier payload contents. The [D6 continuation bound](docs/decisions/0081-sequence-frames.md) separately counts saved parent suffixes and restores each slot before a sibling begins. [Bounded diagnosis](docs/decisions/0154-blocked-descent.md) returns the first blocked header and the slot count needed to enter its child.
 
 The [A9 shared view model](docs/decisions/0044-shared-views.md) checks owner identity and lifetime across multiple bounded subviews. A returned loan stays expired through subsequent state changes. The model reserves update and drop for a live owner with no outstanding views. Separate compiler controls exercise the corresponding Rust lifetime restrictions. [A11 scoped reborrowing](docs/decisions/0082-span-reborrow.md) adds a nested path with parent-relative offsets and child-first returns over the same loan registry.
 
@@ -287,7 +287,7 @@ Check that every permitted transition appears in the graph before using dominanc
 
 ### Reusing evidence across changes
 
-[J18](docs/decisions/0108-selective-impact-proof.md) checks which R0 roots a change reaches. Q14 still compares selective and full replay. The [I13 compilation experiment](docs/decisions/0092-incremental-invalidation.md) applies invalidation to Python artifacts and leaves mandatory verification intact.
+[J18](docs/decisions/0108-selective-impact-proof.md) checks which R0 roots a change reaches. Q14 still compares selective and full replay. [H4](docs/decisions/0153-guard-maintenance.md) checks that the source mapping follows the exact guard binding even when the proof packet and proposal stay fixed. The [I13 compilation experiment](docs/decisions/0092-incremental-invalidation.md) applies invalidation to Python artifacts and leaves mandatory verification intact.
 
 [Selective compilation](docs/decisions/0092-incremental-invalidation.md) contracts cycles in the static import graph of a repository revision before computing its reverse dependencies. One generation of Python compilation artifacts remains private to a differential experiment. Neither those artifacts nor the diagnostic report enter the replay consumer.
 
