@@ -75,10 +75,19 @@ def compare(first, second):
     }
 
 
-def compare_pinned(first, second, *, checkers, kernel, statement, inputs, proof):
-    """Compare against retained consumer bytes as well as against each other."""
+def compare_pinned(first, second, *, checkers, checker_sources, kernel, statement, inputs, proof):
+    """Compare reports against the exact checker source bytes retained by the consumer."""
     if type(checkers) is not tuple or len(checkers) != 2:
         raise CheckerEvidenceError("expected two checker pins")
+    if type(checker_sources) is not tuple or len(checker_sources) != 2:
+        raise CheckerEvidenceError("expected two checker sources")
+    source_ids = []
+    for source in checker_sources:
+        if type(source) is not bytes or not 0 < len(source) <= evidence.MAX_OBJECT:
+            raise CheckerEvidenceError("invalid checker source bytes")
+        source_ids.append(sha256(source).hexdigest())
+    if tuple(source_ids) != checkers:
+        raise CheckerEvidenceError("checker pins do not match source bytes")
     for identity in checkers:
         _digest(identity, "checker")
     if checkers[0] == checkers[1]:

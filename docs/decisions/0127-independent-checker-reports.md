@@ -21,8 +21,9 @@ stays false even for matching reports. A common kernel remains a shared
 assumption. Distinct kernels are a gap in this same-kernel comparison.
 
 Two stale reports may agree with each other. Use `compare_pinned` for a
-specific request. Supply the ordered checker IDs, one expected kernel ID
-and the exact statement, inputs and proof bytes from the consumer. Each
+specific request. Supply the ordered checker IDs, the exact checker source
+bytes retained by the consumer, one expected kernel ID and the exact
+statement, inputs and proof bytes from the consumer. Each
 byte sequence must be nonempty and within the existing evidence object
 limit. These are raw SHA-256 digests, distinct from framed v1 evidence
 references. Keep every pin mismatch separate from differences between the
@@ -36,7 +37,7 @@ missing proof identity and duplicate reasons fail closed.
 
 `tools/checker_independence.py` validates report structure and compares
 reported identities. It does not execute a checker, authenticate a kernel, inspect a
-proof object, or establish that a statement is true. Its result is diagnostic
+proof object, or establish that a statement is true. Source binding only authenticates that the retained bytes are the bytes named by the caller; it does not prove that the bytes implement a checker. Its result is diagnostic
 and always `INCONCLUSIVE`; it cannot qualify J1/J19, S4 or V7. A future
 consumer must retain the exact statement, inputs and proof bytes and replay
 both checkers independently.

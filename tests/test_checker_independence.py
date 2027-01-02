@@ -101,15 +101,31 @@ class CheckerIndependenceTests(unittest.TestCase):
                         ("NUL\x00",), ("line\n",), (True,), ([],), (Alias("checked"),)):
             reject(report(reasons=reasons))
 
+    def test_checker_ids_bind_to_the_exact_consumer_source_bytes(self):
+        sources = (b"checker-one", b"checker-two")
+        ids = tuple(sha256(source).hexdigest() for source in sources)
+        plan = j15.measurement(j15.sources())
+        pins = dict(checkers=ids, checker_sources=sources, kernel="2"*64,
+                    statement=evidence.canonical(plan["scope"]), inputs=evidence.canonical(j15.domain()),
+                    proof=j15.certificate(plan["scope"], plan["table"]))
+        identities = {key: sha256(pins[key]).hexdigest() for key in ("statement", "inputs", "proof")}
+        a, b = report(checker_id=ids[0][0], **identities) | {"checker": ids[0]}, report(checker_id=ids[1][0], **identities) | {"checker": ids[1]}
+        self.assertTrue(checker.compare_pinned(a, b, **pins)["match"])
+        with self.assertRaisesRegex(checker.CheckerEvidenceError, "source bytes"):
+            checker.compare_pinned(a, b, **(pins | {"checker_sources": (b"checker-one", b"tampered")}))
+        with self.assertRaisesRegex(checker.CheckerEvidenceError, "source bytes"):
+            checker.compare_pinned(a, b, **(pins | {"checkers": ("1"*64, ids[1])}))
+
     def test_common_staleness_and_checker_assignment_against_j15_bytes(self):
         # Use actual J15 consumer inputs and a certificate, with synthetic report labels.
         plan = j15.measurement(j15.sources())
-        pins = dict(checkers=("1"*64, "6"*64), kernel="2"*64,
+        checker_sources = (b"checker-one", b"checker-two")
+        pins = dict(checkers=tuple(sha256(source).hexdigest() for source in checker_sources), checker_sources=checker_sources, kernel="2"*64,
                     statement=evidence.canonical(plan["scope"]), inputs=evidence.canonical(j15.domain()),
                     proof=j15.certificate(plan["scope"], plan["table"]))
         identities = {key: sha256(pins[key]).hexdigest() for key in ("statement", "inputs", "proof")}
         self.assertEqual(identities["proof"], plan["proof"])
-        a, b = report(**identities), report("6", **identities)
+        a, b = report(checker_id=pins["checkers"][0][0], **identities) | {"checker": pins["checkers"][0]}, report(checker_id=pins["checkers"][1][0], **identities) | {"checker": pins["checkers"][1]}
         self.assertTrue(checker.compare_pinned(a, b, **pins)["match"])
         for key in ("statement", "inputs", "proof", "kernel"):
             changed = "b"*64 if key == "kernel" else pins[key] + b" "
