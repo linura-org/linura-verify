@@ -8,19 +8,28 @@ from tools.benchmark import phase
 from tools.repository import require
 
 
+ROOTS = ("Replay.monitor", "Replay.stale", "Replay.fenced", "Replay.retained")
+
+
 def audit(rows):
-    require(type(rows) is list and len(rows) == 2, "missing E3 replay result")
-    for row, name in zip(rows, ("Replay.monitor", "Replay.stale"), strict=True):
+    require(type(rows) is list and len(rows) == len(ROOTS), "missing E3 replay result")
+    for row, name in zip(rows, ROOTS, strict=True):
         require(type(row) is dict and set(row) == {"root", "axioms"} and row["root"] == name
                 and replay.allowed_axioms(row["axioms"]), "unexpected E3 finding")
 
 
+def checker(path):
+    modules = (*native.MODEL_MODULES, "ProofReplay", "Meter", "MeterStream", "MeterMonitor",
+               "MeterTransport", "MeterMonitorReplay")
+    return replay.identity({m: (path / f"{m}.lean").read_bytes() for m in modules})
+
+
 def prove(stage, build, checked, work, packet):
-    with phase("e3.monitor", packet=sha256(packet).hexdigest(), controls=1) as details:
+    with phase("e3.monitor", packet=sha256(packet).hexdigest(), controls=2, roots=list(ROOTS)) as details:
         build("MeterMonitor")
+        build("MeterTransport")
         stage("MeterMonitorReplay")
-        modules = (*native.MODEL_MODULES, "ProofReplay", "Meter", "MeterMonitor", "MeterMonitorReplay")
-        details["checker"] = replay.identity({m: (work / f"{m}.lean").read_bytes() for m in modules})
+        details["checker"] = checker(work)
         checked("MeterMonitorReplay")
         audit(replay.read_inventory(work))
 
@@ -96,9 +105,11 @@ def exercise(root, work, run):
             "invalid E3 corpus")
     with phase("e3.rust", cases=len(corpus), attempts=sum(map(len, corpus)), device=meter.device_id(inputs),
                program=replay.identity(inputs), input=sha256(data).hexdigest(),
-               expected=sha256(expected).hexdigest(), stale=sha256(stale).hexdigest()):
+               expected=sha256(expected).hexdigest(), stale=sha256(stale).hexdigest()) as details:
         meter.compare_rust(root, work, run, inputs, *RUST, "attempts.bin", data, expected, stale,
                            b"a.tick < self.expires", b"self.tick < self.expires")
+        from tools import meter_transport
+        details["fragments"] = meter_transport.exercise(root, work / "fragments", run)
 
 
 def validate(rows):
@@ -108,5 +119,9 @@ def validate(rows):
     measurement_scope.linked(rows, ("e3.rust",), digests=("program", "input", "expected", "stale"),
                              counts=("cases", "attempts"))
     run = rows["e3.rust"]
-    require(rows["e3.monitor"]["controls"] == 1 and run["expected"] != run["stale"]
+    require(rows["e3.monitor"]["controls"] == 2 and rows["e3.monitor"].get("roots") == list(ROOTS)
+            and rows["e3.monitor"]["checker"] == checker(native.ROOT / "lean")
+            and run["expected"] != run["stale"]
             and run["cases"] == 2750 and run["attempts"] == 11253, "incomplete E3 measurements")
+    from tools import meter_transport
+    meter_transport.validate(rows)

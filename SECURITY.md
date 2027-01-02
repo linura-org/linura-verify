@@ -60,7 +60,7 @@ The [J15 experiment](docs/decisions/0075-trust-refinement.md) treats the propose
 
 For [policy-bound evaluation](docs/decisions/0010-local-trust.md), protect the active policy directory, operator-selected identities and clock separately from stored evidence. Keep the checkout and toolchain stable during evaluation. Only the consumer may activate policy. Never restore trust from a candidate bundle. Loss or rollback of the trusted host requires independent recovery.
 
-Treat [J17 historical trust paths](docs/decisions/0068-trust-paths.md) as diagnostic. Matching plan and checker references cannot authenticate a supplied policy or establish that its validity window is current. The Q14 byte-bound replacement runs only on disposable clients. It leaves the approved registry and public replay requirements intact.
+Treat [J17 historical trust paths](docs/decisions/0068-trust-paths.md) as diagnostic. Matching plan and checker references cannot authenticate a supplied policy or establish that its validity window is current. The Q14 byte-bound replacement runs only on disposable clients. [J18 depth checks](docs/decisions/0164-replay-depth.md) include all submitted declarations, even those unreachable from edits. Retain the Python cycle check and review extraction separately. It leaves the approved registry and public replay requirements intact.
 
 The [I13 invalidation experiment](docs/decisions/0092-incremental-invalidation.md) reads pinned Git objects as data. Use a trusted installation, local object database and private state directory. The worker compiles source under resource limits without loading candidate bytecode. A disagreement quarantines this diagnostic and cannot override full verification.
 
@@ -78,11 +78,13 @@ The [B6 and B7 foreign-call experiment](docs/decisions/0078-buffer-abi.md) relie
 
 The [A8 and A13 binary field experiment](docs/decisions/0030-length-field.md) compiles and runs the reviewed Rust parser, its test driver and two local decoder variants. Keep these sources and the generated corpus under checkout control. The [prefix caller](docs/decisions/0162-field-demand.md) requires unchanged earlier bytes. Recompute the field after a buffer change. Treat the Lean slice proof and comparisons as experimental. They give no authorization to run an uploaded parser or consume an untrusted proof packet.
 
-The [D6 continuation diagnostic](docs/decisions/0081-sequence-frames.md) counts suspended suffixes. A sufficient budget can still return a parse fault. A smaller budget can mask that fault. Treat capacity exhaustion separately and never infer physical memory limits from the count. The [bounded receiver](docs/decisions/0159-bounded-receiver.md) reports that exhaustion before checking packet validity. Derive payload views only from the current traversal and require an exact packet match before publication.
+The [D6 continuation diagnostic](docs/decisions/0081-sequence-frames.md) counts suspended suffixes. A sufficient budget can still return a parse fault. A smaller budget can mask that fault. Treat capacity exhaustion separately and never infer physical memory limits from the count. The [bounded receiver](docs/decisions/0159-bounded-receiver.md) reports that exhaustion before checking packet validity. Derive payload views only from the current traversal and require an exact packet match before publication. [Check exact record length](docs/decisions/0165-decoder-work.md) against that traversal before allocating decoded packet descriptors. A matching length alone gives no authority.
 
 The [A14 sequence parser](docs/decisions/0055-field-sequences.md) confines each nested read to the declared payload. Keep depth, offsets and error ordering under review. A failed parse may include diagnostic views of enclosing fields. Never treat that prefix as a valid message. Native stack, memory and runtime limits require separate checks.
 
 The [A11 scoped reborrow model](docs/decisions/0082-span-reborrow.md) assumes a single path created through checked transitions. Never substitute owner bounds for the current parent bounds or use flat release to bypass child-first returns.
+
+For the [B2 whole-batch caller](docs/decisions/0163-whole-append.md), check the remaining-space guard and order of writes. A false result alone cannot establish that the buffer is unchanged. Check the subsequent scanner view and retry. The claim assumes exclusive access and normal return.
 
 The [A9 shared view experiment](docs/decisions/0044-shared-views.md) executes two reviewed Rust units and compiles local lifetime controls. Review the owner identity and non-reuse assumptions separately from the native compiler diagnostics. Loan serials have no authorization role.
 
@@ -110,7 +112,7 @@ The [F1 worker](docs/decisions/0017-checked-lowering.md) uses the same restricti
 
 The [E1 meter experiment](docs/decisions/0038-meter-traces.md) and [stream receiver](docs/decisions/0050-meter-stream.md) execute reviewed Rust drivers and reset and pending-tag mutations as the caller. Use only the bundled fixtures. Keep separate byte streams isolated and report any pending tag at finalization. The isolated checker accepts proof terms and checks the named device contract. No test report supplies firmware or hardware authority.
 
-The [E3 monitor](docs/decisions/0062-meter-monitor.md) and its previous-tick mutation use synthetic observations in the offline build. Real use would require a trusted monotonic clock, authenticated generation and sequence bindings, and a grant and reply path valid throughout the transition. A caller-supplied tick or flag cannot establish those conditions. The model has no persistence across process restarts.
+The [E3 monitor](docs/decisions/0062-meter-monitor.md) and its previous-tick mutation use synthetic observations in the offline build. Real use would require a trusted monotonic clock, authenticated generation and sequence bindings, and a grant and reply path valid throughout the transition. A caller-supplied tick or flag cannot establish those conditions. The [fragment experiment](docs/decisions/0166-fragment-fence.md) additionally assumes ordered, correctly labeled events. A header grants no authority. A missing or mismatched completion pair withdraws the lease. The model has no persistence across process restarts.
 
 ### Lowering and binary interpretation
 
