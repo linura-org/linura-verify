@@ -16,7 +16,8 @@ class Reproduction(SourceFixture, unittest.TestCase):
         super().setUp()
         self.packet = b"packet"
         self.first = self.checked()
-        self.pins = dict(expect_plan=verification._plan_id(self.plans), expect_packet=trust.digest(self.packet))
+        self.pins = dict(expect_plan=verification._plan_id(self.plans), expect_packet=trust.digest(self.packet),
+                         host_receipts=(b"host-a preparation", b"host-b preparation"))
 
     def checked(self):
         return dict(operation="replay", format=verification.FORMAT, plans=self.plans,
@@ -35,7 +36,8 @@ class Reproduction(SourceFixture, unittest.TestCase):
         self.assertNotIn("tools/reproduction.py", native.CONSUMER_INPUTS)
         data = evidence.canonical(self.first)
         reproduction_checks.exercise(data, data, self.packet, dict(plan=self.pins["expect_plan"],
-                                                                  packet=self.pins["expect_packet"]))
+                                                                  packet=self.pins["expect_packet"],
+                                                                  host_receipts=self.pins["host_receipts"]))
 
     def test_matching_unexpected_plans_and_wrong_packet(self):
         result = self.compare(self.first, expect_plan="1"*64)
@@ -45,6 +47,9 @@ class Reproduction(SourceFixture, unittest.TestCase):
                 self.compare(self.first, **pins)
         with self.assertRaises(ValueError):
             reproduction.compare(self.first, self.first, b"other", **(self.pins | dict(expect_packet=trust.digest(b"other"))))
+        for receipts in ((b"same", b"same"), (b"one",), (b"", b"two")):
+            with self.assertRaises(ValueError):
+                self.compare(self.first, host_receipts=receipts)
 
     def test_two_internally_consistent_checker_revisions(self):
         with patch.object(self, "checker", "3"*64), patch.object(self, "plans", None):
@@ -64,14 +69,16 @@ class Reproduction(SourceFixture, unittest.TestCase):
                 self.compare(invalid)
 
     def test_command_validates_files_pins_and_exit_status(self):
-        files = [self.root / name for name in ("left", "right", "packet")]
+        files = [self.root / name for name in ("left", "right", "packet", "host-a", "host-b")]
         for path in files[:2]:
             path.write_bytes(evidence.canonical(self.first))
-        files[-1].write_bytes(self.packet)
+        files[2].write_bytes(self.packet)
+        files[3].write_bytes(self.pins["host_receipts"][0])
+        files[4].write_bytes(self.pins["host_receipts"][1])
         def run(*extra):
             return subprocess.run([sys.executable, "-I", "-B", native.ROOT / "tools/reproduction.py",
-                                   *files, "--expect-plan", self.pins["expect_plan"], "--expect-packet",
-                                   self.pins["expect_packet"], *extra], capture_output=True, timeout=15)
+                                   *files[:3], "--expect-plan", self.pins["expect_plan"], "--expect-packet",
+                                   self.pins["expect_packet"], "--host-receipt", files[3], "--host-receipt", files[4], *extra], capture_output=True, timeout=15)
         good = run()
         self.assertEqual(good.returncode, 5, good.stderr)
         self.assertEqual(json.loads(good.stdout), self.compare(self.first))

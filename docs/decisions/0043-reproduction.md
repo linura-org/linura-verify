@@ -17,7 +17,8 @@ python3 -I -B tools/verify.py replay --packet packet.json --expect-plan plan.jso
 
 ```sh
 python3 -I -B tools/reproduction.py host-a.json host-b.json packet.json \
-  --expect-plan "$PLAN_PIN" --expect-packet "$PACKET_PIN"
+  --expect-plan "$PLAN_PIN" --expect-packet "$PACKET_PIN" \
+  --host-receipt host-a.receipt --host-receipt host-b.receipt
 ```
 
 Exit 5 returns a diagnostic with qualification still inconclusive. Exit 2 means an invalid input or incomplete comparison. Discard output on interruption. Inspect every gap and keep the original reports for [explanation and comparison](0008-offline-interface.md). Inputs use the offline interface limits. Each pin must occur exactly once.
@@ -28,4 +29,4 @@ The [reader](../../tools/reproduction.py) validates both complete replay snapsho
 
 [Tests](../../tests/test_reproduction.py) rebuild a consistent second report under a different checker, remove an entry, and change the reference packet. The offline build also compares fresh direct and stored CLI replay and challenges both with a wrong plan. That exercise uses one host and leaves Q01 open.
 
-The tool neither runs a proof nor authenticates logs, timestamps or hosts. Identical reports can come from the same host or be fabricated. Validate the provenance, policy and independence separately. An empty gap list supplies no qualification or admission authority.
+The tool neither runs a proof nor authenticates the contents of a receipt. The caller must retain two distinct preparation receipts and the comparison binds their exact bytes as separate origin identities. This prevents a caller from silently reusing one receipt for both sides, but it does not prove that the receipt describes a host, timestamp or replay. Identical reports can still be fabricated. Validate the provenance, policy and independence separately. An empty gap list supplies no qualification or admission authority.
