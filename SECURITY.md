@@ -112,7 +112,7 @@ The [F1 worker](docs/decisions/0017-checked-lowering.md) uses the same restricti
 
 The [E1 meter experiment](docs/decisions/0038-meter-traces.md) and [stream receiver](docs/decisions/0050-meter-stream.md) execute reviewed Rust drivers and reset and pending-tag mutations as the caller. Use only the bundled fixtures. Keep separate byte streams isolated and report any pending tag at finalization. The isolated checker accepts proof terms and checks the named device contract. No test report supplies firmware or hardware authority.
 
-The [E3 monitor](docs/decisions/0062-meter-monitor.md) and its previous-tick mutation use synthetic observations in the offline build. Real use would require a trusted monotonic clock, authenticated generation and sequence bindings, and a grant and reply path valid throughout the transition. A caller-supplied tick or flag cannot establish those conditions. The model has no persistence across process restarts.
+The [E3 monitor](docs/decisions/0062-meter-monitor.md) and its previous-tick mutation use synthetic observations in the offline build. Real use would require a trusted monotonic clock, authenticated generation and sequence bindings, and a grant and reply path valid throughout the transition. A caller-supplied tick or flag cannot establish those conditions. The [fragment experiment](docs/decisions/0166-fragment-fence.md) additionally assumes ordered, correctly labeled events. A header grants no authority. A missing or mismatched completion pair withdraws the lease. The model has no persistence across process restarts.
 
 ### Lowering and binary interpretation
 

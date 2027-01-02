@@ -1,4 +1,4 @@
-import MeterMonitor
+import MeterTransport
 import ProofReplay
 
 namespace Meter.Monitor
@@ -55,9 +55,20 @@ run_cmd do
     | throwError "accepted stale observation"
   let .ok negative ← checkOne `Replay.stale (mkApp (mkConst ``Not) (target ``stale)) (mkConst ``staleFails)
     | throwError "stale refutation failed"
+  let fenced := mkApp2 (mkConst ``Transport.compose) (mkConst ``device) proof
+  let gate := fun flag => mkApp2 (mkConst ``Transport.Contract)
+    (mkApp (mkConst ``Transport.process) (mkConst flag)) (mkConst ``device)
+  let .ok linked ← checkOne `Replay.fenced (gate ``Bool.true) fenced
+    | throwError "failed fragment composition"
+  let .error "kernel rejected proof" ← checkOne `Replay.unfenced (gate ``Bool.false) fenced
+    | throwError "accepted retained fragment"
+  let .ok carry ← checkOne `Replay.retained (mkApp (mkConst ``Not) (gate ``Bool.false))
+      (mkApp (mkConst ``Transport.retained) (mkConst ``device))
+    | throwError "missing fragment refutation"
   let row := fun (root : String) (xs : Array Name) =>
     Json.mkObj [("root", toJson root), ("axioms", toJson (xs.map Name.toString))]
-  IO.FS.writeFile "inventory.json" (toJson [row "Replay.monitor" deps, row "Replay.stale" negative]).compress
+  IO.FS.writeFile "inventory.json" (toJson [row "Replay.monitor" deps, row "Replay.stale" negative,
+    row "Replay.fenced" linked, row "Replay.retained" carry]).compress
   IO.FS.writeFile "checked.json" text
 
 end Meter.Monitor

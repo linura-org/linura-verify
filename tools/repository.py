@@ -105,6 +105,8 @@ def doctor(*, replay_only=False):
                  "profiles/meter/device.rs", "profiles/meter/corpus.rs",
                  "tools/meter_monitor.py", "lean/MeterMonitor.lean", "lean/MeterMonitorReplay.lean",
                  "profiles/meter/monitor.rs", "profiles/meter/attempts.rs", "tests/test_meter_monitor.py",
+                 "lean/MeterTransport.lean", "tools/meter_transport.py", "tests/test_meter_transport.py",
+                 "profiles/meter/transport.rs", "profiles/meter/fragments.rs",
                  "tools/verification.py", "tools/verify.py", "tests/test_interface.py",
                  "tools/trust_paths.py", "tools/trust_path_checks.py", "lean/TrustRangeReplay.lean",
                  "tests/test_trust_paths.py",

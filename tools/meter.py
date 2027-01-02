@@ -86,6 +86,17 @@ def compare_rust(root, work, run, inputs, source, harness, corpus, data, expecte
     """Run one reviewed source mutation and the original under both optimization levels."""
     unit = inputs[source]
     require(unit.count(rule) == 1 and broken != expected, "ineffective meter control")
+    compare_variants(root, work, run, inputs, source, harness, corpus, data, expected,
+                     [(unit.replace(rule, replacement), broken)])
+
+
+def compare_variants(root, work, run, inputs, source, harness, corpus, data, expected, controls):
+    """Compile the baseline once and check every distinct substitution on the same input."""
+    programs = [(inputs[source], expected), *controls]
+    require(controls and all(0 < len(code) <= native.MAX_PACKET and 0 < len(answer) <= native.MAX_PACKET
+                             for code, answer in programs)
+            and len({code for code, _ in programs}) == len({row for _, row in programs}) == len(programs),
+            "ineffective meter variants")
     work.mkdir()
     (work / corpus).write_bytes(data)
     dependencies = {Path(path).name: raw for path, raw in inputs.items() if path not in (source, harness)}
@@ -94,7 +105,7 @@ def compare_rust(root, work, run, inputs, source, harness, corpus, data, expecte
     driver = inputs[harness].decode("ascii").splitlines()
     compiled_driver = "\n".join(driver).encode("ascii")
     profiles = tuple(name for name in inputs if name not in FUNCTIONS)
-    for code, result in ((unit, expected), (unit.replace(rule, replacement), broken)):
+    for code, result in programs:
         module = work / Path(source).name
         module.write_bytes(code)
         debug, optimized = a1.rust_outputs(run, work, driver, len(result))
